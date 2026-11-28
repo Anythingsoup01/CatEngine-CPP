@@ -57,7 +57,7 @@ using PrefabComponents = ComponentGroup<
     PanelComponent,
     ButtonVisualComponent,
     SelectableComponent,
-    EventListenerComponent>;
+    EventSystemComponent>;
 
 template <typename T>
 static void AddIfDirty(Entity e, std::vector<std::string> &out, const char *label) {
@@ -218,7 +218,7 @@ void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, s
   AddIfDirty<PanelComponent>(entity, outDirty, "Panel");
   AddIfDirty<ButtonVisualComponent>(entity, outDirty, "Button");
   AddIfDirty<SelectableComponent>(entity, outDirty, "Selectable");
-  AddIfDirty<EventListenerComponent>(entity, outDirty, "Event Listener");
+  AddIfDirty<EventSystemComponent>(entity, outDirty, "Event Listener");
   AddIfDirty<SpriteRendererComponent>(entity, outDirty, "Sprite Renderer");
   AddIfDirty<CircleRendererComponent>(entity, outDirty, "Circle Renderer");
   AddIfDirty<CameraComponent>(entity, outDirty, "Camera");

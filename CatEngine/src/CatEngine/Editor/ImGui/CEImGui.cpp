@@ -155,7 +155,7 @@ template <> bool ImGuiDragInt<int>(int &value, int step, int min, int max) {
 bool ImGuiDraw::ColorEdit4(const std::string &label, glm::vec4 &values) {
   ImGui::PushID(label.c_str());
   ImGui::Columns(2);
-  ImGui::SetColumnWidth(0, (ImGui::GetWindowWidth() / 4) +
+  ImGui::SetColumnWidth(0, (ImGui::GetWindowWidth() / 2) +
                                GetOffset(label.size()));
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10.f);
   ImGui::Text("%s", label.c_str());

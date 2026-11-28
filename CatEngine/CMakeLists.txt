@@ -54,6 +54,7 @@ src/CatEngine/Project/Project.cpp
 src/CatEngine/Project/ProjectSerializer.cpp
 src/CatEngine/Scene/Scene.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
+src/CatEngine/Scene/UI/EventSystem.cpp
 src/CatEngine/Scene/Components/Components.cpp
 src/CatEngine/Scene/SceneCamera.cpp
 src/CatEngine/Scene/Entity.cpp

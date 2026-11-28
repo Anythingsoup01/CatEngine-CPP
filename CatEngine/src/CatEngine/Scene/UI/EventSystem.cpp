@@ -1,0 +1,422 @@
+#include "cepch.h" // IWYU pragma: keep
+#include "EventSystem.h"
+
+#include "CatEngine/Scene/Components/Components.h" // IWYU pragma: keep
+#include "CatEngine/Scene/Entity.h"
+#include "CatEngine/Scene/Scene.h"
+#include "CatEngine/Scripting/ScriptEngine.h"
+
+namespace CatEngine {
+
+constexpr uint32_t Bit(UIEventType t) { return 1u << (uint32_t)t; }
+constexpr uint32_t kDragBits = Bit(UIEventType::BeginDrag) | Bit(UIEventType::Drag) | Bit(UIEventType::EndDrag);
+constexpr uint32_t kAllBits = ~0u;
+
+constexpr uint32_t kSelectableBits =
+  Bit(UIEventType::PointerEnter) | Bit(UIEventType::PointerExit) |
+    Bit(UIEventType::PointerDown)  | Bit(UIEventType::PointerUp)   |
+    Bit(UIEventType::PointerClick);
+
+// These always get delivered, so scripts and visuals never get stuck in a state.
+bool IsCleanup(UIEventType t) {
+  return t == UIEventType::PointerExit || t == UIEventType::PointerUp ||
+         t == UIEventType::EndDrag || t == UIEventType::Deselect;
+}
+bool Has(const std::vector<UUID> &v, UUID id) { return std::find(v.begin(), v.end(), id) != v.end(); }
+
+void EventSystem::Reset() {
+  m_Frame = {};
+  m_Pointer = {0.0f, 0.0f};
+  m_RawHit = m_Selected = 0;
+  m_HoverChain.clear();
+  m_PressChain.clear();
+  m_Btn = {};
+  m_Time = 0.0f;
+}
+
+bool EventSystem::IsHovered(UUID id) const { return Has(m_HoverChain, id); }
+bool EventSystem::IsPressed(UUID id) const {
+  return m_Btn[0].Down && !m_Btn[0].Ignored && Has(m_PressChain, id);
+}
+
+// ---------------------------------------------------------------- queries
+
+bool EventSystem::IsRaycastTarget(Entity e) {
+  if (e.HasComponent<PanelComponent>() && e.GetComponent<PanelComponent>().RaycastTarget) return true;
+  if (e.HasComponent<ButtonVisualComponent>() && e.GetComponent<ButtonVisualComponent>().RaycastTarget) return true;
+  return ScriptEngine::GetMutable().HasUIHandler(e, kAllBits); // invisible hit zone
+}
+
+bool EventSystem::CanInteract(Entity e) {
+  const UIDrawItem *item = m_Context->FindUIDrawItem(e.GetUUID());
+  if (!item || !item->Interactable)
+    return false;
+  return !e.HasComponent<SelectableComponent>() || e.GetComponent<SelectableComponent>().Interactable;
+}
+
+UUID EventSystem::FirstNavigationTarget() {
+  if (m_Settings.FirstSelected != 0) {
+    Entity e = m_Context->GetEntityByUUID(m_Settings.FirstSelected);
+    if (e && e.HasComponent<SelectableComponent>() && m_Context->FindUIDrawItem(e.GetUUID()) && CanInteract(e))
+      return e.GetUUID();
+  }
+  return FindTabTarget(0, true);
+}
+
+UUID EventSystem::Raycast(const glm::vec2 &p) {
+  const auto &list = m_Context->GetUIDrawList();
+  for (auto it = list.rbegin(); it != list.rend(); ++it) {
+    if (!it->BlocksRaycasts)
+      continue;
+    const UIScreenRect *r = m_Context->GetUIRect(it->Entity);
+    if (!r || p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
+      continue;
+    Entity e = m_Context->GetEntityByUUID(it->Entity);
+    if (e && IsRaycastTarget(e))
+      return it->Entity; // topmost raycastable graphic under the pointer
+  }
+  return 0;
+}
+
+void EventSystem::BuildChain(UUID leaf, std::vector<UUID> &out) {
+  out.clear();
+  Entity cur = m_Context->GetEntityByUUID(leaf);
+  for (int guard = 0; cur && guard < 256; ++guard) {
+    if (m_Context->FindUIDrawItem(cur.GetUUID()))
+      out.push_back(cur.GetUUID());
+    const UUID parent = cur.GetComponent<RelationshipComponent>().Parent;
+    if (parent == 0)
+      break;
+    cur = m_Context->GetEntityByUUID(parent);
+  }
+}
+
+// First entity from `from` upward whose scripts handle any of the events.
+// A handler that can't interact (CanvasGroup / disabled selectable) swallows the event.
+UUID EventSystem::FindHandler(UUID from, uint32_t eventBits) {
+  Entity cur = m_Context->GetEntityByUUID(from);
+  for (int guard = 0; cur && guard < 256; ++guard) {
+    if (m_Context->FindUIDrawItem(cur.GetUUID()) && HandlesEvent(cur, eventBits))
+      return CanInteract(cur) ? cur.GetUUID() : UUID(0);
+    const UUID parent = cur.GetComponent<RelationshipComponent>().Parent;
+    if (parent == 0)
+      break;
+    cur = m_Context->GetEntityByUUID(parent);
+  }
+  return 0;
+}
+
+UUID EventSystem::FindSelectable(UUID from) {
+  Entity cur = m_Context->GetEntityByUUID(from);
+  for (int guard = 0; cur && guard < 256; ++guard) {
+    if (cur.HasComponent<SelectableComponent>() && m_Context->FindUIDrawItem(cur.GetUUID()))
+      return CanInteract(cur) ? cur.GetUUID() : UUID(0);
+    const UUID parent = cur.GetComponent<RelationshipComponent>().Parent;
+    if (parent == 0)
+      break;
+    cur = m_Context->GetEntityByUUID(parent);
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- dispatch
+
+bool EventSystem::Send(UIEventType type, UUID target, int button, glm::vec2 delta,
+                       int clickCount, UINavDirection dir) {
+  if (target == 0 || !m_Context->IsRunning())
+    return false;
+
+  Entity e = m_Context->GetEntityByUUID(target);
+  if (!e || !e.HasComponent<ObjectStateComponent>() ||
+      !e.GetComponent<ObjectStateComponent>().Active)
+    return false;
+  if (!IsCleanup(type) && !CanInteract(e))
+    return false;
+
+  UIEvent ev;
+  ev.Type = type;
+  ev.Target = target;
+  ev.Position = m_Pointer;
+  ev.Delta = delta;
+  ev.Button = (uint8_t)button;
+  ev.ClickCount = clickCount;
+  ev.Direction = dir;
+  return ScriptEngine::GetMutable().DispatchUIEvent(e, ev);
+}
+
+void EventSystem::SetSelected(UUID id) {
+  if (id != 0) {
+    Entity e = m_Context->GetEntityByUUID(id);
+    if (!e || !e.HasComponent<SelectableComponent>() || !CanInteract(e))
+      id = 0;
+  }
+  if (m_Selected == id)
+    return;
+
+  const UUID prev = m_Selected;
+  m_Selected = id;
+  Send(UIEventType::Deselect, prev);
+  Send(UIEventType::Select, id);
+}
+
+// ---------------------------------------------------------------- update
+
+void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, const EventSystemComponent &settings) {
+  CE_PROFILE_FUNCTION();
+  m_Settings = settings;
+
+  UIInputFrame f = m_Frame;
+  m_Frame.Scroll = {0.0f, 0.0f};
+  m_Frame.Move = UINavDirection::None;
+  m_Frame.Submit = m_Frame.Cancel = m_Frame.TabNext = m_Frame.TabPrev = false;
+  m_Time += dt;
+
+  // A disabled input source behaves like "no input": held state is released cleanly.
+  if (!settings.PointerInput) {
+    f.PointerValid = false;
+    f.Buttons = {false, false, false};
+    f.Scroll = {0.0f, 0.0f};
+  }
+  if (!settings.NavigationInput) {
+    f.Move = UINavDirection::None;
+    f.Submit = f.Cancel = f.TabNext = f.TabPrev = false;
+  }
+
+  Validate();
+
+  // Framebuffer pointer -> canvas space. The letterbox bars count as outside.
+  const glm::vec2 local = f.PointerPos - viewOrigin;
+  const bool inside = f.PointerValid && local.x >= 0.0f && local.y >= 0.0f &&
+                      local.x <= layoutSize.x && local.y <= layoutSize.y;
+
+  m_Pointer = inside ? local : m_Pointer;
+  m_RawHit = inside ? Raycast(m_Pointer) : UUID(0); // against last frame's layout
+
+  UpdateHover();
+
+  for (int b = 0; b < 3; ++b)
+    ProcessButton(b, f.Buttons[b], inside, m_Pointer);
+
+  if (f.Scroll != glm::vec2(0.0f))
+    Send(UIEventType::Scroll, FindHandler(m_RawHit, Bit(UIEventType::Scroll)), 0, f.Scroll);
+
+  ProcessNavigation(f);
+}
+
+// Drops references to entities that were destroyed, deactivated or disabled.
+void EventSystem::Validate() {
+  std::erase_if(m_HoverChain, [&](UUID id) { return !m_Context->FindUIDrawItem(id); });
+  std::erase_if(m_PressChain, [&](UUID id) { return !m_Context->FindUIDrawItem(id); });
+
+  if (m_Selected != 0) {
+    Entity sel = m_Context->GetEntityByUUID(m_Selected);
+    if (!sel || !sel.HasComponent<SelectableComponent>() || !CanInteract(sel))
+      SetSelected(0);
+  }
+
+  for (auto &s : m_Btn) {
+    if (s.PressTarget != 0 && !m_Context->FindUIDrawItem(s.PressTarget)) s.PressTarget = 0;
+    if (s.ClickTarget != 0 && !m_Context->FindUIDrawItem(s.ClickTarget)) s.ClickTarget = 0;
+    if (s.DragTarget != 0 && !m_Context->FindUIDrawItem(s.DragTarget)) {
+      s.DragTarget = 0;
+      s.Dragging = false;
+    }
+  }
+}
+
+// Enter/exit go to every entity whose hover state changed, not just the leaf.
+void EventSystem::UpdateHover() {
+  std::vector<UUID> next;
+  BuildChain(m_RawHit, next);
+
+  for (UUID id : m_HoverChain)                                   // leaf -> root
+    if (!Has(next, id))
+      Send(UIEventType::PointerExit, id);
+  for (auto it = next.rbegin(); it != next.rend(); ++it)         // root -> leaf
+    if (!Has(m_HoverChain, *it))
+      Send(UIEventType::PointerEnter, *it);
+
+  m_HoverChain = std::move(next);
+}
+
+void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &pos) {
+  auto &s = m_Btn[b];
+
+  const bool pressedNow = down && !s.Down;
+  const bool releasedNow = !down && s.Down;
+  s.Down = down;
+
+  if (pressedNow) {
+    // A press that starts outside the game view is never ours, even if it drags in.
+    s.Ignored = !inside;
+    if (s.Ignored)
+      return;
+
+    if (b == 0)
+      BuildChain(m_RawHit, m_PressChain);
+
+    s.PressTarget = FindHandler(m_RawHit, Bit(UIEventType::PointerDown) | Bit(UIEventType::PointerUp));
+    s.ClickTarget = FindHandler(m_RawHit, Bit(UIEventType::PointerClick));
+    s.DragTarget = FindHandler(m_RawHit, kDragBits);
+    s.PressPos = s.LastPos = pos;
+    s.Dragging = false;
+
+    const UUID sel = FindSelectable(m_RawHit);
+    if (sel != 0 || m_Settings.DeselectOnEmptyClick)
+      SetSelected(sel);
+
+    Send(UIEventType::PointerDown, s.PressTarget, b);
+    return;
+  }
+
+  if (down) {
+    if (s.Ignored)
+      return;
+
+    const glm::vec2 delta = pos - s.LastPos;
+    s.LastPos = pos;
+
+    if (!s.Dragging && s.DragTarget != 0 && glm::distance(pos, s.PressPos) > m_Settings.DragThreshold) {
+      s.Dragging = true;
+      Send(UIEventType::BeginDrag, s.DragTarget, b);
+    }
+    // The drag target keeps receiving events even when the pointer leaves it.
+    if (s.Dragging && delta != glm::vec2(0.0f))
+      Send(UIEventType::Drag, s.DragTarget, b, delta);
+    return;
+  }
+
+  if (!releasedNow)
+    return;
+
+  if (s.Ignored) {
+    s.Ignored = false;
+    return;
+  }
+
+  const UUID clickNow = FindHandler(m_RawHit, Bit(UIEventType::PointerClick));
+
+  Send(UIEventType::PointerUp, s.PressTarget, b);
+
+  if (s.Dragging) {
+    Send(UIEventType::EndDrag, s.DragTarget, b);
+  } else if (s.ClickTarget != 0 && clickNow == s.ClickTarget) {
+    // Pressed and released on the same handler: a click. Count rapid repeats.
+    const bool repeat = s.LastClickTarget == s.ClickTarget &&
+                        (m_Time - s.LastClickTime) <= m_Settings.DoubleClickTime &&
+                        glm::distance(pos, s.LastClickPos) <= m_Settings.DragThreshold;
+    s.ClickCount = repeat ? s.ClickCount + 1 : 1;
+    s.LastClickTarget = s.ClickTarget;
+    s.LastClickTime = m_Time;
+    s.LastClickPos = pos;
+    Send(UIEventType::PointerClick, s.ClickTarget, b, {0.0f, 0.0f}, s.ClickCount);
+  }
+
+  s.PressTarget = s.ClickTarget = s.DragTarget = 0;
+  s.Dragging = false;
+  if (b == 0)
+    m_PressChain.clear();
+}
+
+// ---------------------------------------------------------------- navigation
+// Keyboard and gamepad events go to the selected entity only; they don't bubble.
+
+std::vector<UUID> EventSystem::CollectNavigable() {
+  std::vector<UUID> out;
+  for (const UIDrawItem &item : m_Context->GetUIDrawList()) {
+    if (!item.Interactable)
+      continue;
+    Entity e = m_Context->GetEntityByUUID(item.Entity);
+    if (!e || !e.HasComponent<SelectableComponent>())
+      continue;
+    const auto &s = e.GetComponent<SelectableComponent>();
+    if (s.Interactable && s.Navigable)
+      out.push_back(item.Entity);
+  }
+  return out; // draw order = hierarchy order = Tab order
+}
+
+UUID EventSystem::FindNavigationTarget(UUID from, UINavDirection dir) {
+  const UIScreenRect *fromRect = m_Context->GetUIRect(from);
+  if (!fromRect)
+    return 0;
+
+  glm::vec2 d{0.0f};
+  switch (dir) {
+    case UINavDirection::Left:  d = {-1.0f, 0.0f}; break;
+    case UINavDirection::Right: d = { 1.0f, 0.0f}; break;
+    case UINavDirection::Up:    d = { 0.0f, 1.0f}; break;
+    case UINavDirection::Down:  d = { 0.0f, -1.0f}; break;
+    default: return 0;
+  }
+
+  const glm::vec2 origin = (fromRect->Min + fromRect->Max) * 0.5f;
+  float bestScore = 0.0f;
+  UUID best = 0;
+
+  for (UUID cand : CollectNavigable()) {
+    if (cand == from)
+      continue;
+    const UIScreenRect *r = m_Context->GetUIRect(cand);
+    if (!r)
+      continue;
+
+    const glm::vec2 v = (r->Min + r->Max) * 0.5f - origin;
+    const float along = glm::dot(d, v);
+    const float dist2 = glm::dot(v, v);
+    if (along <= 0.0f || dist2 <= 0.0f)
+      continue;
+
+    const float score = along / dist2;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+UUID EventSystem::FindTabTarget(UUID from, bool forward) {
+  const auto list = CollectNavigable();
+  if (list.empty())
+    return 0;
+
+  size_t i = list.size();
+  for (size_t k = 0; k < list.size(); ++k)
+    if (list[k] == from) { i = k; break; }
+
+  if (i == list.size())
+    return forward ? list.front() : list.back();
+
+  const size_t n = list.size();
+  return list[forward ? (i + 1) % n : (i + n - 1) % n];
+}
+bool EventSystem::HandlesEvent(Entity e, uint32_t eventBits) {
+  if (e.HasComponent<SelectableComponent>() && (eventBits & kSelectableBits))
+    return true;
+  return ScriptEngine::GetMutable().HasUIHandler(e, eventBits);
+}
+
+void EventSystem::ProcessNavigation(const UIInputFrame &f) {
+  if (f.Move != UINavDirection::None) {
+    // The selected entity gets first refusal (e.g. a slider consuming Left/Right).
+    const bool consumed = m_Selected != 0 &&
+        Send(UIEventType::Move, m_Selected, 0, {0.0f, 0.0f}, 0, f.Move);
+    if (!consumed) {
+      const UUID next = m_Selected != 0 ? FindNavigationTarget(m_Selected, f.Move)
+                                        : FindTabTarget(0, true);
+      if (next != 0)
+        SetSelected(next);
+    }
+  }
+
+  if (f.TabNext || f.TabPrev) {
+    if (UUID next = FindTabTarget(m_Selected, f.TabNext))
+      SetSelected(next);
+  }
+
+  if (f.Submit) Send(UIEventType::Submit, m_Selected);
+  if (f.Cancel) Send(UIEventType::Cancel, m_Selected);
+}
+
+} // namespace CatEngine

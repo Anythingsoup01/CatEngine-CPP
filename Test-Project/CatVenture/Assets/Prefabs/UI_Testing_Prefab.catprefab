@@ -87,7 +87,7 @@ Entities:
             ParentID: 9963837735260762044
             Children:
               []
-        - Entity: 9807004280665795883
+        - Entity: 3766785173119421730
           TagComponent:
             Tag: None
             PrefabDirty: false
@@ -116,13 +116,13 @@ Entities:
             AnchorMin: [0.5, 0.5]
             AnchorMax: [0.5, 0.5]
             Pivot: [0.5, 0.5]
-            Position: [-472.701294, 303.769379]
-            Size: [160, 158]
+            Position: [0, 0]
+            Size: [160, 48]
             Rotation: 0
             PrefabDirty: false
           ButtonVisualComponent:
             NormalColor: [1, 1, 1, 1]
-            Texture: 9011015729964880298
+            Texture: 0
             RaycastTarget: true
             PrefabDirty: false
           SelectableComponent:

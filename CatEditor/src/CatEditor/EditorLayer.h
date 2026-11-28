@@ -31,6 +31,9 @@ private:
 
   void OnUpdateEditor(Time deltaTime);
   void OnUpdateMainCameraPreview(Time deltaTime);
+
+  void PushUIInput(SceneViewportPanel &panel);
+
   void OnUpdateRuntime(Time deltaTime);
   void OnUpdateSimulation(Time deltaTime);
 

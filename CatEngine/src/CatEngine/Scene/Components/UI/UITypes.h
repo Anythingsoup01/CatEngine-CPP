@@ -44,16 +44,6 @@ enum class UIEventType : uint8_t {
 enum class UINavDirection : uint8_t { None, Left, Right, Up, Down };
 enum class UITransition   : uint8_t { None, ColorTint };
 
-// Which events an entity wants. Selectables imply Hover | Press | Click.
-namespace UIMask {
-constexpr uint32_t Hover  = 1u << 0; // PointerEnter / PointerExit
-constexpr uint32_t Press  = 1u << 1; // PointerDown / PointerUp
-constexpr uint32_t Click  = 1u << 2; // PointerClick
-constexpr uint32_t Drag   = 1u << 3; // BeginDrag / Drag / EndDrag
-constexpr uint32_t Scroll = 1u << 4;
-constexpr uint32_t All    = 0x1F;
-}
-
 struct UIEvent {
   UIEventType Type{};
   UUID Target = 0;
@@ -91,23 +81,16 @@ struct UIDrawItem {
   UUID TintSource = 0;         // selectable whose tint applies to this node's graphics
 };
 
-struct UIHandlerDesc { UIEventType Type; const char *Method; uint32_t Mask; };
+struct UIHandlerDesc { UIEventType Type; const char *Method; };
 
 inline constexpr UIHandlerDesc kUIHandlers[] = {
-  {UIEventType::PointerEnter, "OnPointerEnter", UIMask::Hover},
-  {UIEventType::PointerExit,  "OnPointerExit",  UIMask::Hover},
-  {UIEventType::PointerDown,  "OnPointerDown",  UIMask::Press},
-  {UIEventType::PointerUp,    "OnPointerUp",    UIMask::Press},
-  {UIEventType::PointerClick, "OnPointerClick", UIMask::Click},
-  {UIEventType::BeginDrag,    "OnBeginDrag",    UIMask::Drag},
-  {UIEventType::Drag,         "OnDrag",         UIMask::Drag},
-  {UIEventType::EndDrag,      "OnEndDrag",      UIMask::Drag},
-  {UIEventType::Scroll,       "OnScroll",       UIMask::Scroll},
-  {UIEventType::Select,       "OnSelect",       0},
-  {UIEventType::Deselect,     "OnDeselect",     0},
-  {UIEventType::Submit,       "OnSubmit",       0},
-  {UIEventType::Cancel,       "OnCancel",       0},
-  {UIEventType::Move,         "OnMove",         0},
+  {UIEventType::PointerEnter, "OnPointerEnter"}, {UIEventType::PointerExit, "OnPointerExit"},
+  {UIEventType::PointerDown,  "OnPointerDown"},  {UIEventType::PointerUp,   "OnPointerUp"},
+  {UIEventType::PointerClick, "OnPointerClick"}, {UIEventType::BeginDrag,   "OnBeginDrag"},
+  {UIEventType::Drag,         "OnDrag"},         {UIEventType::EndDrag,     "OnEndDrag"},
+  {UIEventType::Scroll,       "OnScroll"},       {UIEventType::Select,      "OnSelect"},
+  {UIEventType::Deselect,     "OnDeselect"},     {UIEventType::Submit,      "OnSubmit"},
+  {UIEventType::Cancel,       "OnCancel"},       {UIEventType::Move,        "OnMove"},
 };
 
 }

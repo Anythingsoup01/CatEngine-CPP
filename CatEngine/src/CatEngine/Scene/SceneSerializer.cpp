@@ -253,12 +253,17 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     sel.EditDirty = false;
     out << YAML::EndMap; // SelectableComponent
   }
-  if (entity.HasComponent<EventListenerComponent>()) {
-    auto &el = entity.GetComponent<EventListenerComponent>();
-    out << YAML::Key << "EventListenerComponent";
+  if (entity.HasComponent<EventSystemComponent>()) {
+    auto &el = entity.GetComponent<EventSystemComponent>();
+    out << YAML::Key << "EventSystemComponent";
     out << YAML::BeginMap; // EventListenerComponent
 
-    out << YAML::Key << "Mask" << YAML::Value << el.Mask;
+    out << YAML::Key << "PointerInput" << YAML::Value << el.PointerInput;
+    out << YAML::Key << "NavigationInput" << YAML::Value << el.NavigationInput;
+    out << YAML::Key << "DeselectOnEmptyClick" << YAML::Value << el.DeselectOnEmptyClick;
+    out << YAML::Key << "DragThreshold" << YAML::Value << el.DragThreshold;
+    out << YAML::Key << "DoubleClickTime" << YAML::Value << el.DoubleClickTime;
+    out << YAML::Key << "FirstSelected" << YAML::Value << el.FirstSelected.uuid();
     out << YAML::Key << "PrefabDirty" << YAML::Value << el.PrefabDirty;
 
     el.EditDirty = false;
@@ -760,11 +765,16 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
     sel.PrefabDirty = selectableComponent["PrefabDirty"].as<bool>(false);
   }
 
-  auto eventListenerComponent = entity["EventListenerComponent"];
-  if (eventListenerComponent) {
-    auto &el = deserializedEntity.GetOrAddComponent<EventListenerComponent>();
-    el.Mask = eventListenerComponent["Mask"].as<uint32_t>(UIMask::All);
-    el.PrefabDirty = eventListenerComponent["PrefabDirty"].as<bool>(false);
+  auto eventSystemComponent = entity["EventSystemComponent"];
+  if (eventSystemComponent) {
+    auto &es = deserializedEntity.GetOrAddComponent<EventSystemComponent>();
+    es.PointerInput = eventSystemComponent["PointerInput"].as<bool>(true);
+    es.NavigationInput = eventSystemComponent["NavigationInput"].as<bool>(true);
+    es.DeselectOnEmptyClick = eventSystemComponent["DeselectOnEmptyClick"].as<bool>(true);
+    es.DragThreshold = eventSystemComponent["DragThreshold"].as<float>(8.0f);
+    es.DoubleClickTime = eventSystemComponent["DoubleClickTime"].as<float>(0.3f);
+    es.FirstSelected = UUID(eventSystemComponent["FirstSelected"].as<uint64_t>(0));
+    es.PrefabDirty = eventSystemComponent["PrefabDirty"].as<bool>(false);
   }
 
   auto spriteRendererComponent = entity["SpriteRendererComponent"];

@@ -36,7 +36,7 @@ using AllComponents = ComponentGroup<
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
     ButtonVisualComponent, PanelComponent, CanvasComponent, CanvasGroupComponent,
-    EventListenerComponent, SelectableComponent>;
+    EventSystemComponent, SelectableComponent>;
 
 template <typename T> const char *ComponentToString() { return "NULL"; }
 

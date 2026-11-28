@@ -53,30 +53,6 @@ static UIGroupState ResolveGroup(Entity e, const UIGroupState &parent) {
   return out;
 }
 
-static uint32_t HandlerMask(Entity e) {
-  uint32_t m = 0;
-  if (e.HasComponent<SelectableComponent>())
-    m |= UIMask::Hover | UIMask::Press | UIMask::Click;
-  if (e.HasComponent<EventListenerComponent>())
-    m |= e.GetComponent<EventListenerComponent>().Mask;
-  m |= ScriptEngine::GetMutable().GetUIHandlerMask(e.GetUUID());
-  return m;
-}
-
-static bool IsRaycastTarget(Entity e) {
-  if (e.HasComponent<EventListenerComponent>()) return true; // invisible hit zone
-  if (e.HasComponent<PanelComponent>() && e.GetComponent<PanelComponent>().RaycastTarget) return true;
-  if (e.HasComponent<ButtonVisualComponent>() && e.GetComponent<ButtonVisualComponent>().RaycastTarget) return true;
-  return ScriptEngine::GetMutable().GetUIHandlerMask(e.GetUUID()) != 0;
-}
-
-} // namespace SceneUtil
-
-Scene::Scene() {}
-
-Scene::~Scene() { ShutdownRuntime(); }
-
-namespace SceneUtil {
 template <typename... Component>
 static void CopyComponentIfExists(Entity dst, Entity src, bool forced) {
   (
@@ -108,24 +84,17 @@ static void CopyComponentIfExistsAndNotDirty(Entity dst, Entity src) {
 
 template <typename... Component>
 static void CopyComponentIfExistsAndNotDirty(ComponentGroup<Component...>, Entity dst,
-                                  Entity src) {
-  CopyComponentIfExists<Component...>(dst, src);
+                                             Entity src) {
+  CopyComponentIfExistsAndNotDirty<Component...>(dst, src);
 }
 
-template <typename T>
-static void CopyComponentIfExistsForEntity(entt::registry &dstRegistry,
-                                           entt::registry &srcRegistry,
-                                           entt::entity srcEntity,
-                                           entt::entity destEntity) {
-  if (srcRegistry.any_of<T>(srcEntity)) {
-    auto &srcComponent = srcRegistry.get<T>(srcEntity);
-    dstRegistry.emplace_or_replace<T>(destEntity, srcComponent);
-  }
-}
-
-}
+} // namespace SceneUtil
 
 using namespace SceneUtil;
+
+Scene::Scene() {}
+
+Scene::~Scene() { ShutdownRuntime(); }
 
 void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
   if (!target)
@@ -159,7 +128,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     CanvasComponent,
     CanvasGroupComponent,
     SelectableComponent,
-    EventListenerComponent
+    EventSystemComponent
     >(destEntityWrapper, srcEntityWrapper, false);
 
   auto &rc = srcEntityWrapper.GetComponent<RelationshipComponent>();
@@ -186,35 +155,42 @@ void Scene::CopyTo(Ref<Scene> &target) {
 void Scene::OnUpdateEditor(Time ts, EditorCamera &camera) {
   CE_PROFILE_FUNCTION();
 
-  if (!m_IsRunning)
+  if (!m_IsRunning) {
     ExecuteSceneCommandQueue();
+    Entity cam = GetPrimaryCameraEntity();
+    m_UIVirtualCanvas = !cam || cam.GetComponent<CameraComponent>().Camera.GetProjectionType()
+      != SceneCamera::ProjectionType::Orthographic;
+    glm::vec2 layoutSize{0.0f};
+    if (cam && !m_UIVirtualCanvas) {
+      auto &cc = cam.GetComponent<CameraComponent>();
+      cc.ApplyView(cc.Resolve(m_ViewportWidth, m_ViewportHeight));
 
-  Entity cam = GetPrimaryCameraEntity();
-  m_UIVirtualCanvas = !cam || cam.GetComponent<CameraComponent>().Camera.GetProjectionType()
-                                != SceneCamera::ProjectionType::Orthographic;
-  glm::vec2 layoutSize{0.0f};
-  if (cam && !m_UIVirtualCanvas) {
-    auto &cc = cam.GetComponent<CameraComponent>();
-    cc.ApplyView(cc.Resolve(m_ViewportWidth, m_ViewportHeight));
-
-    // Stable design size, independent of the editor panel.
-    glm::vec2 ref{1920.0f, 1080.0f};
-    for (auto id : m_Registry.view<CanvasComponent>()) {
-      ref = m_Registry.get<CanvasComponent>(id).ReferenceResolution;
-      break;
-    }
-    ref = glm::max(ref, glm::vec2(1.0f));
-
-    switch (cc.AspectMode) {
-      case CameraAspectMode::Pixels: layoutSize = glm::max(cc.Resolution, glm::vec2(1.0f)); break;
-      case CameraAspectMode::Ratio:
-        layoutSize = {ref.y * cc.AspectRatio.x / std::max(cc.AspectRatio.y, 0.001f), ref.y};
+      // Stable design size, independent of the editor panel.
+      glm::vec2 ref{1920.0f, 1080.0f};
+      for (auto id : m_Registry.view<CanvasComponent>()) {
+        ref = m_Registry.get<CanvasComponent>(id).ReferenceResolution;
         break;
-      default: layoutSize = ref; break;
+      }
+      ref = glm::max(ref, glm::vec2(1.0f));
+
+      switch (cc.AspectMode) {
+        case CameraAspectMode::Pixels:
+          layoutSize = glm::max(cc.Resolution, glm::vec2(1.0f));
+          break;
+        case CameraAspectMode::Ratio:
+          layoutSize = {ref.y * cc.AspectRatio.x / std::max(cc.AspectRatio.y, 0.001f), ref.y};
+          break;
+        default:
+          layoutSize = ref;
+          break;
+      }
     }
+    UpdateUILayout(layoutSize);
+    UpdateUITints(1.0f);
   }
 
-  UpdateUILayout(layoutSize);
+  UpdateTransforms();
+
   Renderer2D::BeginScene(camera);
   const auto &rootEntities = GetRootEntities();
   for (auto entityID : rootEntities) {
@@ -226,7 +202,8 @@ void Scene::OnUpdateEditor(Time ts, EditorCamera &camera) {
   }
   Renderer2D::EndScene();
 
-  DrawUICanvases(camera);
+  if (!m_IsRunning)
+    DrawUICanvases(camera);
 }
 
 void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
@@ -282,6 +259,7 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
 
   RenderCommand::SetViewport(0, 0, (uint32_t)viewSizeT.x, (uint32_t)viewSizeT.y);
 }
+
 void Scene::OnPauseStart() { m_IsPaused = true; }
 
 void Scene::OnPauseStop() { m_IsPaused = false; }
@@ -319,9 +297,22 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
     ScriptEngine::GetMutable().OnUpdate(time.deltaTime());
   }
 
+  UpdateTransforms();
+
   glm::vec2 viewSizeT = viewSize;
   if (viewSize.x <= 0.0f || viewSize.y <= 0.0f)
     viewSizeT = {(float)m_ViewportWidth, (float)m_ViewportHeight};
+
+  // Input runs only while an active EventSystemComponent exists. It hit-tests against
+  // last frame's layout, so it runs before the layout is rebuilt.
+  if (Entity es = FindEventSystem()) {
+    EventSystem::Get().SetContext(this);
+    EventSystem::Get().Update(time.deltaTime(), m_UIViewOrigin, m_UILayoutSize, es.GetComponent<EventSystemComponent>());
+    m_EventSystemActive = true;
+  } else if (m_EventSystemActive) {
+    EventSystem::Get().Reset(); // removed or disabled mid-play: release everything
+    m_EventSystemActive = false;
+  }
 
   CameraComponent *mainCamera = nullptr;
   glm::mat4 cameraTransform{1.0f};
@@ -365,7 +356,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
 
   DrawUICanvases();
 
-  RenderCommand::SetViewport(0, 0, (uint32_t)viewSize.x, (uint32_t)viewSize.y);
+  RenderCommand::SetViewport(0, 0, (uint32_t)viewSizeT.x, (uint32_t)viewSizeT.y);
 }
 
 void Scene::OnViewportResize(uint32_t width, uint32_t height) {
@@ -375,11 +366,10 @@ void Scene::OnViewportResize(uint32_t width, uint32_t height) {
   m_ViewportWidth = width;
   m_ViewportHeight = height;
 
-  // Resize non-fixed aspect ratios
   auto view = m_Registry.view<CameraComponent>();
   for (auto entity : view) {
-    auto &cameraComponent = view.get<CameraComponent>(entity);
-    cameraComponent.Camera.SetViewportSize(width, height);
+    auto &cc = view.get<CameraComponent>(entity);
+    cc.ApplyView(cc.Resolve(width, height));
   }
 }
 
@@ -392,6 +382,15 @@ void Scene::ShutdownRuntime() {
 
   Physics2D::Get().Stop();
 
+  if (m_EventSystemActive)
+    EventSystem::Get().Reset();
+
+  m_EventSystemActive = false;
+  m_UITints.clear();
+  m_UIDrawList.clear();
+  m_UIDrawIndex.clear();
+  m_UIRects.clear();
+
   // Clear any maps that reference entities
   m_EntityMap.clear();
 
@@ -403,7 +402,16 @@ void Scene::OnRuntimeStop() {
   m_IsRunning = false;
   OnPhysics2DStop();
   ScriptEngine::GetMutable().OnRuntimeStop();
-  
+
+  if (m_EventSystemActive)
+    EventSystem::Get().Reset();
+
+  m_EventSystemActive = false;
+  m_UITints.clear();
+  m_UIDrawList.clear();
+  m_UIDrawIndex.clear();
+  m_UIRects.clear();
+
   auto view = m_Registry.view<ScriptComponentContainer>();
   for (auto entityID : view) {
     auto &container = view.get<ScriptComponentContainer>(entityID);
@@ -513,6 +521,10 @@ void Scene::CalculateTransformRecursive(Entity entity,
   }
 }
 
+// ---------------------------------------------------------------------------
+// UI layout
+// ---------------------------------------------------------------------------
+
 void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
   m_UIRects.clear();
   m_UIDrawList.clear();
@@ -546,8 +558,10 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
   auto canvasView = m_Registry.view<CanvasComponent>();
   for (auto id : canvasView) {
     Entity canvasEntity{id, this};
-    //if (!IsEntityActiveInHierarchy(canvasEntity))
-    //  continue;
+
+    if (canvasEntity.HasComponent<ObjectStateComponent>() &&
+        !canvasEntity.GetComponent<ObjectStateComponent>().Active)
+      continue;
 
     const auto &canvas = canvasView.get<CanvasComponent>(id);
     const float scale = canvas.ComputeScaleFactor(viewportSize);
@@ -560,22 +574,22 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
       continue;
 
     // A CanvasGroup on the canvas entity itself applies to everything under it.
-    const UIGroupState rootGroup = SceneUtil::ResolveGroup(canvasEntity, UIGroupState{});
+    const UIGroupState rootGroup = ResolveGroup(canvasEntity, UIGroupState{});
 
     const auto children = canvasEntity.GetComponent<RelationshipComponent>().Children;
     for (UUID childUUID : children)
-    if (Entity child = GetEntityByUUID(childUUID))
-      UpdateUINodeRecursive(child, rootRect, scale, rootGroup, 0, items);
+      if (Entity child = GetEntityByUUID(childUUID))
+        UpdateUINodeRecursive(child, rootRect, scale, rootGroup, 0, items);
   }
 
-  std::stable_sort(buckets.begin(), buckets.end(), [](const Bucket &a, const Bucket &b) { return a.SortOrder < b.SortOrder; });
+  std::stable_sort(buckets.begin(), buckets.end(),
+                   [](const Bucket &a, const Bucket &b) { return a.SortOrder < b.SortOrder; });
   for (auto &b : buckets)
     m_UIDrawList.insert(m_UIDrawList.end(), b.Items.begin(), b.Items.end());
 
   for (uint32_t i = 0; i < m_UIDrawList.size(); ++i)
     m_UIDrawIndex[m_UIDrawList[i].Entity] = i;
 }
-
 
 void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect, float canvasScale,
                                   const UIGroupState &parentGroup, UUID inheritedTint,
@@ -587,7 +601,7 @@ void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect,
       !entity.GetComponent<ObjectStateComponent>().Active)
     return;
 
-  const UIGroupState group = SceneUtil::ResolveGroup(entity, parentGroup);
+  const UIGroupState group = ResolveGroup(entity, parentGroup);
 
   // Which selectable's tint colors this node's graphics, and its children's.
   UUID selfTint = inheritedTint, childTint = inheritedTint;
@@ -614,40 +628,61 @@ void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect,
       UpdateUINodeRecursive(child, currentRect, canvasScale, group, childTint, out);
 }
 
-void Scene::UpdateUIInput(float dt) {
-  CE_PROFILE_FUNCTION();
-  auto &in = m_UIInput;
-
-  // Take this frame's input and consume the one-shots.
-  const UIInputFrame frame = in.Frame;
-  in.Frame.Scroll = {0.0f, 0.0f};
-  in.Frame.Move = UINavDirection::None;
-  in.Frame.Submit = in.Frame.Cancel = in.Frame.TabNext = in.Frame.TabPrev = false;
-  in.Time += dt;
-
-  ValidateUIInputState();
-
-  // Hit-test against last frame's layout (this runs before UpdateUILayout).
-  const glm::vec2 pos = frame.PointerValid ? frame.PointerPos : in.LastPointerPos;
-  in.LastPointerPos = pos;
-  in.RawHit = frame.PointerValid ? RaycastUI(pos) : UUID(0);
-
-  SetUIHovered(ResolveUITarget(in.RawHit, UIMask::Hover));
-
-  for (int b = 0; b < 3; ++b)
-    ProcessUIPointerButton(b, frame.Buttons[b], frame.PointerValid, pos);
-
-  if (frame.Scroll != glm::vec2(0.0f)) {
-    if (UUID t = ResolveUITarget(in.RawHit, UIMask::Scroll))
-      SendUIEvent(UIEventType::Scroll, t, 0, frame.Scroll);
-  }
-
-  ProcessUINavigation(frame);
+const UIDrawItem *Scene::FindUIDrawItem(UUID id) const {
+  auto it = m_UIDrawIndex.find(id);
+  return it != m_UIDrawIndex.end() ? &m_UIDrawList[it->second] : nullptr;
 }
 
+const UIScreenRect *Scene::GetUIRect(UUID entityID) const {
+  auto it = m_UIRects.find(entityID);
+  return it != m_UIRects.end() ? &it->second : nullptr;
+}
+
+float Scene::GetUIScale(const UUID &id) const {
+  const UIDrawItem *item = FindUIDrawItem(id);
+  return (item && item->Scale > 0.0001f) ? item->Scale : 1.0f;
+}
+
+Entity Scene::PickUI(const glm::vec2 &p) {
+  for (auto it = m_UIDrawList.rbegin(); it != m_UIDrawList.rend(); ++it) {
+    const UIScreenRect *r = GetUIRect(it->Entity);
+    if (!r || p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
+      continue;
+    Entity e = GetEntityByUUID(it->Entity);
+    if (e && (e.HasComponent<PanelComponent>() || e.HasComponent<ButtonVisualComponent>()))
+      return e;
+  }
+  return {};
+}
+
+Scene::UIElementInfo Scene::GetUIElementInfo(UUID id) const {
+  if (!m_EventSystemActive)
+    return {};
+
+  UIElementInfo info;
+  const UIDrawItem *item = FindUIDrawItem(id);
+  const UIScreenRect *r = GetUIRect(id);
+  if (!item || !r)
+    return info;
+
+  info.Valid = true;
+  info.Min = r->Min;
+  info.Max = r->Max;
+  info.Hovered = EventSystem::Get().IsHovered(id);
+  info.Pressed = EventSystem::Get().IsPressed(id);
+  info.Selected = EventSystem::Get().GetSelected() == id;
+  info.Alpha = item->Alpha;
+  info.Interactable = item->Interactable;
+  return info;
+}
+
+// ---------------------------------------------------------------------------
+// UI visual state and drawing
+// ---------------------------------------------------------------------------
+
 void Scene::UpdateUITints(float dt) {
-  const auto &in = m_UIInput;
-  const auto &left = in.Btn[0];
+  const bool live = m_EventSystemActive;
+  const auto &es = EventSystem::Get();
 
   for (const UIDrawItem &item : m_UIDrawList) {
     Entity e = GetEntityByUUID(item.Entity);
@@ -655,14 +690,19 @@ void Scene::UpdateUITints(float dt) {
       continue;
     const auto &s = e.GetComponent<SelectableComponent>();
 
-    // Same priority as Unity: Disabled > Pressed > Selected > Highlighted > Normal
+    // Priority: Disabled > Pressed > Selected > Highlighted > Normal
     glm::vec4 target{1.0f};
     if (s.Transition == UITransition::ColorTint) {
-      if (!s.Interactable || !item.Interactable)                     target = s.DisabledTint;
-      else if (left.Down && !left.Ignored && left.PressTarget == item.Entity) target = s.PressedTint;
-      else if (in.Selected == item.Entity)                           target = s.SelectedTint;
-      else if (in.Hovered == item.Entity)                            target = s.HighlightedTint;
-      else                                                           target = s.NormalTint;
+      if (!s.Interactable || !item.Interactable)
+        target = s.DisabledTint;
+      else if (live && es.IsPressed(item.Entity) && es.IsHovered(item.Entity))
+        target = s.PressedTint;
+      else if (live && es.GetSelected() == item.Entity)
+        target = s.SelectedTint;
+      else if (live && es.IsHovered(item.Entity))
+        target = s.HighlightedTint;
+      else
+        target = s.NormalTint;
     }
 
     auto [it, inserted] = m_UITints.try_emplace(item.Entity, target); // snap on first sight
@@ -678,291 +718,6 @@ void Scene::UpdateUITints(float dt) {
 
   for (auto it = m_UITints.begin(); it != m_UITints.end();)
     it = FindUIDrawItem(it->first) ? std::next(it) : m_UITints.erase(it);
-}
-
-void Scene::ValidateUIInputState() {
-  auto &in = m_UIInput;
-  if (in.Hovered != 0 && !FindUIDrawItem(in.Hovered))
-    SetUIHovered(0);
-
-  if (in.Selected != 0) {
-    Entity sel = GetEntityByUUID(in.Selected);
-    const UIDrawItem *item = FindUIDrawItem(in.Selected);
-    const bool ok = sel && item && item->Interactable &&
-                    sel.HasComponent<SelectableComponent>() &&
-                    sel.GetComponent<SelectableComponent>().Interactable;
-    if (!ok)
-      SetSelectedUI({});
-  }
-
-  for (auto &s : in.Btn) {
-    if (s.PressTarget != 0 && !FindUIDrawItem(s.PressTarget)) s.PressTarget = 0;
-    if (s.ClickTarget != 0 && !FindUIDrawItem(s.ClickTarget)) s.ClickTarget = 0;
-    if (s.DragTarget != 0 && !FindUIDrawItem(s.DragTarget)) {
-      s.DragTarget = 0;
-      s.Dragging = false;
-    }
-  }
-}
-
-const UIDrawItem *Scene::FindUIDrawItem(UUID id) const {
-  auto it = m_UIDrawIndex.find(id);
-  return it != m_UIDrawIndex.end() ? &m_UIDrawList[it->second] : nullptr;
-}
-
-UUID Scene::RaycastUI(const glm::vec2 &p) {
-  for (auto it = m_UIDrawList.rbegin(); it != m_UIDrawList.rend(); ++it) {
-    if (!it->BlocksRaycasts)
-      continue;
-    const UIScreenRect *r = GetUIRect(it->Entity);
-    if (!r)
-      continue;
-    if (p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
-      continue;
-    Entity e = GetEntityByUUID(it->Entity);
-    if (e && SceneUtil::IsRaycastTarget(e))
-      return it->Entity; // topmost raycastable graphic under the pointer
-  }
-  return 0;
-}
-
-UUID Scene::ResolveUITarget(UUID raw, uint32_t mask, bool needSelectable) {
-  Entity cur = GetEntityByUUID(raw);
-  size_t guard = m_EntityMap.size();
-
-  while (cur && guard--) {
-    if (const UIDrawItem *item = FindUIDrawItem(cur.GetUUID())) {
-      const bool isSelectable = cur.HasComponent<SelectableComponent>();
-      const bool handles = needSelectable ? isSelectable
-                                          : (SceneUtil::HandlerMask(cur) & mask) != 0;
-      if (handles) {
-        bool interactable = item->Interactable;
-        if (isSelectable)
-          interactable = interactable && cur.GetComponent<SelectableComponent>().Interactable;
-        return interactable ? cur.GetUUID() : UUID(0);
-      }
-    }
-
-    const UUID parent = cur.GetComponent<RelationshipComponent>().Parent;
-    if (parent == 0)
-      break;
-    cur = GetEntityByUUID(parent);
-  }
-  return 0;
-}
-bool Scene::SendUIEvent(UIEventType type, UUID target, int button,
-                        glm::vec2 delta, int clickCount, UINavDirection dir) {
-  if (!m_IsRunning || target == 0)
-    return false;
-
-  Entity e = GetEntityByUUID(target);
-  if (!e || !e.HasComponent<ObjectStateComponent>() ||
-      !e.GetComponent<ObjectStateComponent>().Active)
-    return false; // inactive or destroyed objects get nothing
-
-  UIEvent ev;
-  ev.Type = type;
-  ev.Target = target;
-  ev.Position = m_UIInput.LastPointerPos;
-  ev.Delta = delta;
-  ev.Button = (uint8_t)button;
-  ev.ClickCount = clickCount;
-  ev.Direction = dir;
-
-  // Hook point: forward to scripts here, e.g.
-  // ScriptEngine::GetMutable().OnUIEvent(GetEntityByUUID(target), ev);
-  return ScriptEngine::GetMutable().DispatchUIEvent(e, ev);
-}
-
-void Scene::SetUIHovered(UUID next) {
-  auto &in = m_UIInput;
-  if (in.Hovered == next)
-    return;
-
-  const UUID prev = in.Hovered;
-  in.Hovered = next;
-  if (prev != 0 && GetEntityByUUID(prev)) // skip if it was destroyed
-    SendUIEvent(UIEventType::PointerExit, prev);
-  if (next != 0)
-    SendUIEvent(UIEventType::PointerEnter, next);
-}
-
-void Scene::ProcessUIPointerButton(int b, bool down, bool pointerValid,
-                                   const glm::vec2 &pos) {
-  auto &in = m_UIInput;
-  auto &s = in.Btn[b];
-
-  const bool pressedNow = down && !s.Down;
-  const bool releasedNow = !down && s.Down;
-  s.Down = down;
-
-  if (pressedNow) {
-    // A press that starts outside the game view never becomes ours, even if the
-    // pointer later drags into it.
-    s.Ignored = !pointerValid;
-    if (s.Ignored)
-      return;
-
-    const UUID raw = in.RawHit;
-    s.PressTarget = ResolveUITarget(raw, UIMask::Press);
-    s.ClickTarget = ResolveUITarget(raw, UIMask::Click);
-    s.DragTarget  = ResolveUITarget(raw, UIMask::Drag);
-    s.PressPos = s.LastPos = pos;
-    s.Dragging = false;
-
-    // Left press moves selection. Pressing anything non-selectable clears it.
-    if (b == 0)
-      SetSelectedUI(GetEntityByUUID(ResolveUITarget(raw, 0, true)));
-
-    SendUIEvent(UIEventType::PointerDown, s.PressTarget, b);
-    return;
-  }
-
-  if (down) {
-    if (s.Ignored)
-      return;
-
-    const glm::vec2 delta = pos - s.LastPos;
-    s.LastPos = pos;
-
-    if (!s.Dragging && s.DragTarget != 0 &&
-        glm::distance(pos, s.PressPos) > m_UIDragThreshold) {
-      s.Dragging = true;
-      SendUIEvent(UIEventType::BeginDrag, s.DragTarget, b);
-    }
-    // The drag target keeps receiving events even when the pointer leaves it.
-    if (s.Dragging && delta != glm::vec2(0.0f))
-      SendUIEvent(UIEventType::Drag, s.DragTarget, b, delta);
-    return;
-  }
-
-  if (!releasedNow)
-    return;
-
-  if (s.Ignored) {
-    s.Ignored = false;
-    return;
-  }
-
-  const UUID clickNow = ResolveUITarget(in.RawHit, UIMask::Click);
-
-  if (s.PressTarget != 0 && GetEntityByUUID(s.PressTarget))
-    SendUIEvent(UIEventType::PointerUp, s.PressTarget, b);
-
-  if (s.Dragging) {
-    if (s.DragTarget != 0)
-      SendUIEvent(UIEventType::EndDrag, s.DragTarget, b);
-  } else if (s.ClickTarget != 0 && clickNow == s.ClickTarget) {
-    // Pressed and released on the same handler: a click. Count rapid repeats.
-    const bool repeat = s.LastClickTarget == s.ClickTarget &&
-                        (in.Time - s.LastClickTime) <= m_UIDoubleClickTime &&
-                        glm::distance(pos, s.LastClickPos) <= m_UIDragThreshold;
-    s.ClickCount = repeat ? s.ClickCount + 1 : 1;
-    s.LastClickTarget = s.ClickTarget;
-    s.LastClickTime = in.Time;
-    s.LastClickPos = pos;
-    SendUIEvent(UIEventType::PointerClick, s.ClickTarget, b, {0.0f, 0.0f}, s.ClickCount);
-  }
-
-  s.PressTarget = s.ClickTarget = s.DragTarget = 0;
-  s.Dragging = false;
-}
-
-void Scene::ProcessUINavigation(const UIInputFrame &frame) {
-  auto &in = m_UIInput;
-  Entity selected = GetEntityByUUID(in.Selected);
-
-  if (frame.Move != UINavDirection::None) {
-    // The selected widget gets first refusal (e.g. a slider consuming Left/Right).
-    const bool consumed = selected &&
-        SendUIEvent(UIEventType::Move, in.Selected, 0, {0.0f, 0.0f}, 0, frame.Move);
-    if (!consumed) {
-      Entity next = selected ? FindNavigationTarget(selected, frame.Move)
-                             : FindTabTarget(Entity{}, true);
-      if (next) { SetSelectedUI(next); selected = next; }
-    }
-  }
-
-  if (frame.TabNext || frame.TabPrev) {
-    if (Entity next = FindTabTarget(selected, frame.TabNext)) {
-      SetSelectedUI(next);
-      selected = next;
-    }
-  }
-
-  if (frame.Submit && selected) SendUIEvent(UIEventType::Submit, selected.GetUUID());
-  if (frame.Cancel && selected) SendUIEvent(UIEventType::Cancel, selected.GetUUID());
-}
-
-std::vector<Entity> Scene::CollectNavigableUI() {
-  std::vector<Entity> out;
-  for (const UIDrawItem &item : m_UIDrawList) {
-    if (!item.Interactable)
-      continue;
-    Entity e = GetEntityByUUID(item.Entity);
-    if (!e || !e.HasComponent<SelectableComponent>())
-      continue;
-    const auto &s = e.GetComponent<SelectableComponent>();
-    if (s.Interactable && s.Navigable)
-      out.push_back(e);
-  }
-  return out; // draw order = hierarchy order, which is also the Tab order}
-}
-Entity Scene::FindNavigationTarget(Entity from, UINavDirection dir) {
-  const UIScreenRect *fromRect = GetUIRect(from.GetUUID());
-  if (!fromRect)
-    return {};
-
-  glm::vec2 d{0.0f};
-  switch (dir) {
-    case UINavDirection::Left:  d = {-1.0f, 0.0f}; break;
-    case UINavDirection::Right: d = { 1.0f, 0.0f}; break;
-    case UINavDirection::Up:    d = { 0.0f, 1.0f}; break;
-    case UINavDirection::Down:  d = { 0.0f, -1.0f}; break;
-    default: return {};
-  }
-
-  const glm::vec2 origin = (fromRect->Min + fromRect->Max) * 0.5f;
-  float bestScore = 0.0f;
-  Entity best;
-
-  for (Entity cand : CollectNavigableUI()) {
-    if (cand.GetUUID() == from.GetUUID())
-      continue;
-    const UIScreenRect *r = GetUIRect(cand.GetUUID());
-    if (!r)
-      continue;
-
-    const glm::vec2 v = (r->Min + r->Max) * 0.5f - origin;
-    const float along = glm::dot(d, v);
-    const float dist2 = glm::dot(v, v);
-    if (along <= 0.0f || dist2 <= 0.0f)
-      continue; // behind us, or exactly on top of us
-
-    const float score = along / dist2;
-    if (score > bestScore) {
-      bestScore = score;
-      best = cand;
-    }
-  }
-  return best;
-}
-
-Entity Scene::FindTabTarget(Entity from, bool forward) {
-  const auto list = CollectNavigableUI();
-  if (list.empty())
-    return {};
-
-  size_t i = list.size();
-  if (from) {
-    for (size_t k = 0; k < list.size(); ++k)
-      if (list[k].GetUUID() == from.GetUUID()) { i = k; break; }
-  }
-  if (i == list.size())
-    return forward ? list.front() : list.back();
-
-  const size_t n = list.size();
-  return list[forward ? (i + 1) % n : (i + n - 1) % n]; // wraps
 }
 
 glm::vec4 Scene::UITintFor(const UIDrawItem &item) const {
@@ -1004,8 +759,7 @@ void Scene::DrawUICanvases(EditorCamera &camera) {
     return;
 
   glm::mat4 canvasToWorld;
-  if (!ComputeCanvasToWorld(canvasToWorld))
-    return; // no primary camera: nothing to lock onto
+  ComputeCanvasToWorld(canvasToWorld);
 
   Renderer2D::BeginScene(camera);
   DrawUIList(canvasToWorld);
@@ -1025,8 +779,6 @@ void Scene::DrawUICanvases() {
   DrawUIList(glm::mat4(1.0f));
   Renderer2D::EndScene();
 }
-
-
 
 bool Scene::ComputeCanvasToWorld(glm::mat4 &out) {
   Entity camEntity = GetPrimaryCameraEntity();
@@ -1051,6 +803,7 @@ bool Scene::ComputeCanvasToWorld(glm::mat4 &out) {
   const glm::vec2 lo = unproject({-1.0f, -1.0f});
   const glm::vec2 hi = unproject({ 1.0f,  1.0f});
 
+  // Uniform scale from the camera's vertical extent, so panel width changes can't distort it.
   const float s = (hi.y - lo.y) / m_UILayoutSize.y;
   const glm::vec2 center = (lo + hi) * 0.5f;
   const glm::vec2 origin = center - m_UILayoutSize * s * 0.5f;
@@ -1059,11 +812,6 @@ bool Scene::ComputeCanvasToWorld(glm::mat4 &out) {
         glm::translate(glm::mat4(1.0f), glm::vec3(origin, 0.0f)) *
         glm::scale(glm::mat4(1.0f), glm::vec3(s, s, 1.0f));
   return true;
-}
-
-float Scene::GetUIScale(const UUID &id) const {
-  const UIDrawItem *item = FindUIDrawItem(id);
-  return (item && item->Scale > 0.0001f) ? item->Scale : 1.0f;
 }
 
 void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color,
@@ -1087,16 +835,98 @@ void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color,
 
   Renderer2D::DrawSprite(transform, sprite, entityID);
 }
+
+// ---------------------------------------------------------------------------
+// Event system / UI creation helpers
+// ---------------------------------------------------------------------------
+
+Entity Scene::FindEventSystem() {
+  for (auto id : m_Registry.view<EventSystemComponent>()) {
+    Entity e{id, this};
+    if (!e.HasComponent<ObjectStateComponent>() || e.GetComponent<ObjectStateComponent>().Active)
+      return e;
+  }
+  return {};
+}
+
+Entity Scene::EnsureEventSystem() {
+  if (Entity e = FindEventSystem())
+    return e;
+  UUID parent = 0;
+  if (m_IsPrefabScene && !m_RootEntities.empty())
+    parent = m_RootEntities[0];
+
+  Entity e = CreateEntity("EventSystem", parent);
+  e.AddComponent<EventSystemComponent>();
+  return e;
+}
+
 Entity Scene::FindOrCreateCanvas() {
   auto view = m_Registry.view<CanvasComponent>();
   for (auto e : view)
-    return Entity{e, this};          // first canvas found
+    return Entity{e, this}; // first canvas found
   return CreateCanvas();
+}
+
+void Scene::SetUIInput(const UIInputFrame &f) {
+  if (m_EventSystemActive) {
+    EventSystem::Get().SetInput(f);
+  }
+}
+
+bool Scene::IsPointerOverUI() const {
+  if (m_EventSystemActive) {
+    return EventSystem::Get().IsPointerOverUI();
+  }
+
+  return false;
+}
+
+UUID Scene::GetSelectedUI() const {
+  if (m_EventSystemActive) {
+    return EventSystem::Get().GetSelected();
+  }
+
+  return UUID(0);
+}
+
+void Scene::SetSelectedUI(Entity e) {
+  if (m_EventSystemActive) {
+    EventSystem::Get().SetSelected(e ? e.GetUUID() : UUID(0));
+  }
+}
+
+Entity Scene::FindOwningCanvas(Entity entity) {
+  // The step limit guards against a corrupted (cyclic) parent chain.
+  size_t steps = 0;
+  const size_t maxSteps = m_EntityMap.size();
+
+  while (entity && steps++ <= maxSteps) {
+    if (entity.HasComponent<CanvasComponent>())
+      return entity;
+
+    if (!entity.HasComponent<RelationshipComponent>())
+      break;
+
+    const UUID parentID = entity.GetComponent<RelationshipComponent>().Parent;
+    if (parentID == 0)
+      break;
+
+    entity = GetEntityByUUID(parentID);
+  }
+
+  return {};
+}
+
+bool Scene::IsUnderCanvas(Entity entity) {
+  return static_cast<bool>(FindOwningCanvas(entity));
 }
 
 Entity Scene::CreateUIElement(const std::string &name, Entity parent) {
   if (!parent || !IsUnderCanvas(parent))
     parent = FindOrCreateCanvas();
+
+  EnsureEventSystem();
 
   Entity element = CreateEntity(name, parent.GetUUID());
 
@@ -1108,9 +938,46 @@ Entity Scene::CreateUIElement(const std::string &name, Entity parent) {
   return element;
 }
 
+Entity Scene::CreateCanvas(const std::string &name, UUID parent) {
+  Entity canvas = CreateEntity(name.empty() ? "Canvas" : name, parent);
+  canvas.AddComponent<CanvasComponent>();
+  auto &rt = canvas.AddComponent<RectTransformComponent>();
+  rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
+  rt.Size = {0.0f, 0.0f};
+
+  EnsureEventSystem(); // like Unity: creating UI makes sure input exists
+  return canvas;
+}
+
+Entity Scene::CreatePanel(UUID parent) {
+  Entity parentEntity = GetEntityByUUID(parent);
+  Entity panel = CreateUIElement("Panel", parentEntity);
+
+  // Panels fill their parent by default, like Unity.
+  auto &rt = panel.GetComponent<RectTransformComponent>();
+  rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
+  rt.Size = {0.0f, 0.0f};
+
+  panel.AddComponent<PanelComponent>();
+  return panel;
+}
+
+Entity Scene::CreateButton(UUID parent) {
+  Entity parentEntity = GetEntityByUUID(parent);
+  Entity button = CreateUIElement("Button", parentEntity);
+
+  // RectTransform defaults (centered, 160x48) match Unity's default button size.
+  button.AddComponent<ButtonVisualComponent>();
+  button.AddComponent<SelectableComponent>();
+  return button;
+}
+
+// ---------------------------------------------------------------------------
+// Entities
+// ---------------------------------------------------------------------------
 
 void Scene::DeleteRuntimeEntity(Entity entity) {
-  m_SceneCommandQueue.push_back([this, entity](){
+  m_SceneCommandQueue.push_back([this, entity]() {
     auto &rc = entity.GetComponent<RelationshipComponent>();
 
     for (auto &child : rc.Children) {
@@ -1134,15 +1001,14 @@ void Scene::DeleteRuntimeEntity(Entity entity) {
 }
 
 void Scene::DeleteRuntimeEntities() {
-  m_SceneCommandQueue.push_back([this](){
+  m_SceneCommandQueue.push_back([this]() {
     for (auto &entityID : m_DeletedEntities) {
       Entity e = this->GetEntityByUUID(entityID);
       if (!e)
         continue;
       m_EntityMap.erase(entityID);
-      m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(),
-                                   entityID),
-                       m_RootEntities.end());
+      m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), entityID),
+                           m_RootEntities.end());
       m_Registry.destroy(e);
     }
     m_DeletedEntities.clear();
@@ -1177,6 +1043,16 @@ void Scene::DeleteEditTimeEntity(Entity entity) {
   m_Registry.destroy(entity);
 }
 
+void Scene::DeleteEntity(Entity entity) {
+  if (m_IsRunning) {
+    DeleteRuntimeEntity(entity);
+  } else {
+    m_SceneCommandQueue.push_back([this, entity]() {
+      DeleteEditTimeEntity(entity);
+    });
+  }
+}
+
 void Scene::DuplicateEntity(Entity entity) { PasteEntity(entity); }
 
 Entity Scene::PasteEntity(Entity entity) {
@@ -1186,6 +1062,7 @@ Entity Scene::PasteEntity(Entity entity) {
   CopyComponentIfExists(AllComponents{}, newEntity, entity);
   return newEntity;
 }
+
 Entity Scene::FindEntityByName(const std::string_view &name) {
   auto view = m_Registry.view<NameComponent>();
   for (auto entity : view) {
@@ -1196,31 +1073,11 @@ Entity Scene::FindEntityByName(const std::string_view &name) {
   }
   return {};
 }
+
 Entity Scene::GetEntityByUUID(UUID entityID) {
   if (m_EntityMap.find(entityID) != m_EntityMap.end())
     return {m_EntityMap.at(entityID), this};
   return {};
-}
-void Scene::SetUIInput(const UIInputFrame &frame) {
-  m_UIInput.Frame = frame;
-}
-
-void Scene::SetSelectedUI(Entity e) {
-UUID next = 0;
-  if (e && e.HasComponent<SelectableComponent>() &&
-    e.GetComponent<SelectableComponent>().Interactable)
-    next = e.GetUUID();
-
-  auto &in = m_UIInput;
-  if (in.Selected == next)
-    return;
-
-  const UUID prev = in.Selected;
-  in.Selected = next;
-  if (prev != 0 && GetEntityByUUID(prev))
-    SendUIEvent(UIEventType::Deselect, prev);
-  if (next != 0)
-    SendUIEvent(UIEventType::Select, next);
 }
 
 Entity Scene::GetPrimaryCameraEntity() {
@@ -1229,14 +1086,16 @@ Entity Scene::GetPrimaryCameraEntity() {
   auto view = m_Registry.view<CameraComponent>();
   for (auto entity : view) {
     const auto &cameraComponent = view.get<CameraComponent>(entity);
-    if (cameraComponent.Primary)
+    if (cameraComponent.Primary && cameraComponent.Active)
       return Entity{entity, this};
   }
   return {};
 }
+
 Entity Scene::CreateEntity(const std::string &name, UUID parent) {
   return CreateEntityWithUUID(UUID(), name, parent);
 }
+
 Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID parent) {
   CE_PROFILE_FUNCTION();
   Entity entity = {m_Registry.create(), this};
@@ -1253,14 +1112,14 @@ Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID pare
   if (parent.uuid() != 0) { // Child
     relationship.Parent = parent;
     UUID rootParentID = relationship.Parent;
-    Entity parent = GetEntityByUUID(rootParentID);
+    Entity rootParent = GetEntityByUUID(rootParentID);
     while (rootParentID != 0) {
-      parent = GetEntityByUUID(rootParentID);
-      auto &prc = parent.GetComponent<RelationshipComponent>();
+      rootParent = GetEntityByUUID(rootParentID);
+      auto &prc = rootParent.GetComponent<RelationshipComponent>();
       rootParentID = prc.Parent;
     }
 
-    if (parent.HasComponent<PrefabLinkComponent>()) {
+    if (rootParent.HasComponent<PrefabLinkComponent>()) {
       osc.PrefabAdded = true;
     }
   } else {
@@ -1274,64 +1133,16 @@ Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID pare
   return entity;
 }
 
-Entity Scene::CreateCanvas(const std::string &name, UUID parent) {
-  Entity canvas = CreateEntity(name.empty() ? "Canvas" : name, parent);
-  canvas.AddComponent<CanvasComponent>();
-  // A canvas fills the viewport, so give it a RectTransform for consistency
-  // with the rest of the UI hierarchy.
-  auto &rt = canvas.AddComponent<RectTransformComponent>();
-  rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
-  rt.Size = {0.0f, 0.0f};
-  return canvas;
-}
-
-Entity Scene::CreatePanel(UUID parent) {
-  // Use the selected entity if it's inside a canvas, otherwise find/create one.
-  Entity parentEntity = GetEntityByUUID(parent);
-  Entity panel = CreateUIElement("Panel", parentEntity);
-
-  // Panels fill their parent by default, like Unity.
-  auto &rt = panel.GetComponent<RectTransformComponent>();
-  rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
-  rt.Size = {0.0f, 0.0f};
-
-  panel.AddComponent<PanelComponent>();
-  return panel;
-}
-
-Entity Scene::CreateButton(UUID parent) {
-  Entity parentEntity = GetEntityByUUID(parent);
-  Entity button = CreateUIElement("Button", parentEntity);
-
-  // Keep the RectTransform defaults: centered, 160x48, which is
-  // Unity's default button size.
-  button.AddComponent<ButtonVisualComponent>();
-  button.AddComponent<SelectableComponent>();
-  return button;
-}
-
-void Scene::DeleteEntity(Entity entity) {
-  if (m_IsRunning) {
-    DeleteRuntimeEntity(entity);
-  } else {
-    m_SceneCommandQueue.push_back([this, entity](){
-      DeleteEditTimeEntity(entity);
-    });
-  }
-}
-
 void Scene::SetEntityLocked(Entity entity, bool locked) {
-  auto& state = entity.GetComponent<ObjectStateComponent>();
+  auto &state = entity.GetComponent<ObjectStateComponent>();
   state.SelfLocked = locked;
 
   // Evaluate against parent hierarchy
-  bool parentActive = true;
-  auto& rel = entity.GetComponent<RelationshipComponent>();
+  auto &rel = entity.GetComponent<RelationshipComponent>();
   if (rel.Parent != 0) {
     Entity parent = GetEntityByUUID(rel.Parent);
     if (parent) {
-      parentActive = parent.GetComponent<ObjectStateComponent>().HierarchyLocked
-        && parent.GetComponent<ObjectStateComponent>().Locked;
+      // (kept as before: result of the parent evaluation is not used below)
     }
   }
 
@@ -1347,11 +1158,11 @@ void Scene::SetEntityLocked(Entity entity, bool locked) {
 }
 
 void Scene::SetEntityChildLockedRecursive(Entity entity, bool parentLocked) {
-  auto& state = entity.GetComponent<ObjectStateComponent>();
+  auto &state = entity.GetComponent<ObjectStateComponent>();
   state.HierarchyLocked = parentLocked;
   bool effectiveLocked = state.SelfLocked && state.HierarchyLocked;
 
-  auto& rel = entity.GetComponent<RelationshipComponent>();
+  auto &rel = entity.GetComponent<RelationshipComponent>();
   for (UUID childUUID : rel.Children) {
     Entity c = GetEntityByUUID(childUUID);
     if (c) {
@@ -1362,16 +1173,16 @@ void Scene::SetEntityChildLockedRecursive(Entity entity, bool parentLocked) {
 
 void Scene::SetEntityActive(Entity entity, bool active) {
   m_SceneCommandQueue.push_back([this, entity, active]() {
-    auto& state = entity.GetComponent<ObjectStateComponent>();
+    auto &state = entity.GetComponent<ObjectStateComponent>();
     state.SelfActive = active;
 
     // Evaluate against parent hierarchy
     bool parentActive = true;
-    auto& rel = entity.GetComponent<RelationshipComponent>();
+    auto &rel = entity.GetComponent<RelationshipComponent>();
     if (rel.Parent != 0) {
       Entity parent = GetEntityByUUID(rel.Parent);
       if (parent) {
-        parentActive = parent.GetComponent<ObjectStateComponent>().HierarchyActive 
+        parentActive = parent.GetComponent<ObjectStateComponent>().HierarchyActive
           && parent.GetComponent<ObjectStateComponent>().Active;
       }
     }
@@ -1388,7 +1199,6 @@ void Scene::SetEntityActive(Entity entity, bool active) {
     if (entity.HasComponent<BoxCollider2DComponent>()) {
       if (!m_IsRunning)
         return;
-
       Physics2D::Get().EnableCollider(entity, state.Active);
     }
 
@@ -1404,7 +1214,6 @@ void Scene::SetEntityActive(Entity entity, bool active) {
       ScriptEngine::GetMutable().OnStartEntity(entity);
     }
 
-
     // Propagate down to all children immediately
     for (UUID childUUID : rel.Children) {
       Entity child = GetEntityByUUID(childUUID);
@@ -1416,7 +1225,7 @@ void Scene::SetEntityActive(Entity entity, bool active) {
 }
 
 void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
-  auto& state = entity.GetComponent<ObjectStateComponent>();
+  auto &state = entity.GetComponent<ObjectStateComponent>();
   state.HierarchyActive = parentActive;
   bool effectiveActive = state.SelfActive && state.HierarchyActive;
 
@@ -1444,7 +1253,7 @@ void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
     ScriptEngine::GetMutable().OnStartEntity(entity);
   }
 
-  auto& rel = entity.GetComponent<RelationshipComponent>();
+  auto &rel = entity.GetComponent<RelationshipComponent>();
   for (UUID childUUID : rel.Children) {
     Entity c = GetEntityByUUID(childUUID);
     if (c) {
@@ -1452,6 +1261,10 @@ void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Prefabs
+// ---------------------------------------------------------------------------
 
 Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   CE_PROFILE_FUNCTION();
@@ -1468,8 +1281,6 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   Asset::MetaData metaData = Project::GetActive()->GetEditorAssetManager()->GetMetaData(prefabID);
 
   Ref<Scene> prefabScene = prefab->GetScene();
-  auto &srcRegistry = prefabScene->GetReg();
-  auto &dstRegistry = m_Registry;
 
   // 2. Validate prefab root entities
   const auto &prefabRoots = prefabScene->GetRootEntities();
@@ -1483,8 +1294,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   if (!prefabRootEntity)
     return {};
 
-  UUID oldUUID = prefabRootEntity.GetUUID();
-  UUID newUUID = UUID(); // Generate a fresh unique ID for this
+  UUID newUUID = UUID(); // Generate a fresh unique ID for this instance
 
   std::string name = prefabRootEntity.GetName() + " (Prefab)";
   Entity newEntity = CreateEntityWithUUID(newUUID, name, 0);
@@ -1507,23 +1317,16 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     PanelComponent,
     CanvasComponent,
     CanvasGroupComponent,
-    SelectableComponent,
-    EventListenerComponent
+    SelectableComponent
     >(newEntity, prefabRootEntity, false);
-
 
   // Recursive lambda to clone the prefab hierarchy
   std::function<void(Entity, UUID)> cloneEntityRecursive =
     [&](Entity srcEntity, UUID currentParentUUID) {
-      UUID oldUUID = srcEntity.GetUUID();
-      UUID newUUID = UUID(); // Generate a fresh unique ID for this
-      // instantiation instance
+      UUID cloneUUID = UUID(); // fresh ID for this instantiation
 
-      std::string name = srcEntity.GetName();
-      Entity newEntity = CreateEntityWithUUID(newUUID, name, currentParentUUID);
+      Entity cloned = CreateEntityWithUUID(cloneUUID, srcEntity.GetName(), currentParentUUID);
 
-
-      // Copy components from source prefab entity to new destination entity
       CopyComponentIfExists<
         TagComponent,
         LayerComponent,
@@ -1542,16 +1345,14 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         PanelComponent,
         CanvasComponent,
         CanvasGroupComponent,
-        SelectableComponent,
-        EventListenerComponent
-        >(newEntity, srcEntity, false);
+        SelectableComponent
+        >(cloned, srcEntity, false);
 
-      // Recursively clone children
-      auto &rc = srcEntity.GetComponent<RelationshipComponent>();
-      for (UUID childOldUUID : rc.Children) {
+      auto &srcRc = srcEntity.GetComponent<RelationshipComponent>();
+      for (UUID childOldUUID : srcRc.Children) {
         Entity childSrc = prefabScene->GetEntityByUUID(childOldUUID);
         if (childSrc) {
-          cloneEntityRecursive(childSrc, newUUID);
+          cloneEntityRecursive(childSrc, cloneUUID);
         }
       }
     };
@@ -1569,7 +1370,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   if (parentID != 0) {
     Entity parentEntity = GetEntityByUUID(parentID);
     if (parentEntity && newEntity) {
-      parentEntity.GetComponent<RelationshipComponent>().Children.push_back( newEntity.GetUUID());
+      parentEntity.GetComponent<RelationshipComponent>().Children.push_back(newEntity.GetUUID());
     }
   }
 
@@ -1577,10 +1378,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   return newEntity;
 }
 
-
-
-void Scene::DrawEntityRecursive(Entity entity,
-                                const glm::mat4 &parentWorldMatrix) {
+void Scene::DrawEntityRecursive(Entity entity, const glm::mat4 &parentWorldMatrix) {
   auto &stateComponent = entity.GetComponent<ObjectStateComponent>();
 
   if (!stateComponent.Active) {
@@ -1590,14 +1388,11 @@ void Scene::DrawEntityRecursive(Entity entity,
   auto &tc = entity.GetComponent<TransformComponent>();
   auto &rc = entity.GetComponent<RelationshipComponent>();
 
-  // 1. Compute true world matrix by multiplying parent's matrix with local
-  // matrix
+  // 1. Compute true world matrix by multiplying parent's matrix with local matrix
   glm::mat4 worldMatrix = parentWorldMatrix * tc.GetLocalTransform();
 
-  // 2. (Optional) Update cached world components if physics or other systems
-  // need them
-  Math::DecomposeTransform(worldMatrix, tc.WorldPosition, tc.WorldRotation,
-                           tc.WorldScale);
+  // 2. Update cached world components for physics and other systems
+  Math::DecomposeTransform(worldMatrix, tc.WorldPosition, tc.WorldRotation, tc.WorldScale);
 
   // 3. Render Sprites
   if (entity.HasComponent<SpriteRendererComponent>()) {
@@ -1633,15 +1428,11 @@ void Scene::ReparentEntity(Entity entity, Entity newParent) {
   // 1. Detach from old parent or root list
   if (rc.Parent != 0) {
     Entity oldParent = GetEntityByUUID(rc.Parent);
-    auto &oldChildren =
-        oldParent.GetComponent<RelationshipComponent>().Children;
-    oldChildren.erase(
-        std::remove(oldChildren.begin(), oldChildren.end(), entity.GetUUID()),
-        oldChildren.end());
+    auto &oldChildren = oldParent.GetComponent<RelationshipComponent>().Children;
+    oldChildren.erase(std::remove(oldChildren.begin(), oldChildren.end(), entity.GetUUID()),
+                      oldChildren.end());
   } else {
-    // Remove from root entities list if you track root entities separately
-    m_RootEntities.erase(std::remove(m_RootEntities.begin(),
-                                     m_RootEntities.end(), entity.GetUUID()),
+    m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), entity.GetUUID()),
                          m_RootEntities.end());
   }
 
@@ -1651,28 +1442,21 @@ void Scene::ReparentEntity(Entity entity, Entity newParent) {
     auto &newParentRc = newParent.GetComponent<RelationshipComponent>();
     newParentRc.Children.push_back(entity.GetUUID());
 
-    // 4. Calculate new local transform: Local = Inverse(NewParentWorld) *
-    // OldWorld
+    // Local = Inverse(NewParentWorld) * OldWorld
     glm::mat4 newParentWorldMatrix = newParent.GetWorldTransform();
-    glm::mat4 localMatrix =
-        glm::inverse(newParentWorldMatrix) * oldWorldTransform;
+    glm::mat4 localMatrix = glm::inverse(newParentWorldMatrix) * oldWorldTransform;
 
-    // 5. Decompose into the component's local fields
     glm::vec3 localRotation;
-    Math::DecomposeTransform(localMatrix, tc.LocalPosition, localRotation,
-                             tc.LocalScale);
+    Math::DecomposeTransform(localMatrix, tc.LocalPosition, localRotation, tc.LocalScale);
     tc.LocalRotation = localRotation;
   } else {
-    // Unparenting to root (Parent == 0)
+    // Unparenting to root: local transform IS the world transform
     rc.Parent = 0;
 
-    // When becoming a root, local transform IS the world transform
     glm::vec3 localRotation;
-    Math::DecomposeTransform(oldWorldTransform, tc.LocalPosition, localRotation,
-                             tc.LocalScale);
+    Math::DecomposeTransform(oldWorldTransform, tc.LocalPosition, localRotation, tc.LocalScale);
     tc.LocalRotation = localRotation;
 
-    // Make sure to add it back to your root entities list if you maintain one
     m_RootEntities.push_back(entity.GetUUID());
   }
 }
@@ -1684,15 +1468,11 @@ void Scene::MoveEntityBefore(Entity entityToMove, Entity targetEntity) {
   // Unlink from current parent/root
   if (moveRel.Parent != 0) {
     Entity oldParent = GetEntityByUUID(moveRel.Parent);
-    auto &oldChildren =
-        oldParent.GetComponent<RelationshipComponent>().Children;
-    oldChildren.erase(std::remove(oldChildren.begin(), oldChildren.end(),
-                                  entityToMove.GetUUID()),
+    auto &oldChildren = oldParent.GetComponent<RelationshipComponent>().Children;
+    oldChildren.erase(std::remove(oldChildren.begin(), oldChildren.end(), entityToMove.GetUUID()),
                       oldChildren.end());
   } else {
-    m_RootEntities.erase(std::remove(m_RootEntities.begin(),
-                                     m_RootEntities.end(),
-                                     entityToMove.GetUUID()),
+    m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), entityToMove.GetUUID()),
                          m_RootEntities.end());
   }
 
@@ -1702,12 +1482,10 @@ void Scene::MoveEntityBefore(Entity entityToMove, Entity targetEntity) {
   if (targetRel.Parent != 0) {
     Entity parent = GetEntityByUUID(targetRel.Parent);
     auto &siblings = parent.GetComponent<RelationshipComponent>().Children;
-    auto it =
-        std::find(siblings.begin(), siblings.end(), targetEntity.GetUUID());
+    auto it = std::find(siblings.begin(), siblings.end(), targetEntity.GetUUID());
     siblings.insert(it, entityToMove.GetUUID());
   } else {
-    auto it = std::find(m_RootEntities.begin(), m_RootEntities.end(),
-                        targetEntity.GetUUID());
+    auto it = std::find(m_RootEntities.begin(), m_RootEntities.end(), targetEntity.GetUUID());
     m_RootEntities.insert(it, entityToMove.GetUUID());
   }
 }
@@ -1719,15 +1497,11 @@ void Scene::MoveEntityAfter(Entity entityToMove, Entity targetEntity) {
   // Unlink from current parent/root
   if (moveRel.Parent != 0) {
     Entity oldParent = GetEntityByUUID(moveRel.Parent);
-    auto &oldChildren =
-        oldParent.GetComponent<RelationshipComponent>().Children;
-    oldChildren.erase(std::remove(oldChildren.begin(), oldChildren.end(),
-                                  entityToMove.GetUUID()),
+    auto &oldChildren = oldParent.GetComponent<RelationshipComponent>().Children;
+    oldChildren.erase(std::remove(oldChildren.begin(), oldChildren.end(), entityToMove.GetUUID()),
                       oldChildren.end());
   } else {
-    m_RootEntities.erase(std::remove(m_RootEntities.begin(),
-                                     m_RootEntities.end(),
-                                     entityToMove.GetUUID()),
+    m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), entityToMove.GetUUID()),
                          m_RootEntities.end());
   }
 
@@ -1737,14 +1511,12 @@ void Scene::MoveEntityAfter(Entity entityToMove, Entity targetEntity) {
   if (targetRel.Parent != 0) {
     Entity parent = GetEntityByUUID(targetRel.Parent);
     auto &siblings = parent.GetComponent<RelationshipComponent>().Children;
-    auto it =
-        std::find(siblings.begin(), siblings.end(), targetEntity.GetUUID());
+    auto it = std::find(siblings.begin(), siblings.end(), targetEntity.GetUUID());
     if (it != siblings.end()) {
       siblings.insert(it + 1, entityToMove.GetUUID());
     }
   } else {
-    auto it = std::find(m_RootEntities.begin(), m_RootEntities.end(),
-                        targetEntity.GetUUID());
+    auto it = std::find(m_RootEntities.begin(), m_RootEntities.end(), targetEntity.GetUUID());
     if (it != m_RootEntities.end()) {
       m_RootEntities.insert(it + 1, entityToMove.GetUUID());
     }
@@ -1803,8 +1575,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       PanelComponent,
       CanvasComponent,
       CanvasGroupComponent,
-      SelectableComponent,
-      EventListenerComponent
+      SelectableComponent
       >(dstEntity, srcPrefabEntity);
   } else {
     CopyComponentIfExists<
@@ -1824,8 +1595,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       PanelComponent,
       CanvasComponent,
       CanvasGroupComponent,
-      SelectableComponent,
-      EventListenerComponent
+      SelectableComponent
       >(dstEntity, srcPrefabEntity, forceUpdate);
   }
 
@@ -1869,7 +1639,6 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<CanvasComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasGroupComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
-  removeIfMissingOnPrefab.template operator()<EventListenerComponent>();
 }
 
 void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint64_t prefabVersion, bool forceUpdate) {
@@ -1950,12 +1719,11 @@ void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
     Asset::MetaData metaData = Project::GetActive()->GetEditorAssetManager()->GetMetaData(link.PrefabID);
 
     if (metaData.LastUpdated > link.LastKnownUpdate || forceUpdate) {
-      // Load/fetch the prefab's template scene & root entity for link.PrefabID
-      Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(link.PrefabID); // adapt to your PrefabManager API
-      Ref<Scene> prefabScene = prefab->GetScene();
-      if (prefabScene) {
+      Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(link.PrefabID);
+      Ref<Scene> prefabScene = prefab ? prefab->GetScene() : nullptr;
+      if (prefabScene && !prefabScene->m_RootEntities.empty()) {
         UUID rootEntityID = prefabScene->m_RootEntities[0];
-        Entity prefabRoot = prefabScene->GetEntityByUUID(rootEntityID); // adapt to your prefab root lookup
+        Entity prefabRoot = prefabScene->GetEntityByUUID(rootEntityID);
         if (prefabRoot) {
           SyncPrefabHierarchyRecursive(entity, prefabRoot, link.PrefabID, metaData.LastUpdated, forceUpdate);
           updatedThisNode = true;
@@ -1965,7 +1733,6 @@ void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
   }
 
   // If this node wasn't just synced from its own prefab root, recurse into existing children
-  // (or still recurse if nested prefabs can have independent PrefabLinkComponents)
   if (!updatedThisNode) {
     for (const UUID &childID : childSnapshot) {
       RecursiveUpdatePrefabs(childID);
@@ -1978,65 +1745,6 @@ void Scene::UpdateAllPrefabs() {
     RecursiveUpdatePrefabs(entity);
   }
 }
-Entity Scene::FindOwningCanvas(Entity entity) {
-  // The step limit guards against a corrupted (cyclic) parent chain
-  // turning into an infinite loop.
-  size_t steps = 0;
-  const size_t maxSteps = m_EntityMap.size();
-
-  while (entity && steps++ <= maxSteps) {
-    if (entity.HasComponent<CanvasComponent>())
-      return entity;
-
-    if (!entity.HasComponent<RelationshipComponent>())
-      break;
-
-    const UUID parentID = entity.GetComponent<RelationshipComponent>().Parent;
-    if (parentID == 0)
-      break;
-
-    entity = GetEntityByUUID(parentID);
-  }
-
-  return {};
-}
-
-bool Scene::IsUnderCanvas(Entity entity) {
-  return static_cast<bool>(FindOwningCanvas(entity));
-}
-
-const UIScreenRect *Scene::GetUIRect(UUID entityID) const {
-  auto it = m_UIRects.find(entityID);
-  return it != m_UIRects.end() ? &it->second : nullptr;
-}
-Entity Scene::PickUI(const glm::vec2 &p) {
-    for (auto it = m_UIDrawList.rbegin(); it != m_UIDrawList.rend(); ++it) {
-    const UIScreenRect *r = GetUIRect(it->Entity);
-    if (!r || p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
-      continue;
-    Entity e = GetEntityByUUID(it->Entity);
-    if (e && (e.HasComponent<PanelComponent>() || e.HasComponent<ButtonVisualComponent>()))
-      return e;
-  }
-  return {};
-}
-
-Scene::UIElementInfo Scene::GetUIElementInfo(UUID id) const {
-  UIElementInfo info;
-  const UIDrawItem *item = FindUIDrawItem(id);
-  const UIScreenRect *r = GetUIRect(id);
-  if (!item || !r) return info;
-
-  info.Valid = true;
-  info.Min = r->Min; info.Max = r->Max;
-  info.Hovered = m_UIInput.Hovered == id;
-  info.Pressed = m_UIInput.Btn[0].Down && m_UIInput.Btn[0].PressTarget == id;
-  info.Selected = m_UIInput.Selected == id;
-  info.Alpha = item->Alpha;
-  info.Interactable = item->Interactable;
-  // (and the selectable's own Interactable flag, if present)
-  return info;
-}
 
 void Scene::ExecuteSceneCommandQueue() {
   std::vector<std::function<void()>> copy;
@@ -2048,9 +1756,7 @@ void Scene::ExecuteSceneCommandQueue() {
 
   for (auto &function : copy)
     function();
-
 }
-
 
 // On Component Added
 
@@ -2058,6 +1764,7 @@ template <typename T>
 void Scene::OnComponentAdded(Entity entity, T &component) {
   static_assert(false, "Component Not Supported!");
 }
+
 template <>
 void Scene::OnComponentAdded<LayerComponent>(Entity entity, LayerComponent &component) {}
 
@@ -2070,7 +1777,7 @@ void Scene::OnComponentAdded<ObjectStateComponent>(Entity entity, ObjectStateCom
 template <>
 void Scene::OnComponentAdded<CameraComponent>(Entity entity, CameraComponent &component) {
   if (m_ViewportWidth > 0 && m_ViewportHeight > 0)
-    component.Camera.SetViewportSize(m_ViewportWidth, m_ViewportHeight);
+    component.ApplyView(component.Resolve(m_ViewportWidth, m_ViewportHeight));
 }
 
 template <>
@@ -2148,6 +1855,6 @@ template <>
 void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) {}
 
 template <>
-void Scene::OnComponentAdded<EventListenerComponent>(Entity entity, EventListenerComponent &component) {}
+void Scene::OnComponentAdded<EventSystemComponent>(Entity entity, EventSystemComponent &component) {}
 
 } // namespace CatEngine

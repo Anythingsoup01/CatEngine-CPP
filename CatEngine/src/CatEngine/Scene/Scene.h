@@ -1,11 +1,14 @@
 #pragma once
 
+#include "UI/EventSystem.h"
+
 #include "Components/UI/UITypes.h"
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/Core/TimeStep.h"
 #include "CatEngine/Core/UUID.h"
 #include "CatEngine/Renderer/EditorCamera.h"
+
 
 
 #include <entt.hpp>
@@ -70,12 +73,16 @@ public:
   bool ComputeCanvasToWorld(glm::mat4 &out);
   float GetUIScale(const UUID &id) const;
 
-  void SetUIInput(const UIInputFrame &frame);   // call every frame in play mode
+  Entity FindEventSystem();       // first active EventSystemComponent, or empty
+  Entity EnsureEventSystem();     // returns the existing one or creates it
 
-  bool IsPointerOverUI() const { return m_UIInput.RawHit != 0; } // scripts: ignore world clicks
-  UUID GetHoveredUI() const { return m_UIInput.Hovered; }
-  UUID GetSelectedUI() const { return m_UIInput.Selected; }
-  void SetSelectedUI(Entity e);                 // pass {} to clear
+  // Kept so the viewport panel and script glue don't change.
+  void SetUIInput(const UIInputFrame &f);
+  bool IsPointerOverUI() const;
+  UUID GetSelectedUI() const;
+  void SetSelectedUI(Entity e);
+
+  const std::vector<UIDrawItem> &GetUIDrawList() const { return m_UIDrawList; }
 
   Entity GetPrimaryCameraEntity();
 
@@ -103,6 +110,8 @@ public:
   const UIScreenRect *GetUIRect(UUID entityID) const;
   Entity PickUI(const glm::vec2 &canvasPoint); // editor picking: topmost visible graphic
 
+  void SetPrefabScene(const bool &isPrefab) { m_IsPrefabScene = isPrefab; }
+
   static AssetType GetStaticType() { return AssetType::Scene; }
   virtual AssetType GetType() const override { return GetStaticType(); }
 
@@ -119,26 +128,6 @@ public:
 
 private:
   template <typename T> void OnComponentAdded(Entity entity, T &component);
-
-private:
-
-  struct UIButtonState {
-    bool Down = false, Ignored = false, Dragging = false;
-    UUID PressTarget = 0, ClickTarget = 0, DragTarget = 0;
-    glm::vec2 PressPos{0.0f}, LastPos{0.0f};
-    UUID LastClickTarget = 0;
-    float LastClickTime = -1.0f;
-    glm::vec2 LastClickPos{0.0f};
-    int ClickCount = 0;
-  };
-
-  struct UIInputState {
-    UIInputFrame Frame;
-    glm::vec2 LastPointerPos{0.0f};
-    UUID RawHit = 0, Hovered = 0, Selected = 0;
-    std::array<UIButtonState, 3> Btn;
-    float Time = 0.0f;
-  } m_UIInput;
 
 private:
   void RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID);
@@ -161,21 +150,8 @@ private:
                            const UIGroupState &parentGroup, UUID inheritedTint,
                            std::vector<UIDrawItem> &out);
 
-  void UpdateUIInput(float dt);
   void UpdateUITints(float dt);
-  void ValidateUIInputState();
   const UIDrawItem *FindUIDrawItem(UUID id) const;
-  UUID RaycastUI(const glm::vec2 &p);
-  UUID ResolveUITarget(UUID raw, uint32_t mask, bool needSelectable = false);
-  bool SendUIEvent(UIEventType type, UUID target, int button = 0,
-                   glm::vec2 delta = {0.0f, 0.0f}, int clickCount = 0,
-                   UINavDirection dir = UINavDirection::None);
-  void SetUIHovered(UUID next);
-  void ProcessUIPointerButton(int b, bool down, bool pointerValid, const glm::vec2 &pos);
-  void ProcessUINavigation(const UIInputFrame &frame);
-  std::vector<Entity> CollectNavigableUI();
-  Entity FindNavigationTarget(Entity from, UINavDirection dir);
-  Entity FindTabTarget(Entity from, bool forward);
   glm::vec4 UITintFor(const UIDrawItem &item) const;
   void DrawUIList(const glm::mat4 &toWorld);
 
@@ -216,8 +192,6 @@ private:
   std::unordered_map<UUID, UIScreenRect> m_UIRects;
   std::vector<UUID> m_UICanvasOrder;
 
-  float m_UIDragThreshold = 8.0f;     // pixels before a press becomes a drag
-  float m_UIDoubleClickTime = 0.3f;   // seconds
   std::vector<UIDrawItem> m_UIDrawList;                 // back-to-front
   std::unordered_map<UUID, uint32_t> m_UIDrawIndex;     // UUID -> index into m_UIDrawList
   std::unordered_map<UUID, glm::vec4> m_UITints;        // current faded tint per selectable
@@ -227,15 +201,20 @@ private:
   static constexpr float kVirtualPixelsPerUnit = 200.0f; // 1920x1080 -> 9.6 x 5.4 world units
   glm::vec2 m_UIViewOrigin{0.0f};
 
+  bool m_EventSystemActive = false;
+
   bool m_IsDirty = false;
 
   bool m_IsRunning = false;
   bool m_IsPaused = false;
 
+  bool m_IsPrefabScene = false;
+
   std::vector<std::function<void()>> m_SceneCommandQueue;
   std::mutex m_SceneCommandQueueMutex;
 
   friend class Entity;
+  friend class EventSystem;
   friend class Physics2D;
   friend class PrefabManager;
   friend class InspectorPanel;

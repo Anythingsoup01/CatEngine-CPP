@@ -110,20 +110,11 @@ void RemoveComponentTracked(Entity selection, const char *deletedName) {
   selection.GetComponent<ObjectStateComponent>().DeletedComponents.push_back(deletedName);
 }
 
-template <typename E>
-bool DrawEnumCombo(const char *label, E &value, const char *const *names, int count) {
+bool DrawEnumCombo(const char *label, int &selection, const std::vector<const char *> &list) {
   bool changed = false;
-  if (ImGui::BeginCombo(label, names[(int)value])) {
-    for (int i = 0; i < count; i++) {
-      const bool selected = (int)value == i;
-      if (ImGui::Selectable(names[i], selected)) {
-        value = (E)i;
-        changed = true;
-      }
-      if (selected)
-        ImGui::SetItemDefaultFocus();
-    }
-    ImGui::EndCombo();
+
+  if (ImGuiDraw::Combo(label, selection, list)) {
+    changed = true;
   }
   return changed;
 }
@@ -259,42 +250,17 @@ void DrawRectTransformComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    struct AnchorOption { const char *Name; UIAnchorPreset Preset; };
-    static const AnchorOption options[] = {
-        {"Top Left", UIAnchorPreset::TopLeft},
-        {"Top Center", UIAnchorPreset::TopCenter},
-        {"Top Right", UIAnchorPreset::TopRight},
-        {"Middle Left", UIAnchorPreset::MiddleLeft},
-        {"Center", UIAnchorPreset::Center},
-        {"Middle Right", UIAnchorPreset::MiddleRight},
-        {"Bottom Left", UIAnchorPreset::BottomLeft},
-        {"Bottom Center", UIAnchorPreset::BottomCenter},
-        {"Bottom Right", UIAnchorPreset::BottomRight},
-        {"Stretch All", UIAnchorPreset::StretchAll},
-        {"Custom", UIAnchorPreset::Custom},
-    };
-
-    const char *current = "Custom";
-    for (const auto &o : options)
-      if (o.Preset == component.AnchorPreset)
-        current = o.Name;
-
-    if (ImGui::BeginCombo("Anchor Preset", current)) {
-      for (const auto &o : options) {
-        const bool selected = o.Preset == component.AnchorPreset;
-        if (ImGui::Selectable(o.Name, selected) && o.Preset != UIAnchorPreset::Custom) {
-          component.ApplyAnchorPreset(o.Preset);
-          // A stretched element fills its parent: clear the offsets.
-          if (o.Preset == UIAnchorPreset::StretchAll) {
-            component.Size = {0.0f, 0.0f};
-            component.Position = {0.0f, 0.0f};
-          }
-          edited = true;
-        }
-        if (selected)
-          ImGui::SetItemDefaultFocus();
+    static std::vector<const char *> anchorOptions = {"Top Left", "Top Center", "Top Right", "Middle Left", "Center", "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right", "Stretch All", "Custom"};
+    int anchorSelection = (int)component.AnchorPreset;
+    if (DrawEnumCombo("AnchorPreset", anchorSelection, anchorOptions)) {
+      UIAnchorPreset preset = (UIAnchorPreset)anchorSelection;
+      component.ApplyAnchorPreset(preset);
+      // A stretched element fills its parent: clear the offsets.
+      if (preset == UIAnchorPreset::StretchAll) {
+        component.Size = {0.0f, 0.0f};
+        component.Position = {0.0f, 0.0f};
       }
-      ImGui::EndCombo();
+      edited = true;
     }
 
     bool anchorsEdited = false;
@@ -339,18 +305,24 @@ void DrawCanvasComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    static const char *renderModes[] = {"Screen Space - Overlay"};
-    if (DrawEnumCombo("Render Mode", component.RenderMode, renderModes, 1))
+    static std::vector<const char *> renderModes = {"Screen Space - Overlay"};
+    int renderModeSelection = (int)component.RenderMode;
+    if (DrawEnumCombo("Render Mode", renderModeSelection, renderModes)) {
+      component.RenderMode = (CanvasRenderMode)renderModeSelection;
       edited = true;
+    }
 
     if (ImGuiDraw::Int1("Sort Order", component.SortOrder))
       edited = true;
 
     ImGui::Separator();
 
-    static const char *scaleModes[] = {"Constant Pixel Size", "Scale With Screen Size"};
-    if (DrawEnumCombo("UI Scale Mode", component.ScaleMode, scaleModes, 2))
+    static std::vector<const char *> scaleModes = {"Constant Pixel Size", "Scale With Screen Size"};
+    int scaleModeSelection = (int)component.ScaleMode;
+    if (DrawEnumCombo("UI Scale Mode", scaleModeSelection, scaleModes)) {
+      component.ScaleMode = (CanvasScaleMode)scaleModeSelection;
       edited = true;
+    }
 
     if (component.ScaleMode == CanvasScaleMode::ConstantPixelSize) {
       if (ImGuiDraw::Vec1("Scale Factor", component.ScaleFactor, 0.01f, 0.01f, 100.0f))
@@ -359,9 +331,12 @@ void DrawCanvasComponent(Entity selection) {
       if (ImGuiDraw::Vec2("Reference Resolution", component.ReferenceResolution, 1.0f, 1.0f, 16384.0f))
         edited = true;
 
-      static const char *matchModes[] = {"Match Width Or Height", "Expand", "Shrink"};
-      if (DrawEnumCombo("Screen Match Mode", component.ScreenMatchMode, matchModes, 3))
+      static std::vector<const char *> matchModes = {"Match Width Or Height", "Expand", "Shrink"};
+      int matchModeSelection = (int)component.ScreenMatchMode;
+      if (DrawEnumCombo("Screen Match Mode", matchModeSelection, matchModes)) {
+        component.ScreenMatchMode  = (CanvasScreenMatchMode)matchModeSelection;
         edited = true;
+      }
 
       if (component.ScreenMatchMode == CanvasScreenMatchMode::MatchWidthOrHeight) {
         if (ImGui::SliderFloat("Match", &component.MatchWidthOrHeight, 0.0f, 1.0f, "%.2f"))
@@ -470,9 +445,12 @@ void DrawSelectableComponent(Entity selection) {
     if (ImGuiDraw::CheckBox("Navigable", component.Navigable))
       edited = true;
 
-    static const char *transitions[] = {"None", "Color Tint"};
-    if (DrawEnumCombo("Transition", component.Transition, transitions, 2))
+    static std::vector<const char *> transitions = {"None", "Color Tint"};
+    int transitionSelection = (int)component.Transition;
+    if (DrawEnumCombo("Transition", transitionSelection, transitions)) {
+      component.Transition = (UITransition)transitionSelection;
       edited = true;
+    }
 
     if (component.Transition == UITransition::ColorTint) {
       if (ImGui::TreeNodeEx("Colors", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
@@ -497,42 +475,53 @@ void DrawSelectableComponent(Entity selection) {
 }
 
 void DrawEventListenerComponent(Entity selection) {
-  if (!selection.HasComponent<EventListenerComponent>())
+  if (!selection.HasComponent<EventSystemComponent>())
     return;
 
-  auto &component = selection.GetComponent<EventListenerComponent>();
+  auto &component = selection.GetComponent<EventSystemComponent>();
   bool edited = false;
-  auto header = BeginComponent(selection, "EventListener", component, edited);
+  auto header = BeginComponent(selection, "EventSystem", component, edited);
 
   if (header.Open) {
     ImGui::Spacing();
 
-    struct MaskBit { const char *Name; uint32_t Bit; };
-    static const MaskBit bits[] = {
-        {"Hover", UIMask::Hover},
-        {"Press", UIMask::Press},
-        {"Click", UIMask::Click},
-        {"Drag", UIMask::Drag},
-        {"Scroll", UIMask::Scroll},
-    };
+    if (ImGuiDraw::CheckBox("Pointer Input", component.PointerInput)) edited = true;
+    if (ImGuiDraw::CheckBox("Navigation Input", component.NavigationInput)) edited = true;
+    if (ImGuiDraw::CheckBox("Deselect On Empty Click", component.DeselectOnEmptyClick)) edited = true;
+    if (ImGuiDraw::Vec1("Drag Threshold", component.DragThreshold, 0.5f, 0.0f, 200.0f)) edited = true;
+    if (ImGuiDraw::Vec1("Double Click Time", component.DoubleClickTime, 0.01f, 0.05f, 2.0f)) edited = true;
 
-    for (const auto &b : bits) {
-      bool on = (component.Mask & b.Bit) != 0;
-      if (ImGuiDraw::CheckBox(b.Name, on)) {
-        component.Mask = on ? (component.Mask | b.Bit) : (component.Mask & ~b.Bit);
-        edited = true;
+    // First Selected: drop a hierarchy entity that has a Selectable.
+    Entity first = selection.GetScene()->GetEntityByUUID(component.FirstSelected);
+    ImGuiDraw::DataField("First Selected", first ? first.GetName() : "(none)");
+    if (ImGui::BeginDragDropTarget()) {
+      if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
+        UUID dropped = *(UUID *)p->Data;
+        Entity d = selection.GetScene()->GetEntityByUUID(dropped);
+        if (d && d.HasComponent<SelectableComponent>()) {
+          component.FirstSelected = dropped;
+          edited = true;
+        }
       }
+      ImGui::EndDragDropTarget();
+    }
+    if (component.FirstSelected != 0) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton("x##ClearFirst")) { component.FirstSelected = 0; edited = true; }
     }
 
-    if (!selection.HasComponent<RectTransformComponent>())
+    // Only the first active EventSystem runs.
+    int count = 0;
+    for (auto id : selection.GetScene()->GetAllComponentsWith<EventSystemComponent>()) { (void)id; ++count; }
+    if (count > 1)
       ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f),
-                         "Needs a RectTransform to receive events.");
+                         "Multiple EventSystems: only the first active one is used.");
 
     ImGui::Spacing();
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Event Listener");
+  FinishComponent(selection, component, edited, header, "Event System");
 }
 
 void DrawSpriteRendererComponent(Entity selection) {
@@ -637,9 +626,12 @@ void DrawCameraComponent(Entity selection) {
       float farClip = camera.GetPerspectiveFarClip();
       if (ImGuiDraw::Vec1("Far Clip", farClip, .01f, 0.f)) { camera.SetPerspectiveFarClip(farClip); edited = true; }
     } else {
-      static const char *sizeModes[] = {"Units", "Pixels Per Unit"};
-      if (DrawEnumCombo("Size Mode", component.OrthoSizeMode, sizeModes, 2)) edited = true;
-
+      static std::vector<const char *> sizeModes = {"Units", "Pixels Per Unit"};
+      int sizeModeSelection = (int)component.OrthoSizeMode;
+      if (DrawEnumCombo("Size Mode", sizeModeSelection, sizeModes)) {
+        component.OrthoSizeMode = (CameraSizeMode)sizeModeSelection;
+        edited = true;
+      }
       if (component.OrthoSizeMode == CameraSizeMode::PixelsPerUnit) {
         if (ImGuiDraw::Vec1("Pixels Per Unit", component.PixelsPerUnit, 1.0f, 1.0f, 10000.0f)) edited = true;
         ImGui::TextDisabled("World size = output height / pixels per unit.");
@@ -655,9 +647,12 @@ void DrawCameraComponent(Entity selection) {
 
     ImGui::Separator();
 
-    static const char *aspectModes[] = {"Match Viewport", "Ratio", "Pixels"};
-    if (DrawEnumCombo("Aspect", component.AspectMode, aspectModes, 3)) edited = true;
-
+    static std::vector<const char *> aspectModes = {"Match Viewport", "Ratio", "Pixels"};
+    int sizeModeSelection = (int)component.AspectMode;
+    if (DrawEnumCombo("Aspect", sizeModeSelection, aspectModes)) {
+      component.AspectMode = (CameraAspectMode)sizeModeSelection;
+      edited = true;
+    }
     if (component.AspectMode == CameraAspectMode::Ratio) {
       struct Preset { const char *Name; float W, H; };
       static const Preset presets[] = {{"16:9", 16, 9}, {"16:10", 16, 10}, {"4:3", 4, 3},
@@ -691,8 +686,12 @@ void DrawCameraComponent(Entity selection) {
 
     ImGui::Separator();
 
-    static const char *clearModes[] = {"Solid Color", "Don't Clear"};
-    if (DrawEnumCombo("Clear", component.ClearMode, clearModes, 2)) edited = true;
+    static std::vector<const char *> clearModes = {"Solid Color", "Don't Clear"};
+    int clearModeSelection = (int)component.ClearMode;
+    if (DrawEnumCombo("Clear", clearModeSelection, clearModes)) {
+      component.ClearMode = (CameraClearMode)clearModeSelection;
+      edited = true;
+    }
     if (component.ClearMode == CameraClearMode::SolidColor)
       if (ImGuiDraw::ColorEdit4("Background", component.BackgroundColor)) edited = true;
 
@@ -712,9 +711,12 @@ void DrawRigidbody2DComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    static const char *bodyTypes[] = {"Static", "Kinematic", "Dynamic"};
-    if (DrawEnumCombo("Body Type", component.Type, bodyTypes, 3))
+    static std::vector<const char *> bodyTypes = {"Static", "Kinematic", "Dynamic"};
+    int bodyTypeSelection = (int)component.Type;
+    if (DrawEnumCombo("Body Type", bodyTypeSelection, bodyTypes)) {
+      component.Type = (Rigidbody2DComponent::BodyType)bodyTypeSelection;
       edited = true;
+    }
 
     if (ImGuiDraw::CheckBox("Fixed Rotation", component.FixedRotation))
       edited = true;

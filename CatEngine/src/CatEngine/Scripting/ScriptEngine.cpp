@@ -80,10 +80,11 @@ void ScriptEngine::Init() {
 }
 
 void ScriptEngine::Shutdown() {
+  s_ScriptData->EntityInstances.clear(); // before Capybara goes away
   s_ScriptData->EntityScriptFields.clear();
   s_ScriptData->EntityClasses.clear();
   delete s_ScriptData;
-
+  s_ScriptData = nullptr;
   CapyShutdown();
 }
 
@@ -147,16 +148,6 @@ Ref<ScriptInstance> ScriptEngine::FindScript(Entity entity, std::string_view cla
   return nullptr;
 }
 
-uint32_t ScriptEngine::GetUIHandlerMask(UUID entityID) {
-  if (!s_ScriptData->SceneContext || !s_ScriptData->SceneContext->IsRunning())
-    return 0;
-  Entity e = s_ScriptData->SceneContext->GetEntityByUUID(entityID);
-  uint32_t mask = 0;
-  for (auto &s : GetActiveScriptInstances(e, true))
-    mask |= s->m_ScriptClass->m_UIMask;
-  return mask;
-}
-
 bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
   const uint32_t bit = 1u << (uint32_t)ev.Type;
   bool consumed = false;
@@ -166,6 +157,26 @@ bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
     consumed |= s->InvokeUIEvent(ev);
   }
   return consumed;
+}
+
+bool ScriptEngine::HasUIHandler(Entity e, uint32_t eventBits) {
+  auto &ctx = s_ScriptData->SceneContext;
+  if (!ctx || !ctx->IsRunning() || !e || !e.HasComponent<ScriptComponentContainer>() ||
+      !e.GetComponent<ObjectStateComponent>().Active)
+    return false;
+
+  auto it = s_ScriptData->EntityInstances.find(e.GetUUID());
+  if (it == s_ScriptData->EntityInstances.end())
+    return false;
+
+  for (auto &sc : e.GetComponent<ScriptComponentContainer>().Scripts) {
+    if (!sc.Active || !sc.Loaded) continue;
+    auto inst = it->second.find(sc.ScriptID);
+    if (inst != it->second.end() && inst->second &&
+        (inst->second->m_ScriptClass->m_UIHandlerBits & eventBits))
+      return true;
+  }
+  return false;
 }
 
 void ScriptEngine::LoadEntityScriptInstances(Entity entity) {
@@ -297,7 +308,7 @@ void ScriptEngine::OnStartEntity(Entity entity) {
 
   for (auto &sc : scc.Scripts) {
     if (!sc.Active || sc.Loaded)
-      return;
+      continue;
 
     if (scriptInstances.find(sc.ScriptID) == scriptInstances.end())
       continue;
@@ -331,14 +342,19 @@ void ScriptEngine::LoadRuntimeScripts() {
 
 void ScriptEngine::OnUpdate(Time time) {
   ExecuteCommandQueue();
+  auto scene = s_ScriptData->SceneContext;
+  if (!scene) return;
 
-  auto view = s_ScriptData->SceneContext->GetReg().view<ScriptComponentContainer>();
-  for (auto e : view) {
-    Entity entity = {e, s_ScriptData->SceneContext.get()};
-    auto &state = entity.GetComponent<ObjectStateComponent>();
-    if (!state.SelfActive || !state.HierarchyActive)
-      continue;
-    ScriptEngine::GetMutable().OnUpdateEntity(entity, time.deltaTime());
+  float dt = time.deltaTime(); // non-const: matches the float& the old code passed
+  auto view = scene->GetReg().view<ScriptComponentContainer>();
+  // Snapshot: a script may add or remove components while we iterate.
+  std::vector<entt::entity> entities(view.begin(), view.end());
+
+  for (auto id : entities) {
+    if (!scene->GetReg().valid(id)) continue;
+    Entity e{id, scene.get()};
+    for (auto &s : GetActiveScriptInstances(e, true)) // active entity, enabled script, Start has run
+      s->Invoke("OnUpdate", dt);
   }
 }
 
@@ -416,107 +432,46 @@ void ScriptEngine::ExecuteCommandQueue() {
 }
 
 void ScriptEngine::DeleteEntity(Entity entity) {
+  std::scoped_lock<std::mutex> lock(m_CommandQueueMutex);
   m_CommandQueue.push_back([this, entity]() {
-    auto &entityInstances = s_ScriptData->EntityInstances[entity.GetUUID()];
-    for (auto &[scriptID, script] : entityInstances) {
-      script->Invoke("OnDelete");
-      script->DestroyInstance();
+    const UUID id = entity.GetUUID();
+    auto it = s_ScriptData->EntityInstances.find(id);
+    if (it != s_ScriptData->EntityInstances.end()) {
+      for (auto &[scriptID, script] : it->second)
+        script->Invoke("OnDelete");
+      s_ScriptData->EntityInstances.erase(it); // destructors destroy the instances
     }
-    entityInstances.clear();
 
-    // Entity Field Instances are an Edit time variable
-    if (!s_ScriptData->SceneContext->IsRunning()) {
-      auto &entityFieldInstances = s_ScriptData->EntityScriptFields[entity.GetUUID()];
-      entityFieldInstances.clear();
-    }
+    // Field instances are an edit-time structure
+    if (!s_ScriptData->SceneContext->IsRunning())
+      s_ScriptData->EntityScriptFields.erase(id);
   });
 }
 
 void ScriptEngine::DispatchCollisionEvent(UUID uuidA, UUID uuidB, CollisionType type) {
-  auto &instances = s_ScriptData->EntityInstances;
-  EntityScriptInstanceMap scriptInstanceA, scriptInstanceB;
-  Entity entityA, entityB;
+  auto scene = s_ScriptData->SceneContext;
+  if (!scene || type == CollisionType::None) return;
 
-  if (!(entityA = s_ScriptData->SceneContext->GetEntityByUUID(uuidA)))
-    uuidA = 0;
+  auto notify = [&](UUID self, UUID other) {
+    Entity e = scene->GetEntityByUUID(self);
+    if (!e) return;
 
-  if (!(entityB = s_ScriptData->SceneContext->GetEntityByUUID(uuidB)))
-    uuidB = 0;
+    bool isTrigger = false;
+    if (e.HasComponent<BoxCollider2DComponent>())
+      isTrigger = e.GetComponent<BoxCollider2DComponent>().IsTrigger;
+    else if (e.HasComponent<CircleCollider2DComponent>())
+      isTrigger = e.GetComponent<CircleCollider2DComponent>().IsTrigger;
 
+    const char *method = type == CollisionType::Begin
+        ? (isTrigger ? "OnTriggerEnter" : "OnCollisionEnter")
+        : (isTrigger ? "OnTriggerExit" : "OnCollisionExit");
 
-  if (instances.find(uuidA) != instances.end())
-    scriptInstanceA = instances[uuidA];
+    for (auto &s : GetActiveScriptInstances(e, true))
+      s->Invoke(method, other.uuid());
+  };
 
-  if (instances.find(uuidB) != instances.end())
-    scriptInstanceB = instances[uuidB];
-
-  for (auto &[scriptID, script] : scriptInstanceA) {
-    switch (type) {
-      case CollisionType::Begin: {
-        bool isTrigger = false;
-        if (entityA.HasComponent<BoxCollider2DComponent>()) {
-          isTrigger = entityA.GetComponent<BoxCollider2DComponent>().IsTrigger;
-        } else {
-          isTrigger = entityA.GetComponent<CircleCollider2DComponent>().IsTrigger;
-        }
-        if (isTrigger) {
-          script->Invoke("OnTriggerEnter", uuidB.uuid());
-        } else {
-          script->Invoke("OnCollisionEnter", uuidB.uuid());
-        }
-      }
-      case CollisionType::End: {
-        bool isTrigger = false;
-        if (entityA.HasComponent<BoxCollider2DComponent>()) {
-          isTrigger = entityA.GetComponent<BoxCollider2DComponent>().IsTrigger;
-        } else {
-          isTrigger = entityA.GetComponent<CircleCollider2DComponent>().IsTrigger;
-        }
-        if (isTrigger) {
-          script->Invoke("OnTriggerExit", uuidB.uuid());
-        } else {
-          script->Invoke("OnCollisionExit", uuidB.uuid());
-        }
-        break;
-      }
-    default:
-      break;
-    }
-  }
-
- for (auto &[scriptID, script] : scriptInstanceB) {
-    switch (type) {
-      case CollisionType::Begin: {
-        bool isTrigger = false;
-        if (entityB.HasComponent<BoxCollider2DComponent>()) {
-          isTrigger = entityB.GetComponent<BoxCollider2DComponent>().IsTrigger;
-        } else {
-          isTrigger = entityB.GetComponent<CircleCollider2DComponent>().IsTrigger;
-        }
-        if (isTrigger) {
-          script->Invoke("OnTriggerEnter", uuidA.uuid());
-        } else {
-          script->Invoke("OnCollisionEnter", uuidA.uuid());
-        }
-      }
-      case CollisionType::End: {
-        bool isTrigger = false;
-        if (entityB.HasComponent<BoxCollider2DComponent>()) {
-          isTrigger = entityB.GetComponent<BoxCollider2DComponent>().IsTrigger;
-        } else {
-          isTrigger = entityB.GetComponent<CircleCollider2DComponent>().IsTrigger;
-        }
-        if (isTrigger) {
-          script->Invoke("OnTriggerExit", uuidA.uuid());
-        } else {
-          script->Invoke("OnCollisionExit", uuidA.uuid());
-        }
-        break;
-      }
-    default:
-        break;
-    }
-  }
+  notify(uuidA, uuidB);
+  notify(uuidB, uuidA);
 }
 
 Ref<Scene> ScriptEngine::GetSceneContext() {
@@ -761,7 +716,6 @@ ScriptClass::ScriptClass(const std::string &className)
     for (const auto &h : kUIHandlers) {
       if (method.Name == h.Method) {
         m_UIHandlerBits |= 1u << (uint32_t)h.Type;
-        m_UIMask |= h.Mask;
       }
     }
   }
@@ -790,12 +744,13 @@ ScriptInstance::ScriptInstance(Ref<ScriptClass> scriptClass, Entity entity)
 }
 
 ScriptInstance::~ScriptInstance() {
-  if (!m_Instance)
-    return;
-
-  m_ScriptClass->Destroy(m_Instance);
+  DestroyInstance();
 }
-void ScriptInstance::DestroyInstance() { m_ScriptClass->Destroy(m_Instance); }
+void ScriptInstance::DestroyInstance() {
+  if (!m_Instance) return;
+  m_ScriptClass->Destroy(m_Instance);
+  m_Instance = nullptr;
+}
 
 bool ScriptInstance::InvokeUIEvent(const UIEvent &ev) { 
   auto &c = *m_ScriptClass;

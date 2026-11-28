@@ -1,0 +1,76 @@
+#pragma once
+
+#include "CatEngine/Scene/Components/UI/UITypes.h"
+#include "CatEngine/Scene/Components/UI/EventListenerComponent.h"
+
+namespace CatEngine {
+
+class Scene;
+class Entity;
+
+class EventSystem {
+public:
+  EventSystem() = default;
+
+  // Don't explicitly free it
+  ~EventSystem() { m_Context = nullptr; }
+
+  void SetInput(const UIInputFrame &frame) { m_Frame = frame; }
+  // viewOrigin/layoutSize map the framebuffer pointer into canvas space.
+  void Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, const EventSystemComponent &settings);
+  void Reset();
+
+  bool IsPointerOverUI() const { return m_RawHit != 0; }
+  UUID GetRawHit() const { return m_RawHit; }
+  UUID GetSelected() const { return m_Selected; }
+  void SetSelected(UUID id);
+  bool IsHovered(UUID id) const; // entity is the hit or one of its ancestors
+  bool IsPressed(UUID id) const; // left button held, pressed on this entity or a descendant
+
+  void SetContext(Scene *context) { m_Context = context; }
+
+  static EventSystem &Get() { static EventSystem s_System; return s_System; }
+
+private:
+  struct ButtonState {
+    bool Down = false, Ignored = false, Dragging = false;
+    UUID PressTarget = 0, ClickTarget = 0, DragTarget = 0;
+    glm::vec2 PressPos{0.0f}, LastPos{0.0f};
+    UUID LastClickTarget = 0;
+    float LastClickTime = -1.0f;
+    glm::vec2 LastClickPos{0.0f};
+    int ClickCount = 0;
+  };
+private:
+
+  UUID FirstNavigationTarget();
+  UUID Raycast(const glm::vec2 &p);
+  bool IsRaycastTarget(Entity e);
+  bool CanInteract(Entity e);
+  void BuildChain(UUID leaf, std::vector<UUID> &out); // leaf -> root, laid-out entities only
+  UUID FindHandler(UUID from, uint32_t eventBits);     // bubbles up
+  UUID FindSelectable(UUID from);
+  bool Send(UIEventType type, UUID target, int button = 0, glm::vec2 delta = {0.0f, 0.0f},
+            int clickCount = 0, UINavDirection dir = UINavDirection::None);
+
+  void Validate();
+  void UpdateHover();
+  void ProcessButton(int b, bool down, bool inside, const glm::vec2 &pos);
+  void ProcessNavigation(const UIInputFrame &f);
+  std::vector<UUID> CollectNavigable();
+  UUID FindNavigationTarget(UUID from, UINavDirection dir);
+  UUID FindTabTarget(UUID from, bool forward);
+
+  bool HandlesEvent(Entity e, uint32_t eventBits);
+private:
+  Scene *m_Context;
+  UIInputFrame m_Frame;
+  EventSystemComponent m_Settings; // copy of the active component's settings
+  glm::vec2 m_Pointer{0.0f};
+  UUID m_RawHit = 0, m_Selected = 0;
+  std::vector<UUID> m_HoverChain, m_PressChain;
+  std::array<ButtonState, 3> m_Btn;
+  float m_Time = 0.0f;
+};
+
+} // namespace CatEngine

@@ -28,6 +28,8 @@ RectTransformComponent &EnsureRectTransform(Entity e, bool stretch) {
   if (e.HasComponent<RectTransformComponent>())
     return e.GetComponent<RectTransformComponent>();
 
+  e.GetScene()->EnsureEventSystem();
+
   auto &rt = e.AddComponent<RectTransformComponent>();
   if (stretch) {
     rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
@@ -46,8 +48,7 @@ void AddComponentWithDependencies(Entity e) {
   } else if constexpr (std::is_same_v<T, ButtonVisualComponent>) {
     EnsureRectTransform(e, false);
     EnsureComponent<SelectableComponent>(e); // a button that can't be hovered or clicked is useless
-  } else if constexpr (std::is_same_v<T, SelectableComponent> ||
-                       std::is_same_v<T, EventListenerComponent>) {
+  } else if constexpr (std::is_same_v<T, SelectableComponent>) {
     EnsureRectTransform(e, false);
   } else if constexpr (std::is_same_v<T, BoxCollider2DComponent> ||
                        std::is_same_v<T, CircleCollider2DComponent>) {
@@ -128,7 +129,7 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
             DisplayAddComponentEntry<PanelComponent>("Panel");
             DisplayAddComponentEntry<ButtonVisualComponent>("Button");
             DisplayAddComponentEntry<SelectableComponent>("Selectable");
-            DisplayAddComponentEntry<EventListenerComponent>("Event Listener");
+            DisplayAddComponentEntry<EventSystemComponent>("Event System");
             ImGui::TreePop();
           }
         }

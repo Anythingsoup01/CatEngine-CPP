@@ -512,10 +512,50 @@ void EditorLayer::OnUpdateMainCameraPreview(Time deltaTime) {
     m_SceneCameraPanel.UnbindFramebuffer();
   }
 }
+void EditorLayer::PushUIInput(SceneViewportPanel &panel) {
+  if (!m_CurrentScene->IsRunning())
+    return;
+
+  UIInputFrame f;
+
+  const glm::vec2 *b = panel.GetPanelBounds();           // screen-space min/max of the image
+  const glm::vec2 panelSize = b[1] - b[0];
+  const glm::vec2 fb{(float)panel.GetWidth(), (float)panel.GetHeight()};
+
+  if (panelSize.x > 0.0f && panelSize.y > 0.0f) {
+    const ImVec2 m = ImGui::GetMousePos();
+    glm::vec2 local{m.x - b[0].x, m.y - b[0].y};
+    const bool inside = local.x >= 0 && local.y >= 0 && local.x <= panelSize.x && local.y <= panelSize.y;
+
+    local *= fb / panelSize;                             // panel pixels -> framebuffer pixels
+    f.PointerValid = inside && panel.IsHovered();
+    f.PointerPos = {local.x, fb.y - local.y};            // flip to Y-up
+  }
+
+  // Held state is sent even when outside, so presses that start outside get ignored
+  // and drags that leave the view keep working.
+  f.Buttons = {ImGui::IsMouseDown(0), ImGui::IsMouseDown(1), ImGui::IsMouseDown(2)};
+
+  f.Scroll = f.PointerValid ? glm::vec2(Input::GetMouseXOffset(), Input::GetMouseYOffset()) : glm::vec2(0.0f);
+
+  if (panel.IsFocused()) {
+    if (Input::IsKeyPressed(KeyCode::Up))    f.Move = UINavDirection::Up;
+    if (Input::IsKeyPressed(KeyCode::Down))  f.Move = UINavDirection::Down;
+    if (Input::IsKeyPressed(KeyCode::Left))  f.Move = UINavDirection::Left;
+    if (Input::IsKeyPressed(KeyCode::Right)) f.Move = UINavDirection::Right;
+    f.Submit  = Input::IsKeyPressed(KeyCode::Enter);
+    f.Cancel  = Input::IsKeyPressed(KeyCode::Escape);
+    f.TabNext = Input::IsKeyPressed(KeyCombo(KeyCode::Tab));
+    f.TabPrev = Input::IsKeyPressed(KeyCombo(KeyMod::Shift, KeyCode::Tab));
+  }
+
+  m_CurrentScene->SetUIInput(f);
+}
 
 void EditorLayer::OnUpdateRuntime(Time deltaTime) {
   if (m_SceneCameraPanel.IsActive()) {
     m_SceneCameraPanel.FramebufferResized();
+    PushUIInput(m_SceneCameraPanel);
 
     m_SceneCameraPanel.BindFramebuffer();
     RenderCommand::Clear({0.1, 0.1, 0.1, 1.0});
@@ -524,6 +564,7 @@ void EditorLayer::OnUpdateRuntime(Time deltaTime) {
     m_SceneCameraPanel.UnbindFramebuffer();
   } else if (m_SceneViewportPanel.IsActive()) {
     m_SceneViewportPanel.BindFramebuffer();
+    PushUIInput(m_SceneViewportPanel);
 
     RenderCommand::Clear({0.1, 0.1, 0.1, 1.0});
 
@@ -920,6 +961,11 @@ void EditorLayer::OpenScene(const AssetHandle &handle) {
   Project::GetActive()->OpenScene(handle);
 
   m_EditorScene = newScene;
+
+  if (m_LoadedPrefab)
+    m_EditorScene->SetPrefabScene(true);
+  else
+    m_EditorScene->SetPrefabScene(false);
 
   m_EditorScene->OnViewportResize(m_SceneViewportPanel.GetWidth(),
                                   m_SceneViewportPanel.GetHeight());

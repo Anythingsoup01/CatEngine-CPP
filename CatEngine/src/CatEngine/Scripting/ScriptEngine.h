@@ -47,7 +47,6 @@ private:
 
   std::unordered_set<std::string> m_Methods;
   uint32_t m_UIHandlerBits = 0;
-  uint32_t m_UIMask = 0;
 
   std::unordered_map<UUID, ScriptField> m_Fields;
   Ref<Capybara::CapyObject> m_ClassObject;
@@ -184,8 +183,8 @@ public:
   std::vector<Ref<ScriptInstance>> GetActiveScriptInstances(Entity entity, bool requireLoaded = false);
   Ref<ScriptInstance> FindScript(Entity entity, std::string_view className);
 
-  uint32_t GetUIHandlerMask(UUID entityID);            // union over the entity's live scripts
   bool DispatchUIEvent(Entity target, const UIEvent &ev);
+  bool HasUIHandler(Entity e, uint32_t eventBits);
 
   // Call a public method on one named script. Returns whether it was called.
   template <typename... Args>
