@@ -23,6 +23,9 @@ private:
   void DrawAsset(const AssetHandle &handle);
   void DrawRegularFile(const bool &isDirectory, const std::filesystem::path &fileName);
 
+  void DrawAtlasRegions(const AssetHandle &handle);
+
+
   void MoveAssetTarget(const std::filesystem::path &targetPath);
   std::filesystem::path ResolveUniqueFilePath(const std::filesystem::path &targetPath, const std::filesystem::path &fileName);
 
@@ -31,6 +34,8 @@ private:
   std::filesystem::path m_CurrentDirectory;
 
   AssetHandle m_SelectionContext = 0;
+
+  std::unordered_set<AssetHandle> m_ExpandedAtlases;
 
   float m_ThumbnailSize = 75.0f;
 

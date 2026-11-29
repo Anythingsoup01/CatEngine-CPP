@@ -1,10 +1,11 @@
 #include "cepch.h" // IWYU pragma: keep
 
-#include "CatEngine/AssetManager/Importers/PrefabImporter.h"
 #include "AssetImporter.h"
 
 #include "Importers/TextureImporter.h"
+#include "Importers/AtlasImporter.h"
 #include "Importers/SceneImporter.h"
+#include "Importers/PrefabImporter.h"
 
 namespace CatEngine {
 
@@ -15,12 +16,14 @@ using ConstAssetImportFunction = std::function<Ref<Asset>(AssetHandle, const Ass
 static std::unordered_map<AssetType, AssetImportFunction> s_AssetImportFunctions = {
   { AssetType::Prefab, PrefabImporter::ImportPrefab },
   { AssetType::Texture2D, TextureImporter::ImportTexture2D },
+  { AssetType::TextureAtlas, AtlasImporter::ImportAtlas },
   { AssetType::Scene, SceneImporter::ImportScene }
 };
 
 static std::unordered_map<AssetType, ConstAssetImportFunction> s_ConstAssetImportFunctions = {
   { AssetType::Prefab, PrefabImporter::ConstImportPrefab },
   { AssetType::Texture2D, TextureImporter::ConstImportTexture2D },
+  { AssetType::TextureAtlas, AtlasImporter::ConstImportAtlas },
   { AssetType::Scene, SceneImporter::ConstImportScene }
 };
 

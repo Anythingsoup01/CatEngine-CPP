@@ -48,7 +48,7 @@ void PanelManager::RemovePanel(const std::string &strID) {
 }
 
 void PanelManager::OnImGuiRender() {
-  for (auto panel : m_Panels) {
+  for (auto &panel : m_Panels) {
     bool closedThisFrame = false;
 
     if (panel.IsOpen) {
@@ -114,7 +114,7 @@ void PanelManager::Deserialize() {
   }
 
   for (auto panelNode : data["Panels"]) {
-    PanelData panelData = GetPanelData(panelNode["ID"].as<std::string>());
+    PanelData &panelData = GetPanelData(panelNode["ID"].as<std::string>());
 
     if (panelData.ID == "NULL_PANEL")
       continue;

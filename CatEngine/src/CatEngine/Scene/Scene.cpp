@@ -743,11 +743,11 @@ void Scene::DrawUIList(const glm::mat4 &toWorld) {
 
     if (e.HasComponent<PanelComponent>()) {
       const auto &p = e.GetComponent<PanelComponent>();
-      DrawUIQuad(*rect, p.Color * tint, p.Texture, id, toWorld);
+      DrawUIQuad(*rect, p.Color * tint, ResolveSpriteFrame(p.Texture, p.Atlas, p.AtlasRegion), id, toWorld);
     }
     if (e.HasComponent<ButtonVisualComponent>()) {
       const auto &b = e.GetComponent<ButtonVisualComponent>();
-      DrawUIQuad(*rect, b.NormalColor * tint, b.Texture, id, toWorld);
+      DrawUIQuad(*rect, b.NormalColor * tint, ResolveSpriteFrame(b.Texture, b.Atlas, b.AtlasRegion), id, toWorld);
     }
   }
 }
@@ -814,26 +814,18 @@ bool Scene::ComputeCanvasToWorld(glm::mat4 &out) {
   return true;
 }
 
-void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color,
-                       AssetHandle texture, int entityID, const glm::mat4 &canvasToWorld) {
+void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld) {
   const glm::vec2 size = rect.Max - rect.Min;
   if (size.x <= 0.0f || size.y <= 0.0f)
     return;
 
   const glm::vec2 center = (rect.Min + rect.Max) * 0.5f;
-
-  // Assumes Renderer2D's unit quad is centered on the origin.
   const glm::mat4 transform =
-    canvasToWorld *
-    glm::translate(glm::mat4(1.0f), glm::vec3(center, 0.0f)) *
-    glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
+      canvasToWorld *
+      glm::translate(glm::mat4(1.0f), glm::vec3(center, 0.0f)) *
+      glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
 
-  // Reuse the sprite path so texture lookup and batching behave identically.
-  SpriteRendererComponent sprite;
-  sprite.Color = color;
-  sprite.Texture = texture;
-
-  Renderer2D::DrawSprite(transform, sprite, entityID);
+  Renderer2D::DrawQuad(transform, frame, color, 1.0f, entityID);
 }
 
 // ---------------------------------------------------------------------------
@@ -869,9 +861,8 @@ Entity Scene::FindOrCreateCanvas() {
 }
 
 void Scene::SetUIInput(const UIInputFrame &f) {
-  if (m_EventSystemActive) {
+  if (m_IsRunning)
     EventSystem::Get().SetInput(f);
-  }
 }
 
 bool Scene::IsPointerOverUI() const {

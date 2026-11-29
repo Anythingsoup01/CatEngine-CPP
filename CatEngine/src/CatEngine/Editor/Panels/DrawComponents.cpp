@@ -3,8 +3,10 @@
 #include "DrawComponents.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/Hash.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
+#include "CatEngine/Renderer/Texture.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
 
 #include <imgui.h>
@@ -121,13 +123,17 @@ bool DrawEnumCombo(const char *label, int &selection, const std::vector<const ch
 
 // Texture slot with asset drag-and-drop and a clear button.
 // Same behavior as the sprite renderer's slot.
-bool DrawTextureSlot(const char *label, AssetHandle &texture) {
+bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas, std::string &region) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
   bool changed = false;
 
+  // Display name: "Atlas / Region", else the texture name, else None.
   std::string name = "None";
-  if (texture != 0 && AssetManager::IsAssetHandleValid(texture) &&
-      AssetManager::GetAssetType(texture) == AssetType::Texture2D) {
-    const auto &md = Project::GetActive()->GetEditorAssetManager()->GetMetaData(texture);
+  if (atlas != 0 && !region.empty() && am->IsAssetHandleValid(atlas)) {
+    name = am->GetMetaData(atlas).AssetName + " / " + region;
+  } else if (texture != 0 && am->IsAssetHandleValid(texture) &&
+             am->GetAssetType(texture) == AssetType::Texture2D) {
+    const auto &md = am->GetMetaData(texture);
     name = md.AssetName.empty() ? md.FilePath.stem().string() : md.AssetName;
   }
 
@@ -136,8 +142,8 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture) {
   ImGui::TextUnformatted(label);
   ImGui::SameLine(110.0f);
 
-  const bool hasClear = texture != 0;
-  const float clearW = hasClear ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
+  const bool hasValue = texture != 0 || (atlas != 0 && !region.empty());
+  const float clearW = hasValue ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
   const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
 
   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.17f, 1.0f));
@@ -147,38 +153,54 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture) {
   ImGui::PopStyleColor(3);
 
   if (ImGui::BeginDragDropTarget()) {
-    if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
-      const char *raw = static_cast<const char *>(payload->Data);
-      size_t len = static_cast<size_t>(payload->DataSize);
+    // A single atlas region.
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload(kAtlasRegionPayload)) {
+      if (p->DataSize == sizeof(AtlasRegionPayload)) {
+        const auto *data = static_cast<const AtlasRegionPayload *>(p->Data);
+        const AssetHandle a = data->Atlas;
+        if (am->IsAssetHandleValid(a) && am->GetAssetType(a) == AssetType::TextureAtlas) {
+          auto atlasAsset = std::static_pointer_cast<TextureAtlas>(am->GetAsset(a));
+          if (atlasAsset && atlasAsset->Find(data->Name)) { // region must still exist
+            atlas = a;
+            region = data->Name;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    // A whole texture asset (existing behaviour). It clears any region.
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(p->Data);
+      size_t len = static_cast<size_t>(p->DataSize);
       if (len > 0 && raw[len - 1] == '\0')
         --len;
       std::string_view sv(raw, len);
       uint64_t parsed = 0;
       auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), parsed);
 
-      AssetHandle dropped = 0;
-      if (payload->DataSize == sizeof(AssetHandle))
-        dropped = *static_cast<const AssetHandle *>(payload->Data);
-      else if (ec == std::errc() && ptr == sv.data() + sv.size())
-        dropped = static_cast<AssetHandle>(parsed);
-
-      if (dropped != 0 && AssetManager::IsAssetHandleValid(dropped)) {
-        const AssetType type = AssetManager::GetAssetType(dropped);
+      if (ec == std::errc() && ptr == sv.data() + sv.size() && am->IsAssetHandleValid(parsed)) {
+        const AssetHandle dropped = parsed;
+        const AssetType type = am->GetAssetType(dropped);
         if (type == AssetType::Texture2D) {
           texture = dropped;
+          atlas = 0;
+          region.clear();
           changed = true;
         } else {
-          CE_API_WARN("Cannot explicitly convert {0} to Texture2D", AssetTypeToString(type));
+          CE_API_WARN("Cannot explicitly convert {0} to a sprite", AssetTypeToString(type));
         }
       }
     }
     ImGui::EndDragDropTarget();
   }
 
-  if (hasClear) {
+  if (hasValue) {
     ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::Button("x##Clear", ImVec2(ImGui::GetFrameHeight(), 0.0f))) {
       texture = 0;
+      atlas = 0;
+      region.clear();
       changed = true;
     }
   }
@@ -390,7 +412,7 @@ void DrawPanelComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    if (DrawTextureSlot("Image", component.Texture))
+    if (DrawTextureSlot("Image", component.Texture, component.Atlas, component.AtlasRegion))
       edited = true;
     if (ImGuiDraw::ColorEdit4("Color", component.Color))
       edited = true;
@@ -415,7 +437,7 @@ void DrawButtonComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    if (DrawTextureSlot("Image", component.Texture))
+    if (DrawTextureSlot("Image", component.Texture, component.Atlas, component.AtlasRegion))
       edited = true;
     if (ImGuiDraw::ColorEdit4("Normal Color", component.NormalColor))
       edited = true;
@@ -535,30 +557,20 @@ void DrawSpriteRendererComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    if (DrawTextureSlot("Sprite", component.Texture))
+    if (DrawTextureSlot("Sprite", component.Texture, component.Atlas, component.AtlasRegion))
       edited = true;
     if (ImGuiDraw::ColorEdit4("Color", component.Color))
       edited = true;
     if (ImGuiDraw::Vec1("Tiling Factor", component.TilingFactor, 0.1f, 0.0f, 100.0f))
       edited = true;
 
-    const AssetHandle handle = component.Texture;
-    if (handle != 0 && AssetManager::IsAssetHandleValid(handle) &&
-        AssetManager::GetAssetType(handle) == AssetType::Texture2D) {
-      Ref<Texture2D> preview = AssetManager::GetAsset<Texture2D>(handle);
-      if (preview && preview->GetWidth() > 0 && preview->GetHeight() > 0) {
-        ImGui::Spacing();
-        const float thumb = 48.0f;
-        const float aspect = (float)preview->GetWidth() / (float)preview->GetHeight();
-        const ImVec2 size = aspect >= 1.0f ? ImVec2(thumb, thumb / aspect)
-                                           : ImVec2(thumb * aspect, thumb);
-        ImGui::TextDisabled("Preview");
-        ImGui::SameLine(110.0f);
-        ImGui::Image((ImTextureID)((uint64_t)preview->GetRendererID()), size,
-                     ImVec2{0, 1}, ImVec2{1, 0});
-      }
+    const SpriteFrame f = ResolveSpriteFrame(component.Texture, component.Atlas, component.AtlasRegion);
+    if (f.Texture && f.Texture->GetWidth() > 0) {
+      // size from f.PixelSize when f.FromAtlas, else the texture size
+      ImVec2 size = {f.PixelSize.x, f.PixelSize.y};
+      ImGui::Image((ImTextureID)(uint64_t)f.Texture->GetRendererID(), size,
+               ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
     }
-
     ImGui::Spacing();
     ImGui::TreePop();
   }

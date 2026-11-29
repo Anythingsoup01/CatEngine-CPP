@@ -1,7 +1,6 @@
 #pragma once
 
-#include "CatEngine/Core/Core.h"
-#include "CatEngine/Renderer/Texture.h"
+#include "CatEngine/AssetManager/Asset.h"
 
 #include <glm/glm.hpp>
 
@@ -11,6 +10,8 @@ struct SpriteRendererComponent {
   bool Active = true;
   glm::vec4 Color{1.f, 1.f, 1.f, 1.f};
   AssetHandle Texture = 0;
+  AssetHandle Atlas = 0;
+  std::string AtlasRegion = "";
   float TilingFactor = 1.0f;
 
   bool RuntimeDirty = false;

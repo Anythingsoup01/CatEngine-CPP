@@ -12,19 +12,22 @@ enum class AssetType : uint16_t {
   None = 0,
   Scene,
   Texture2D,
+  TextureAtlas,
   Prefab,
 };
 
 static std::string AssetTypeToString(AssetType type) {
   switch (type) {
-  case AssetType::None:
-    return "None";
-  case AssetType::Texture2D:
-    return "Texture2D";
-  case AssetType::Scene:
-    return "Scene";
-  case AssetType::Prefab:
-    return "Prefab";
+    case AssetType::None:
+      return "None";
+    case AssetType::Texture2D:
+      return "Texture2D";
+    case AssetType::TextureAtlas:
+      return "TextureAtlas";
+    case AssetType::Scene:
+      return "Scene";
+    case AssetType::Prefab:
+      return "Prefab";
   }
   return "<Invalid>";
 }
@@ -32,6 +35,8 @@ static std::string AssetTypeToString(AssetType type) {
 static AssetType StringToAssetType(const std::string &type) {
   if (type == "None")
     return AssetType::None;
+  if (type == "TextureAtlas")
+    return AssetType::TextureAtlas;
   if (type == "Texture2D")
     return AssetType::Texture2D;
   if (type == "Scene")
@@ -144,6 +149,9 @@ public:
     TextureParameter TextureMagFilter;
     TextureWrapParameter TextureWrap;
     ImageFormat TextureFormat;
+
+    // Atlas Data
+    AssetHandle RootTexture = 0;
 
     operator bool() const { return Type != AssetType::None; }
   };

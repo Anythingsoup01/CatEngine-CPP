@@ -8,6 +8,9 @@
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
+#include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
+
+#include "CatEngine/AssetManager/Assets/Fonts/FontBaker.h"
 
 #include "CatEngine/Prefab/PrefabSerializer.h"
 
@@ -47,6 +50,7 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<InspectorPanel>("InspectorPanel", true);
   m_PanelManager->AddPanel<AssetBrowserPanel>("AssetBrowserPanel", true);
   m_PanelManager->AddPanel<ConsolePanel>("ConsolePanel", true);
+  m_PanelManager->AddPanel<AtlasEditorPanel>("AtlasEditorPanel", false);
 
   auto commandLineArgs = Application::Get().GetSpecification().CommandlineArgs;
   if (commandLineArgs.Count > 1) {

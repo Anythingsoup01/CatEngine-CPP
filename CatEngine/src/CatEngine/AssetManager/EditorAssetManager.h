@@ -25,7 +25,13 @@ public:
   virtual Asset::MetaData GetAssetMetaData(const uint32_t &fileHash) const override;
 
   // When creating a new asset, this is called
-  AssetHandle ImportNewAsset(const std::filesystem::path &filePath);
+  AssetHandle ImportNewAsset(const std::filesystem::path &filePath, const AssetHandle &rootTexture = 0);
+
+  AssetHandle CreateNewAtlas(const std::filesystem::path &directory, const std::string &name, AssetHandle texture);
+  bool SetAtlasTexture(AssetHandle atlasHandle, AssetHandle texture);
+
+  bool SaveAtlas(AssetHandle handle);
+
 
   // Used when loading an asset from disk
   AssetHandle ImportAssetFromDisk(const AssetHandle &handle, const Asset::MetaData &metaData);

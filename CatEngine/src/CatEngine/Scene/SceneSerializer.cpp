@@ -213,6 +213,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Color" << YAML::Value << pc.Color;
     out << YAML::Key << "Texture" << YAML::Value << pc.Texture;
     out << YAML::Key << "RaycastTarget" << YAML::Value << pc.RaycastTarget;
+    out << YAML::Key << "Atlas" << YAML::Value << pc.Atlas;
+    out << YAML::Key << "AtlasRegion" << YAML::Value << pc.AtlasRegion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << pc.PrefabDirty;
 
     pc.EditDirty = false;
@@ -227,6 +229,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "NormalColor" << YAML::Value << bv.NormalColor;
     out << YAML::Key << "Texture" << YAML::Value << bv.Texture;
     out << YAML::Key << "RaycastTarget" << YAML::Value << bv.RaycastTarget;
+    out << YAML::Key << "Atlas" << YAML::Value << bv.Atlas;
+    out << YAML::Key << "AtlasRegion" << YAML::Value << bv.AtlasRegion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << bv.PrefabDirty;
 
     bv.EditDirty = false;
@@ -277,6 +281,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Color" << YAML::Value << src.Color;
     out << YAML::Key << "Texture" << YAML::Value << src.Texture;
     out << YAML::Key << "Tiling" << YAML::Value << src.TilingFactor;
+    out << YAML::Key << "Atlas" << YAML::Value << src.Atlas;
+    out << YAML::Key << "AtlasRegion" << YAML::Value << src.AtlasRegion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << src.PrefabDirty;
 
     src.EditDirty = false;
@@ -736,6 +742,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
     pc.Color = panelComponent["Color"].as<glm::vec4>(glm::vec4{1.0f, 1.0f, 1.0f, 0.9f});
     pc.Texture = panelComponent["Texture"].as<AssetHandle>(AssetHandle(0));
     pc.RaycastTarget = panelComponent["RaycastTarget"].as<bool>(true);
+    pc.Atlas = panelComponent["Atlas"].as<AssetHandle>(AssetHandle(0));
+    pc.AtlasRegion = panelComponent["AtlasRegion"].as<std::string>("");
     pc.PrefabDirty = panelComponent["PrefabDirty"].as<bool>(false);
   }
 
@@ -745,6 +753,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
     bv.NormalColor = buttonVisualComponent["NormalColor"].as<glm::vec4>(glm::vec4{1.0f});
     bv.Texture = buttonVisualComponent["Texture"].as<AssetHandle>(AssetHandle(0));
     bv.RaycastTarget = buttonVisualComponent["RaycastTarget"].as<bool>(true);
+    bv.Atlas = buttonVisualComponent["Atlas"].as<AssetHandle>(AssetHandle(0));
+    bv.AtlasRegion = buttonVisualComponent["AtlasRegion"].as<std::string>("");
     bv.PrefabDirty = buttonVisualComponent["PrefabDirty"].as<bool>(false);
   }
 
@@ -783,6 +793,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
     src.Color = spriteRendererComponent["Color"].as<glm::vec4>();
     src.Texture = spriteRendererComponent["Texture"].as<AssetHandle>();
     src.TilingFactor = spriteRendererComponent["Tiling"].as<float>();
+    src.Atlas = spriteRendererComponent["Atlas"].as<AssetHandle>(AssetHandle(0));
+    src.AtlasRegion = spriteRendererComponent["AtlasRegion"].as<std::string>("");
     src.PrefabDirty = spriteRendererComponent["PrefabDirty"].as<bool>(false);
   }
 

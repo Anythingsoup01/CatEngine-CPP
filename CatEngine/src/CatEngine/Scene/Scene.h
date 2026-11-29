@@ -5,6 +5,7 @@
 #include "Components/UI/UITypes.h"
 
 #include "CatEngine/AssetManager/Asset.h"
+#include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/TimeStep.h"
 #include "CatEngine/Core/UUID.h"
 #include "CatEngine/Renderer/EditorCamera.h"
@@ -159,7 +160,7 @@ private:
   void DrawUICanvases();
 
 
-  void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, AssetHandle texture, int entityID, const glm::mat4 &canvasToWorld);
+  void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld);
 
   Entity FindOrCreateCanvas();
   Entity CreateUIElement(const std::string &name, Entity parent);

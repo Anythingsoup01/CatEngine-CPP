@@ -22,12 +22,15 @@ public:
   void UpdateEntitySelection();
   void SetAssetSelectionContext(AssetHandle handle);
 
+  AssetHandle GetCurrentAsset() const { return m_AssetSelection; }
+
 private:
   void DrawComponents(Entity selection);
   void DrawAsset(const AssetHandle &handle);
 
   void DrawSceneAsset(const Ref<Asset> &asset, const AssetHandle &handle);
   void DrawTexture2DAsset(const Ref<Asset> &asset, const AssetHandle &handle);
+  void DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetHandle &handle);
   void DrawPrefabAsset(const Ref<Asset> &asset, const AssetHandle &handle);
 
 

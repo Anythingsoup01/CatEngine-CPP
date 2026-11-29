@@ -1,21 +1,90 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "InpectorPanel.h"
 
+#include "AtlasEditorPanel.h"
 #include "DrawComponents.h"
+#include "SceneHierarchyPanel.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
+#include "CatEngine/AssetManager/Assets/TextureAtlas/AtlasSerializer.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "CatEngine/Editor/PanelManager.h"
-#include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Project/Project.h"
+#include "CatEngine/Renderer/Texture.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 namespace CatEngine {
+
+// Texture2D handle field: shows the asset name, accepts dragged assets, has a clear button.
+static bool DrawTextureHandleField(const char *label, AssetHandle &handle) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+
+  bool changed = false;
+  std::string text = "None";
+  UUID texture = 0;
+  if (handle != 0) {
+    if (am->IsAssetHandleValid(handle)) {
+      const auto &md = am->GetMetaData(handle);
+      text = md.AssetName.empty() ? md.SourceFilePath.stem().string() : md.AssetName;
+      texture = md.RootTexture;
+    } else {
+      text = "(missing)";
+    }
+  }
+
+  ImGui::PushID(label);
+  ImGui::BeginGroup();
+  ImGui::TextUnformatted(label);
+  ImGui::SameLine(110.0f);
+
+  const bool hasClear = texture != 0;
+  const float clearW = hasClear ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
+  const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
+
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.17f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.21f, 0.25f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.17f, 0.18f, 0.21f, 1.0f));
+  ImGui::Button((text + "##Slot").c_str(), ImVec2(fieldW, 0.0f));
+  ImGui::PopStyleColor(3);
+
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(payload->Data);
+      size_t len = static_cast<size_t>(payload->DataSize);
+      if (len > 0 && raw[len - 1] == '\0')
+        --len;
+
+      std::string_view sv(raw, len);
+      unsigned long parsed = 0;
+      auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), parsed);
+      if (ec == std::errc() && ptr == sv.data() + sv.size()) {
+        const AssetHandle dropped = parsed;
+        if (am->IsAssetHandleValid(dropped) && am->GetAssetType(dropped) == AssetType::Texture2D) {
+          handle = dropped;
+          changed = true;
+        }
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+
+  if (hasClear) {
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button("x##Clear", ImVec2(ImGui::GetFrameHeight(), 0.0f))) {
+      texture = 0;
+      changed = true;
+    }
+  }
+  ImGui::EndGroup();
+  ImGui::PopID();
+  return changed;
+}
 
 template <typename T>
 T &EnsureComponent(Entity e) {
@@ -477,6 +546,10 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
       DrawTexture2DAsset(asset, handle);
       break;
     }
+    case AssetType::TextureAtlas: {
+      DrawTextureAtlasAsset(asset, handle);
+      break;
+    }
     case AssetType::Prefab: {
       DrawPrefabAsset(asset, handle);
       break;
@@ -707,6 +780,160 @@ void InspectorPanel::DrawTexture2DAsset(const Ref<Asset> &asset, const AssetHand
 
     Project::GetActive()->GetEditorAssetManager()->ReloadAssetWithNewMetaData(handle, s_MetaDataBuffer);
     s_MetaDataBuffer = Project::GetActive()->GetEditorAssetManager()->GetMetaData(handle);
+  }
+  ImGui::EndDisabled();
+}
+
+void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  Ref<TextureAtlas> atlas = std::static_pointer_cast<TextureAtlas>(asset);
+  if (!atlas)
+    return;
+
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  Asset::MetaData currentMetaData = assetManager->GetMetaData(handle);
+
+  static AssetHandle s_TrackedAtlasHandle = 0;
+  static Asset::MetaData s_AtlasMetaDataBuffer;
+  static bool s_HalfTexelInsetBuffer = true;
+
+  if (s_TrackedAtlasHandle != handle || s_AtlasMetaDataBuffer.FilePath != currentMetaData.FilePath) {
+    s_TrackedAtlasHandle = handle;
+    s_AtlasMetaDataBuffer = currentMetaData;
+    s_HalfTexelInsetBuffer = atlas->GetHalfTexelInset();
+  }
+
+  ImGui::SeparatorText("Texture Atlas");
+
+  // ---- Editable ----
+  ImGuiDraw::TextEdit("Name", s_AtlasMetaDataBuffer.AssetName);
+  DrawTextureHandleField("Root Texture", s_AtlasMetaDataBuffer.RootTexture);
+  ImGuiDraw::CheckBox("Half Texel Inset", s_HalfTexelInsetBuffer);
+  ImGui::TextDisabled("Turn off for Nearest-filtered pixel art.");
+
+  // ---- Information ----
+  ImGui::Spacing();
+  ImGui::SeparatorText("Information");
+  if (!s_AtlasMetaDataBuffer.SourceFilePath.empty())
+    ImGuiDraw::StaticString("Source File", s_AtlasMetaDataBuffer.SourceFilePath.generic_string());
+
+  const glm::ivec2 texSize = atlas->GetTextureSize();
+  ImGuiDraw::StaticString("Texture Size", atlas->HasValidTexture()
+                                              ? std::to_string(texSize.x) + " x " + std::to_string(texSize.y)
+                                              : std::string("unknown"));
+  ImGuiDraw::StaticString("Regions", std::to_string(atlas->GetRegionCount()));
+
+  const bool textureChanged = s_AtlasMetaDataBuffer.RootTexture != currentMetaData.RootTexture;
+  if (textureChanged)
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f),
+                       "Applying a new texture re-clamps regions to its size on load.");
+
+  const std::vector<std::string> problems = atlas->Validate();
+  if (!problems.empty()) {
+    const std::string header = "Problems (" + std::to_string(problems.size()) + ")###AtlasProblems";
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
+    const bool open = ImGui::TreeNodeEx(header.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+    ImGui::PopStyleColor();
+    if (open) {
+      for (const std::string &p : problems)
+        ImGui::BulletText("%s", p.c_str());
+      ImGui::TreePop();
+    }
+  }
+
+  // ---- Preview: the texture with each region outlined ----
+  Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(atlas->GetTexture());
+  if (texture && texture->GetWidth() > 0 && texture->GetHeight() > 0) {
+    ImGui::Spacing();
+    const float w = (float)texture->GetWidth();
+    const float h = (float)texture->GetHeight();
+    const float availWidth = ImGui::GetContentRegionAvail().x;
+    const float previewWidth = std::clamp(availWidth, 64.0f, 384.0f);
+    const ImVec2 imageSize(previewWidth, previewWidth * h / w);
+
+    const float cursorX = ImGui::GetCursorPosX() + (availWidth - imageSize.x) * 0.5f;
+    if (cursorX > ImGui::GetCursorPosX())
+      ImGui::SetCursorPosX(cursorX);
+
+    ImGui::Image((ImTextureID)(uint64_t)texture->GetRendererID(), imageSize, {0, 1}, {1, 0});
+
+    const ImVec2 min = ImGui::GetItemRectMin();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const auto &regions = atlas->GetRegions();
+    const size_t outlineCap = 2048; // keep a huge atlas from flooding the draw list
+    for (size_t i = 0; i < regions.size() && i < outlineCap; ++i) {
+      const AtlasRegion &r = regions[i];
+      const ImVec2 a(min.x + r.Pos.x / w * imageSize.x, min.y + r.Pos.y / h * imageSize.y);
+      const ImVec2 b(min.x + (r.Pos.x + r.Size.x) / w * imageSize.x,
+                     min.y + (r.Pos.y + r.Size.y) / h * imageSize.y);
+      dl->AddRect(a, b, IM_COL32(80, 200, 255, 200));
+    }
+  }
+
+  // The custom region editor will hook in here.
+  ImGui::Spacing();
+  if (ImGui::Button("Open Region Editor", ImVec2(-1.0f, 0.0f)))
+    AtlasEditorPanel::Open(handle);
+
+  // ---- Dirty check, Revert / Apply ----
+  const bool isDirty =
+      (s_AtlasMetaDataBuffer.AssetName != currentMetaData.AssetName) ||
+      (s_AtlasMetaDataBuffer.RootTexture != currentMetaData.RootTexture) ||
+      (s_HalfTexelInsetBuffer != atlas->GetHalfTexelInset());
+
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+
+  float buttonWidth = 80.0f;
+  float spacing = ImGui::GetStyle().ItemSpacing.x;
+  float rightAlignX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - (buttonWidth * 2.0f + spacing);
+  if (rightAlignX > ImGui::GetCursorPosX())
+    ImGui::SetCursorPosX(rightAlignX);
+
+  ImGui::BeginDisabled(!isDirty);
+  if (ImGui::Button("Revert", ImVec2(buttonWidth, 0.0f))) {
+    s_AtlasMetaDataBuffer = currentMetaData;
+    s_HalfTexelInsetBuffer = atlas->GetHalfTexelInset();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Apply", ImVec2(buttonWidth, 0.0f))) {
+    const std::filesystem::path assetRoot = std::filesystem::absolute(Project::GetAssetDirectory());
+
+    if (!s_AtlasMetaDataBuffer.FilePath.empty()) {
+      std::filesystem::path oldAssetAbs = std::filesystem::absolute(assetRoot / s_AtlasMetaDataBuffer.FilePath);
+      std::filesystem::path newAssetAbs = oldAssetAbs.parent_path() / (s_AtlasMetaDataBuffer.AssetName + ".cattextureatlasasset");
+
+      if (oldAssetAbs != newAssetAbs && std::filesystem::exists(oldAssetAbs)) {
+        std::filesystem::copy_file(oldAssetAbs, newAssetAbs, std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::remove(oldAssetAbs);
+        s_AtlasMetaDataBuffer.FilePath = std::filesystem::relative(newAssetAbs, assetRoot);
+      }
+    }
+
+    if (!s_AtlasMetaDataBuffer.SourceFilePath.empty()) {
+      std::filesystem::path oldSourceAbs = std::filesystem::absolute(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath);
+      std::filesystem::path newSourceAbs = oldSourceAbs.parent_path() / (s_AtlasMetaDataBuffer.AssetName + ".cattextureatlas");
+
+      if (oldSourceAbs != newSourceAbs && std::filesystem::exists(oldSourceAbs)) {
+        std::filesystem::copy_file(oldSourceAbs, newSourceAbs, std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::remove(oldSourceAbs);
+        s_AtlasMetaDataBuffer.SourceFilePath = std::filesystem::relative(newSourceAbs, assetRoot);
+      }
+
+      // The inset lives in the raw file and the reload re-reads that file, so write it first.
+      // The atlas still has its old texture here, so regions are saved unclamped.
+      // A texture swap only clamps them in memory after the reload.
+      atlas->SetHalfTexelInset(s_HalfTexelInsetBuffer);
+      AtlasSerializer::Serialize(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath, atlas);
+    }
+
+    if (s_AtlasMetaDataBuffer.RootTexture != texture->m_Handle) {
+      atlas->SetTexture(s_AtlasMetaDataBuffer.RootTexture);
+      AtlasSerializer::Serialize(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath, atlas);
+    }
+
+    assetManager->ReloadAssetWithNewMetaData(handle, s_AtlasMetaDataBuffer);
+    s_AtlasMetaDataBuffer = assetManager->GetMetaData(handle);
   }
   ImGui::EndDisabled();
 }

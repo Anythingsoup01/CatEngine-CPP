@@ -2,13 +2,18 @@
 
 #include "AssetBrowserPanel.h"
 
+#include "AtlasEditorPanel.h"
+
 #include "CatEngine/AssetManager/Asset.h"
+#include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Editor/IconManager.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Project/Project.h"
+#include "CatEngine/Renderer/Texture.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -98,25 +103,31 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
         continue;
 
       // Hide raw save files
-      if (path.extension() == ".catscene" || path.extension() == ".catprefab")
+      if (path.extension() == ".catscene" || path.extension() == ".catprefab" ||
+        path.extension() == ".cattextureatlas")
         continue;
 
       ImGui::PushID(filenameString.c_str());
       if (path.extension() == ".catsceneasset" ||
-          path.extension() == ".cattextureasset" ||
-          path.extension() == ".catprefabasset") {
+        path.extension() == ".cattextureasset" ||
+        path.extension() == ".catprefabasset" ||
+        path.extension() == ".cattextureatlasasset") {
         std::filesystem::path fullPath = std::filesystem::absolute(path);
         uint32_t fileHash = Hash::GenerateFNVHash(fullPath.generic_string());
-        AssetHandle handle =
-            Project::GetActive()->GetAssetManager()->GetAssetHandle(fileHash);
+        AssetHandle handle = Project::GetActive()->GetAssetManager()->GetAssetHandle(fileHash);
         DrawAsset(handle);
-        itemHovered = ImGui::IsItemHovered();
-      } else {
-        DrawRegularFile(directoryEntry.is_directory(),
-                        path.filename().generic_string());
-        itemHovered = ImGui::IsItemHovered();
-      }
+        itemHovered |= ImGui::IsItemHovered();
 
+        if (m_ExpandedAtlases.contains(handle)) {
+          ImGui::NextColumn();          // leave the atlas's cell
+          DrawAtlasRegions(handle);     // each region ends with its own NextColumn()
+          ImGui::PopID();
+          continue;                     // the last region already advanced the column
+        }
+      } else {
+        DrawRegularFile(directoryEntry.is_directory(), path.filename().generic_string());
+        itemHovered |= ImGui::IsItemHovered();
+      }
       // Advance to the next grid column
       ImGui::NextColumn();
       ImGui::PopID();
@@ -161,6 +172,10 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
         spec.Height = 1;
       }
 
+      if (ImGui::MenuItem("Create Texture Atlas")) {
+        Project::GetActive()->GetEditorAssetManager()->CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
+      }
+
       ImGui::EndPopup();
     }
   }
@@ -176,8 +191,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     return;
 
   Ref<Texture2D> icon = IconManager::GetIcon("ScriptFileIcon");
+  Ref<TextureAtlas> atlas;
   if (asset->GetType() == AssetType::Texture2D) {
     icon = (const Ref<Texture2D> &)asset;
+  } else if (asset->GetType() == AssetType::TextureAtlas) {
+    atlas = std::static_pointer_cast<TextureAtlas>(asset);
+    // The atlas shows its source texture. With no texture assigned it keeps the file icon.
+    if (Ref<Texture2D> root = AssetManager::GetAsset<Texture2D>(atlas->GetTexture()))
+      icon = root;
   }
 
   // Per-asset inline rename state keyed by handle
@@ -186,13 +207,36 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
   static bool s_FocusRenameInput = false;
 
   bool assetDeleted = false;
+  bool atlasCreated = false;
   bool triggerRename = false;
 
   ImGuiChildFlags flags =
       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
   if (ImGui::BeginChild(handle, ImVec2(0, 0), flags)) {
+    const bool hasRegions = atlas && atlas->GetRegionCount() > 0;
+    const float expandW = hasRegions ? 22.0f : 0.0f;      // width of the expand strip
+    const float iconSide = m_ThumbnailSize - expandW;     // atlas icon is a smaller square
+    const ImVec2 iconSize = hasRegions ? ImVec2(iconSide, iconSide)
+      : ImVec2(m_ThumbnailSize, m_ThumbnailSize);
+    const ImVec2 tileStart = ImGui::GetCursorPos();
+
+    // Centre the smaller icon vertically so labels still line up with the other tiles.
+    if (hasRegions)
+      ImGui::SetCursorPosY(tileStart.y + expandW * 0.5f);
+
     ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
-                       {m_ThumbnailSize, m_ThumbnailSize}, {0, 1}, {1, 0});
+                   iconSize, {0, 1}, {1, 0});
+
+    // Badge: the region count only, since there's little room left.
+    if (atlas) {
+      const ImVec2 min = ImGui::GetItemRectMin();
+      const std::string label = std::to_string(atlas->GetRegionCount());
+      const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
+      ImDrawList *dl = ImGui::GetWindowDrawList();
+      dl->AddRectFilled(ImVec2(min.x + 4, min.y + 4), ImVec2(min.x + ts.x + 12, min.y + ts.y + 8),
+                    IM_COL32(20, 20, 24, 210), 3.0f);
+      dl->AddText(ImVec2(min.x + 8, min.y + 6), IM_COL32(255, 255, 255, 255), label.c_str());
+    }
 
     if (ImGui::IsItemHovered() &&
         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -241,8 +285,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
       if (asset->GetType() == AssetType::Texture2D) {
         ImGui::Separator();
         if (ImGui::MenuItem("Create Texture Atlas")) {
-          // TODO: Create a new texture atlas asset referencing this Texture2D
-          // `handle` e.g. CreateTextureAtlasFromTexture(handle, metaData);
+          atlasCreated = true;
+          ImGui::CloseCurrentPopup();
+        }
+      }
+
+      if (asset->GetType() == AssetType::TextureAtlas) {
+        if (ImGui::MenuItem("Open Region Editor")) {
+          AtlasEditorPanel::Open(handle);
           ImGui::CloseCurrentPopup();
         }
       }
@@ -255,6 +305,21 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
       }
 
       ImGui::EndPopup();
+    }
+
+    if (hasRegions) {
+      const ImVec2 pad = ImGui::GetStyle().FramePadding;
+      const bool open = m_ExpandedAtlases.contains(handle);
+
+      // Right of the icon, spanning the full tile height.
+      ImGui::SetCursorPos(ImVec2(tileStart.x + iconSide + pad.x * 2.0f, tileStart.y));
+      if (ImGui::ArrowButtonEx("##ExpandAtlas", open ? ImGuiDir_Left : ImGuiDir_Right,
+                           ImVec2(expandW, m_ThumbnailSize + pad.y * 2.0f))) {
+        if (open) m_ExpandedAtlases.erase(handle);
+        else      m_ExpandedAtlases.insert(handle);
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(open ? "Hide regions" : "Show regions");
     }
 
     if (triggerRename) {
@@ -326,13 +391,22 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
       ImGui::Text("%s", metaData.AssetName.c_str());
     }
 
+    if (atlasCreated)
+      assetManager->CreateNewAtlas(m_CurrentDirectory, metaData.AssetName + "_Atlas", handle);
+
     if (assetDeleted) {
+      m_ExpandedAtlases.erase(handle);
       assetManager->DeleteAsset(handle);
       PrefabManager::Get().RemovePrefab(handle);
-    }
 
-    ImGui::EndChild();
+      auto inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
+      if (inspector->GetCurrentAsset() == handle) {
+        inspector->SetAssetSelectionContext(0);
+      }
+    }
   }
+  ImGui::EndChild();
+
 }
 
 void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
@@ -490,9 +564,82 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
       }
     }
 
+  }
+  ImGui::EndChild();
+}
+
+void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  if (assetManager->GetAssetType(handle) != AssetType::TextureAtlas)
+    return;
+
+  Ref<TextureAtlas> atlas = std::static_pointer_cast<TextureAtlas>(assetManager->GetAsset(handle));
+  if (!atlas)
+    return;
+
+  Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(atlas->GetTexture());
+  const auto &regions = atlas->GetRegions();
+  const ImGuiStyle &style = ImGui::GetStyle();
+
+  for (int i = 0; i < (int)regions.size(); ++i) {
+    const AtlasRegion &r = regions[i];
+
+    ImGui::PushID(i);
+
+    const ImGuiChildFlags flags = ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
+    if (ImGui::BeginChild(ImGui::GetID("##Region"), ImVec2(0, 0), flags)) {
+      const ImVec2 start = ImGui::GetCursorPos();
+
+      Ref<Texture2D> shown = texture;
+      ImVec2 uv0{0, 1}, uv1{1, 0};
+      float aspect = 1.0f;
+      AtlasUV uv;
+      if (texture && atlas->GetUV(i, uv)) {
+        uv0 = ImVec2(uv.Min.x, uv.Max.y);
+        uv1 = ImVec2(uv.Max.x, uv.Min.y);
+        aspect = (float)r.Size.x / (float)r.Size.y;
+      } else {
+        shown = IconManager::GetIcon("ScriptFileIcon"); // texture missing: show the file icon
+      }
+
+      const ImVec2 size = aspect >= 1.0f ? ImVec2(m_ThumbnailSize, m_ThumbnailSize / aspect)
+                                         : ImVec2(m_ThumbnailSize * aspect, m_ThumbnailSize);
+      ImGui::SetCursorPos(ImVec2(start.x + (m_ThumbnailSize - size.x) * 0.5f,
+                                 start.y + (m_ThumbnailSize - size.y) * 0.5f));
+      ImGui::ImageButton("##REGION", (ImTextureID)(uint64_t)shown->GetRendererID(), size, uv0, uv1);
+
+      if (ImGui::BeginDragDropSource()) {
+        AtlasRegionPayload payload;
+        payload.Atlas = (uint64_t)handle;
+        std::snprintf(payload.Name, sizeof(payload.Name), "%s", r.Name.c_str());
+        ImGui::SetDragDropPayload(kAtlasRegionPayload, &payload, sizeof(payload));
+
+        // Drag preview: the cropped region plus its name.
+        ImGui::Image((ImTextureID)(uint64_t)shown->GetRendererID(),
+               ImVec2(size.x * 0.5f, size.y * 0.5f), uv0, uv1);
+        ImGui::TextUnformatted(r.Name.c_str());
+        ImGui::EndDragDropSource();
+      }
+
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s\n%d x %d  at (%d, %d)", r.Name.c_str(), r.Size.x, r.Size.y, r.Pos.x, r.Pos.y);
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+          // Selects the atlas; there's no per-region inspector yet.
+          PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->SetAssetSelectionContext(handle);
+        }
+      }
+
+      // Keep labels aligned however the image was centered.
+      ImGui::SetCursorPos(ImVec2(start.x, start.y + m_ThumbnailSize + style.FramePadding.y * 2.0f +
+                                              style.ItemSpacing.y));
+      ImGui::TextWrapped("%s", r.Name.c_str());
+    }
     ImGui::EndChild();
+    ImGui::PopID();
+    ImGui::NextColumn(); // one grid cell per region
   }
 }
+
 void AssetBrowserPanel::MoveAssetTarget(
     const std::filesystem::path &targetPath) {
   if (ImGui::BeginDragDropTarget()) {

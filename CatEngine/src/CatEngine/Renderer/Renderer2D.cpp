@@ -6,10 +6,12 @@
 #include "Shader.h"
 #include "UniformBuffer.h"
 #include "VertexArray.h"
+#include "Texture.h"
 
 #include "RenderCommand.h"
 
-#include "CatEngine/AssetManager/AssetManager.h"
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace CatEngine {
 
@@ -292,51 +294,6 @@ void Renderer2D::NextBatch() {
   StartBatch();
 }
 
-void Renderer2D::DrawSprite(const glm::mat4 &transform,
-                            SpriteRendererComponent &sprite, int entityID) {
-  CE_PROFILE_FUNCTION();
-  if (!m_SceneActive)
-    CE_API_ASSERT(false, "No begin scene!");
-  float textureIndex = 0.0f;
-  constexpr glm::vec2 textureCoords[4] = {
-      {0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
-
-  Ref<Texture2D> texture = AssetManager::GetAsset<Texture2D>(sprite.Texture);
-  if (texture) {
-
-    for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++) {
-
-      if (*s_Data.TextureSlots[i] == *texture.get()) {
-        textureIndex = (float)i;
-        break;
-      }
-    }
-
-    if (textureIndex == 0.0f) {
-      textureIndex = (float)s_Data.TextureSlotIndex;
-      s_Data.TextureSlots[s_Data.TextureSlotIndex] = texture;
-      s_Data.TextureSlotIndex++;
-    }
-  }
-
-  if (s_Data.QuadIndexCount >= s_Data.MaxIndices)
-    NextBatch();
-
-  for (size_t i = 0; i < 4; i++) {
-    s_Data.QuadVertexBufferPtr->Position =
-        transform * s_Data.QuadVertexPositions[i];
-    s_Data.QuadVertexBufferPtr->Color = sprite.Color;
-    s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
-    s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
-    s_Data.QuadVertexBufferPtr->TilingFactor = sprite.TilingFactor;
-    s_Data.QuadVertexBufferPtr->EntityID = entityID;
-
-    s_Data.QuadVertexBufferPtr++;
-  }
-
-  s_Data.QuadIndexCount += 6;
-  s_Data.Stats.QuadCount++;
-}
 
 void Renderer2D::DrawCircle(const glm::mat4 &transform,
                             CircleRendererComponent &crc, int entityID) {
@@ -377,8 +334,7 @@ void Renderer2D::DrawLine(const glm::vec3 &p0, const glm::vec3 &p1,
   s_Data.Stats.QuadCount++;
 }
 
-void Renderer2D::DrawRect(const glm::mat4 &transform, const glm::vec4 &color,
-                          int entityID) {
+void Renderer2D::DrawRect(const glm::mat4 &transform, const glm::vec4 &color, int entityID) {
   glm::vec3 lineVertices[4];
   for (size_t i = 0; i < 4; i++)
     lineVertices[i] = transform * s_Data.QuadVertexPositions[i];
@@ -390,7 +346,46 @@ void Renderer2D::DrawRect(const glm::mat4 &transform, const glm::vec4 &color,
   DrawLine(lineVertices[0], lineVertices[2], color, entityID);
 }
 
-void Renderer2D::SetLineThickness(float thickness) {
+void Renderer2D::DrawQuad(const glm::mat4 &transform, const glm::vec4 &color, int entityID) {
+  SubmitQuad(transform, nullptr, {0.0f, 0.0f}, {1.0f, 1.0f}, color, 1.0f, entityID);
+}
+
+void Renderer2D::DrawQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
+                          const glm::vec4 &color, float tiling, int entityID) {
+  SubmitQuad(transform, texture, {0.0f, 0.0f}, {1.0f, 1.0f}, color, tiling, entityID);
+}
+
+void Renderer2D::DrawQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
+                          const glm::vec2 &uvMin, const glm::vec2 &uvMax,
+                          const glm::vec4 &color, float tiling, int entityID) {
+  SubmitQuad(transform, texture, uvMin, uvMax, color, tiling, entityID);
+}
+
+void Renderer2D::DrawQuad(const glm::mat4 &transform, const SpriteFrame &frame,
+                          const glm::vec4 &color, float tiling, int entityID) {
+  // Tiling a sub-rectangle would sample its neighbours, so atlas regions ignore it.
+  SubmitQuad(transform, frame.Texture, frame.UVMin, frame.UVMax, color,
+             frame.FromAtlas ? 1.0f : tiling, entityID);
+}
+
+static glm::mat4 CenterSizeTransform(const glm::vec3 &center, const glm::vec2 &size) {
+  return glm::translate(glm::mat4(1.0f), center) * glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
+}
+
+void Renderer2D::DrawQuad(const glm::vec3 &center, const glm::vec2 &size, const glm::vec4 &color, int entityID) {
+  DrawQuad(CenterSizeTransform(center, size), color, entityID);
+}
+
+void Renderer2D::DrawQuad(const glm::vec3 &center, const glm::vec2 &size, const SpriteFrame &frame,
+                          const glm::vec4 &color, int entityID) {
+  DrawQuad(CenterSizeTransform(center, size), frame, color, 1.0f, entityID);
+}
+
+void Renderer2D::DrawSprite(const glm::mat4 &transform, SpriteRendererComponent &sprite, int entityID) {
+  DrawQuad(transform, ResolveSpriteFrame(sprite.Texture, sprite.Atlas, sprite.AtlasRegion),
+           sprite.Color, sprite.TilingFactor, entityID);
+
+}void Renderer2D::SetLineThickness(float thickness) {
   s_Data.LineWidth = thickness;
   RenderCommand::SetLineThickness(thickness);
 }
@@ -398,5 +393,52 @@ void Renderer2D::SetLineThickness(float thickness) {
 void Renderer2D::ResetStats() { memset(&s_Data.Stats, 0, sizeof(Statistics)); }
 
 Renderer2D::Statistics Renderer2D::GetStats() { return s_Data.Stats; }
+
+float Renderer2D::AcquireTextureSlot(const Ref<Texture2D> &texture) {
+  if (!texture)
+    return 0.0f;
+
+  for (uint32_t i = 1; i < s_Data.TextureSlotIndex; i++)
+    if (*s_Data.TextureSlots[i] == *texture.get())
+      return (float)i;
+
+  if (s_Data.TextureSlotIndex >= Renderer2DData::MaxTextureSlots)
+    NextBatch(); // resets the slots
+
+  const uint32_t slot = s_Data.TextureSlotIndex++;
+  s_Data.TextureSlots[slot] = texture;
+  return (float)slot;
+}
+
+void Renderer2D::SubmitQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
+                            const glm::vec2 &uvMin, const glm::vec2 &uvMax,
+                            const glm::vec4 &color, float tiling, int entityID) {
+  CE_PROFILE_FUNCTION();
+  if (!m_SceneActive)
+    CE_API_ASSERT(false, "No begin scene!");
+
+  // 1. Capacity first: a flush resets the texture slots.
+  if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)
+    NextBatch();
+
+  // 2. Then the slot (may flush too, which is fine because nothing is written yet).
+  const float textureIndex = AcquireTextureSlot(texture);
+
+  const glm::vec2 uv[4] = {{uvMin.x, uvMin.y}, {uvMax.x, uvMin.y},
+                           {uvMax.x, uvMax.y}, {uvMin.x, uvMax.y}};
+
+  for (size_t i = 0; i < 4; i++) {
+    s_Data.QuadVertexBufferPtr->Position = transform * s_Data.QuadVertexPositions[i];
+    s_Data.QuadVertexBufferPtr->Color = color;
+    s_Data.QuadVertexBufferPtr->TexCoord = uv[i];
+    s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
+    s_Data.QuadVertexBufferPtr->TilingFactor = tiling;
+    s_Data.QuadVertexBufferPtr->EntityID = entityID;
+    s_Data.QuadVertexBufferPtr++;
+  }
+
+  s_Data.QuadIndexCount += 6;
+  s_Data.Stats.QuadCount++;
+}
 
 } // namespace CatEngine

@@ -55,6 +55,8 @@ Entities:
       Color: [0.165798709, 0.602803707, 0.135208309, 1]
       Texture: 7493107070100227028
       Tiling: 1
+      Atlas: 0
+      AtlasRegion: ""
       PrefabDirty: false
     Rigidbody2DComponent:
       BodyType: 0
@@ -152,6 +154,8 @@ Entities:
             Color: [0, 0.158878565, 1, 1]
             Texture: 9011015729964880298
             Tiling: 1
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 14811435482027818356
@@ -216,6 +220,8 @@ Entities:
             Color: [1, 1, 1, 1]
             Texture: 15721212057771476663
             Tiling: 1
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 2554069822271188310
@@ -356,6 +362,8 @@ Entities:
             Color: [1, 0.383177578, 0.383177578, 1]
             Texture: 9011015729964880298
             Tiling: 1
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 12934760562790043504
@@ -447,6 +455,8 @@ Entities:
             Color: [1, 1, 1, 1]
             Texture: 9011015729964880298
             Tiling: 1
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 1906291442003911672
@@ -538,6 +548,8 @@ Entities:
             Color: [1, 1, 1, 0.899999976]
             Texture: 0
             RaycastTarget: true
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 17616593358168771004
@@ -572,14 +584,16 @@ Entities:
             AnchorMin: [0.5, 0.5]
             AnchorMax: [0.5, 0.5]
             Pivot: [0.5, 0.5]
-            Position: [-489.511475, 311.273499]
+            Position: [-344.939941, 196.116547]
             Size: [160, 158]
             Rotation: 0
             PrefabDirty: true
           ButtonVisualComponent:
             NormalColor: [1, 1, 1, 1]
-            Texture: 0
+            Texture: 15721212057771476663
             RaycastTarget: true
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: true
           SelectableComponent:
             Interactable: true
