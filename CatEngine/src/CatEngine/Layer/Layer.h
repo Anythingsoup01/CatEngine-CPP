@@ -19,6 +19,8 @@ public:
   virtual void NewSampleScene(const std::filesystem::path &loadPath) = 0;
   virtual void NewEmptyScene(const std::filesystem::path &loadPath) = 0;
 
+  virtual void RequestSceneChange(std::function<void()> action) = 0;
+
   virtual void OpenScene(const AssetHandle &handle) = 0;
 
   virtual void OpenPreviousScene() = 0;

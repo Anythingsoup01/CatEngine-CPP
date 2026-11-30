@@ -95,7 +95,7 @@ void AtlasEditorPanel::DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::ve
   ImGui::SameLine();
   ImGui::BeginDisabled(!m_Dirty);
   if (ImGui::Button("Save Atlas")) {
-    if (Project::GetActive()->GetEditorAssetManager()->SaveAtlas(m_Atlas))
+    if (Project::GetActive()->GetEditorAssetManager()->SaveAsset(m_Atlas))
       m_Dirty = false;
   }
   ImGui::EndDisabled();

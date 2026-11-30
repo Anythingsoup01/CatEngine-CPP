@@ -19,8 +19,7 @@ Ref<Scene> SceneImporter::ConstImportScene(AssetHandle handle,
 
 Ref<Scene> SceneImporter::LoadScene(const std::filesystem::path &filePath) {
   Ref<Scene> scene = CreateRef<Scene>();
-  SceneSerializer serializer(scene);
-  serializer.Deserialize(filePath);
+  SceneSerializer::Deserialize(filePath, scene);
 
   return scene;
 }

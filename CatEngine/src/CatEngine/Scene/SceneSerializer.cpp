@@ -17,8 +17,6 @@ static std::string GetNamedComponents(YAML::Node &node, std::string component,
   return entityComponent = "" ? std::string() : entityComponent;
 }
 
-SceneSerializer::SceneSerializer(const Ref<Scene> &scene) : m_Scene(scene) {}
-
 void SceneSerializer::SerializeEntityScriptVector(YAML::Emitter &out,
                                                   const DataType &elementType,
                                                   const void *elementPtr) {
@@ -136,7 +134,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::BeginMap; // PrefabLinkComponent
 
     out << YAML::Key << "PrefabID" << YAML::Value << plc.PrefabID;
-    out << YAML::Key << "LastKnownUpdate" << YAML::Value << plc.LastKnownUpdate;
+    out << YAML::Key << "LastKnownVersion" << YAML::Value << plc.LastKnownVersion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << plc.PrefabDirty;
 
     out << YAML::EndMap; // PrefabLinkComponent
@@ -499,6 +497,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::EndSeq; // ScriptComponentContainer end
   }
 
+  Scene *scene = entity.GetScene();
   if (entity.HasComponent<RelationshipComponent>()) {
     auto &rc = entity.GetComponent<RelationshipComponent>();
     out << YAML::Key << "RelationshipComponent" << YAML::Value;
@@ -507,7 +506,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Children" << YAML::Value;
     out << YAML::BeginSeq;
     for (auto &child : rc.Children) {
-      Entity e = m_Scene->GetEntityByUUID(child);
+      Entity e = scene->GetEntityByUUID(child);
       SerializeEntity(out, e);
     }
 
@@ -518,16 +517,16 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
   out << YAML::EndMap; // Entity
 }
 
-void SceneSerializer::Serialize(const std::string &filepath) {
+bool SceneSerializer::Serialize(const std::filesystem::path &filepath, const Ref<Scene> &scene) {
   CE_PROFILE_FUNCTION();
 
   YAML::Emitter out;
   out << YAML::BeginMap;
   out << YAML::Key << "Entities" << YAML::Value << YAML::BeginSeq;
-  for (auto entityID : m_Scene->GetRootEntities()) {
-    Entity entity = m_Scene->GetEntityByUUID(entityID);
+  for (auto entityID : scene->GetRootEntities()) {
+    Entity entity = scene->GetEntityByUUID(entityID);
     if (!entity)
-      return;
+      return false;
 
     if (entity.GetComponent<RelationshipComponent>().Parent == 0)
       SerializeEntity(out, entity);
@@ -537,11 +536,7 @@ void SceneSerializer::Serialize(const std::string &filepath) {
 
   std::ofstream fout(filepath);
   fout << out.c_str();
-}
-void SceneSerializer::SerializeRuntime(const std::string &filepath) {
-  CE_PROFILE_FUNCTION();
-
-  CE_API_ASSERT(false, "Not Implemented Yet");
+  return true;
 }
 
 void SceneSerializer::DeserializeEntityScriptVector(
@@ -631,7 +626,7 @@ void SceneSerializer::DeserializeEntityScriptVector(
   }
 }
 
-void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
+void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Scene> scene) {
   uint64_t uuid = entity["Entity"].as<uint64_t>();
 
   std::string name;
@@ -640,7 +635,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
     name = nameComponent["Name"].as<std::string>();
   }
 
-  Entity deserializedEntity = m_Scene->CreateEntityWithUUID(uuid, name, parent);
+  Entity deserializedEntity = scene->CreateEntityWithUUID(uuid, name, parent);
 
   if (nameComponent && deserializedEntity.HasComponent<NameComponent>()) {
     deserializedEntity.GetComponent<NameComponent>().PrefabDirty =
@@ -684,7 +679,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
   if (prefabLinkComponent) {
     auto &plc = deserializedEntity.GetOrAddComponent<PrefabLinkComponent>();
     plc.PrefabID = prefabLinkComponent["PrefabID"].as<UUID>();
-    plc.LastKnownUpdate = prefabLinkComponent["LastKnownUpdate"].as<uint64_t>(0);
+    plc.LastKnownVersion = prefabLinkComponent["LastKnownVersion"].as<uint32_t>(0);
     plc.PrefabDirty = prefabLinkComponent["PrefabDirty"].as<bool>(false);
   }
 
@@ -993,19 +988,19 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent) {
     auto &rc = deserializedEntity.GetComponent<RelationshipComponent>();
     rc.Parent = parent;
     for (auto child : relationshipComponent["Children"]) {
-      DeserializeEntity(child, uuid);
+      DeserializeEntity(child, uuid, scene);
     }
   }
 }
 
-bool SceneSerializer::Deserialize(const std::string &filepath) {
+bool SceneSerializer::Deserialize(const std::filesystem::path &filepath, Ref<Scene> scene) {
   CE_PROFILE_FUNCTION();
 
   YAML::Node data;
   try {
     data = YAML::LoadFile(filepath);
   } catch (YAML::ParserException ex) {
-    CE_API_ERROR("Failed to load .catengine file '{0}'\n       {1}", filepath,
+    CE_API_ERROR("Failed to load .catengine file '{0}'\n       {1}", filepath.generic_string(),
                  ex.what());
     return false;
   }
@@ -1013,17 +1008,11 @@ bool SceneSerializer::Deserialize(const std::string &filepath) {
   auto entities = data["Entities"];
   if (entities) {
     for (auto entity : entities) {
-      DeserializeEntity(entity, UUID(0));
+      DeserializeEntity(entity, UUID(0), scene);
     }
   }
-  m_Scene->RegisterParents();
+  scene->RegisterParents();
   return true;
 }
 
-bool SceneSerializer::DeserializeRuntime(const std::string &filepath) {
-  CE_PROFILE_FUNCTION();
-
-  CE_API_ASSERT(false, "Not Implemented Yet");
-  return false;
-}
 } // namespace CatEngine

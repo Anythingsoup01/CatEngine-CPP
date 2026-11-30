@@ -173,7 +173,7 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
       }
 
       if (ImGui::MenuItem("Create Texture Atlas")) {
-        Project::GetActive()->GetEditorAssetManager()->CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
+        CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
       }
 
       ImGui::EndPopup();
@@ -392,7 +392,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     }
 
     if (atlasCreated)
-      assetManager->CreateNewAtlas(m_CurrentDirectory, metaData.AssetName + "_Atlas", handle);
+      CreateNewAtlas(m_CurrentDirectory, metaData.AssetName + "_Atlas", handle);
 
     if (assetDeleted) {
       m_ExpandedAtlases.erase(handle);

@@ -150,6 +150,8 @@ void Scene::CopyTo(Ref<Scene> &target) {
 
   target->RegisterParents();
   target->UpdateAllPrefabs();
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  assetManager->GetAsset(m_Handle)->SetDirty(false);
 }
 
 void Scene::OnUpdateEditor(Time ts, EditorCamera &camera) {
@@ -654,6 +656,10 @@ Entity Scene::PickUI(const glm::vec2 &p) {
   }
   return {};
 }
+void Scene::MarkDirty() {
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  assetManager->MarkDirty(m_Handle);
+}
 
 Scene::UIElementInfo Scene::GetUIElementInfo(UUID id) const {
   if (!m_EventSystemActive)
@@ -1042,6 +1048,9 @@ void Scene::DeleteEntity(Entity entity) {
       DeleteEditTimeEntity(entity);
     });
   }
+
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  MarkDirty();
 }
 
 void Scene::DuplicateEntity(Entity entity) { PasteEntity(entity); }
@@ -1120,6 +1129,9 @@ Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID pare
   entity.AddComponent<TransformComponent>();
 
   m_EntityMap[uuid] = entity.GetEntityID();
+
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  MarkDirty();
 
   return entity;
 }
@@ -1213,6 +1225,9 @@ void Scene::SetEntityActive(Entity entity, bool active) {
       }
     }
   });
+
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  MarkDirty();
 }
 
 void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
@@ -1289,7 +1304,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
 
   std::string name = prefabRootEntity.GetName() + " (Prefab)";
   Entity newEntity = CreateEntityWithUUID(newUUID, name, 0);
-  newEntity.AddComponent<PrefabLinkComponent>(prefabID, prefabRootEntity.GetUUID(), metaData.LastUpdated);
+  newEntity.AddComponent<PrefabLinkComponent>(prefabID, prefabRootEntity.GetUUID(), metaData.Version);
 
   CopyComponentIfExists<
     TagComponent,
@@ -1632,7 +1647,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
 }
 
-void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint64_t prefabVersion, bool forceUpdate) {
+void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint32_t prefabVersion, bool forceUpdate) {
   if (!dstEntity || !srcPrefabEntity)
     return;
 
@@ -1641,7 +1656,7 @@ void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntit
   if (dstEntity.HasComponent<PrefabLinkComponent>()) {
     auto &link = dstEntity.GetComponent<PrefabLinkComponent>();
     link.PrefabID = prefabID;
-    link.LastKnownUpdate = prefabVersion;
+    link.LastKnownVersion = prefabVersion;
   }
 
   auto &dstRel = dstEntity.GetComponent<RelationshipComponent>();
@@ -1709,14 +1724,14 @@ void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
     auto &link = entity.GetComponent<PrefabLinkComponent>();
     Asset::MetaData metaData = Project::GetActive()->GetEditorAssetManager()->GetMetaData(link.PrefabID);
 
-    if (metaData.LastUpdated > link.LastKnownUpdate || forceUpdate) {
+    if (metaData.Version > link.LastKnownVersion || forceUpdate) {
       Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(link.PrefabID);
       Ref<Scene> prefabScene = prefab ? prefab->GetScene() : nullptr;
       if (prefabScene && !prefabScene->m_RootEntities.empty()) {
         UUID rootEntityID = prefabScene->m_RootEntities[0];
         Entity prefabRoot = prefabScene->GetEntityByUUID(rootEntityID);
         if (prefabRoot) {
-          SyncPrefabHierarchyRecursive(entity, prefabRoot, link.PrefabID, metaData.LastUpdated, forceUpdate);
+          SyncPrefabHierarchyRecursive(entity, prefabRoot, link.PrefabID, metaData.Version, forceUpdate);
           updatedThisNode = true;
         }
       }

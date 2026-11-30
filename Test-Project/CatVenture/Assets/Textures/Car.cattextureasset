@@ -3,8 +3,8 @@ Name: Car
 FilePath: Textures/Car.cattextureasset
 SourceFilePath: Textures/Textures/Car.png
 Type: Texture2D
-LastUpdated: 1795327286783396211
+Version: 2
 MinFilter: Linear
 MagFilter: Linear
-WrapOption: Repeat
+WrapOption: MirroredRepeat
 ImageFormat: RGB8

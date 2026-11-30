@@ -18,6 +18,9 @@ public:
   virtual void NewSampleScene(const std::filesystem::path &loadPath) override {}
   virtual void NewEmptyScene(const std::filesystem::path &loadPath) override {}
 
+  virtual void RequestSceneChange(std::function<void()> action) override {};
+
+
   virtual void OpenScene(const AssetHandle &handle) override {}
 
   virtual void OpenPreviousScene() override {}

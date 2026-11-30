@@ -93,28 +93,33 @@ void Application::PushOverlay(Layer *layer) {
   m_LayerStack.PushLayer(layer);
   layer->OnAttach();
 }
+
+// Scene changes that replace the open scene go through Layer::RequestSceneChange, so a layer that
+// tracks unsaved work (the editor) can prompt first. The default implementation runs the action
+// immediately.
 void Application::CreateNewSampleScene(const std::filesystem::path &loadPath) {
   for (auto *layer : m_LayerStack) {
-    layer->NewSampleScene(loadPath);
+    layer->RequestSceneChange([layer, loadPath] { layer->NewSampleScene(loadPath); });
   }
 }
 
 void Application::CreateNewEmptyScene(const std::filesystem::path &loadPath) {
   for (auto *layer : m_LayerStack) {
-    layer->NewEmptyScene(loadPath);
-  }
-}
-void Application::OpenSceneFromHandle(const AssetHandle &handle) {
-  for (auto *layer : m_LayerStack) {
-    layer->OpenScene(handle);
+    layer->RequestSceneChange([layer, loadPath] { layer->NewEmptyScene(loadPath); });
   }
 }
 
+void Application::OpenSceneFromHandle(const AssetHandle &handle) {
+  for (auto *layer : m_LayerStack) {
+    layer->RequestSceneChange([layer, handle] { layer->OpenScene(handle); });
+  }
+}
+
+// Not gated: this is used to recover after the open scene was deleted.
 void Application::OpenPreviousScene() {
   for (auto *layer : m_LayerStack) {
     layer->OpenPreviousScene();
   }
-
 }
 
 void Application::PopLayer(Layer *layer) {
@@ -130,7 +135,7 @@ void Application::PopOverlay(Layer *layer) {
 }
 
 void Application::SubmitToMainThread(const std::function<void()> &function) {
-
+  std::scoped_lock<std::mutex> lock(m_MainThreadQueueMutex);
   m_MainThreadQueue.emplace_back(function);
 }
 
@@ -155,7 +160,7 @@ void Application::ExecuteMainThreadQueue() {
   std::vector<std::function<void()>> copy;
   {
     std::scoped_lock<std::mutex> lock(m_MainThreadQueueMutex);
-    copy = m_MainThreadQueue;
+    copy = std::move(m_MainThreadQueue);
     m_MainThreadQueue.clear();
   }
 

@@ -8,158 +8,158 @@ TextureAtlas:
     - Name: Sprite_0
       X: 0
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_1
-      X: 32
+      X: 64
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_2
-      X: 64
+      X: 128
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_3
-      X: 96
+      X: 192
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_4
-      X: 128
+      X: 256
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_5
-      X: 160
+      X: 320
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_6
-      X: 192
+      X: 384
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_7
-      X: 224
+      X: 448
       Y: 0
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_8
-      X: 256
-      Y: 0
-      W: 32
-      H: 32
+      X: 0
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_9
-      X: 288
-      Y: 0
-      W: 32
-      H: 32
+      X: 64
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_10
-      X: 320
-      Y: 0
-      W: 32
-      H: 32
+      X: 128
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_11
-      X: 352
-      Y: 0
-      W: 32
-      H: 32
+      X: 192
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_12
-      X: 384
-      Y: 0
-      W: 32
-      H: 32
+      X: 256
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_13
-      X: 416
-      Y: 0
-      W: 32
-      H: 32
+      X: 320
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_14
-      X: 448
-      Y: 0
-      W: 32
-      H: 32
+      X: 384
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_15
-      X: 480
-      Y: 0
-      W: 32
-      H: 32
+      X: 448
+      Y: 64
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
@@ -167,159 +167,159 @@ TextureAtlas:
       BorderB: 0
     - Name: Sprite_16
       X: 0
-      Y: 32
-      W: 32
-      H: 32
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_17
-      X: 32
-      Y: 32
-      W: 32
-      H: 32
+      X: 64
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_18
-      X: 64
-      Y: 32
-      W: 32
-      H: 32
+      X: 128
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_19
-      X: 96
-      Y: 32
-      W: 32
-      H: 32
+      X: 192
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_20
-      X: 128
-      Y: 32
-      W: 32
-      H: 32
+      X: 256
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_21
-      X: 160
-      Y: 32
-      W: 32
-      H: 32
+      X: 320
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_22
-      X: 192
-      Y: 32
-      W: 32
-      H: 32
+      X: 384
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_23
-      X: 224
-      Y: 32
-      W: 32
-      H: 32
+      X: 448
+      Y: 128
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_24
-      X: 256
-      Y: 32
-      W: 32
-      H: 32
+      X: 0
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_25
-      X: 288
-      Y: 32
-      W: 32
-      H: 32
+      X: 64
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_26
-      X: 320
-      Y: 32
-      W: 32
-      H: 32
+      X: 128
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_27
-      X: 352
-      Y: 32
-      W: 32
-      H: 32
+      X: 192
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_28
-      X: 384
-      Y: 32
-      W: 32
-      H: 32
+      X: 256
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_29
-      X: 416
-      Y: 32
-      W: 32
-      H: 32
+      X: 320
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_30
-      X: 448
-      Y: 32
-      W: 32
-      H: 32
+      X: 384
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_31
-      X: 480
-      Y: 32
-      W: 32
-      H: 32
+      X: 448
+      Y: 192
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
@@ -327,159 +327,159 @@ TextureAtlas:
       BorderB: 0
     - Name: Sprite_32
       X: 0
-      Y: 64
-      W: 32
-      H: 32
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_33
-      X: 32
-      Y: 64
-      W: 32
-      H: 32
+      X: 64
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_34
-      X: 64
-      Y: 64
-      W: 32
-      H: 32
+      X: 128
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_35
-      X: 96
-      Y: 64
-      W: 32
-      H: 32
+      X: 192
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_36
-      X: 128
-      Y: 64
-      W: 32
-      H: 32
+      X: 256
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_37
-      X: 160
-      Y: 64
-      W: 32
-      H: 32
+      X: 320
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_38
-      X: 192
-      Y: 64
-      W: 32
-      H: 32
+      X: 384
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_39
-      X: 224
-      Y: 64
-      W: 32
-      H: 32
+      X: 448
+      Y: 256
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_40
-      X: 256
-      Y: 64
-      W: 32
-      H: 32
+      X: 0
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_41
-      X: 288
-      Y: 64
-      W: 32
-      H: 32
+      X: 64
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_42
-      X: 320
-      Y: 64
-      W: 32
-      H: 32
+      X: 128
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_43
-      X: 352
-      Y: 64
-      W: 32
-      H: 32
+      X: 192
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_44
-      X: 384
-      Y: 64
-      W: 32
-      H: 32
+      X: 256
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_45
-      X: 416
-      Y: 64
-      W: 32
-      H: 32
+      X: 320
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_46
-      X: 448
-      Y: 64
-      W: 32
-      H: 32
+      X: 384
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_47
-      X: 480
-      Y: 64
-      W: 32
-      H: 32
+      X: 448
+      Y: 320
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
@@ -487,2079 +487,159 @@ TextureAtlas:
       BorderB: 0
     - Name: Sprite_48
       X: 0
-      Y: 96
-      W: 32
-      H: 32
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_49
-      X: 32
-      Y: 96
-      W: 32
-      H: 32
+      X: 64
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_50
-      X: 64
-      Y: 96
-      W: 32
-      H: 32
+      X: 128
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_51
-      X: 96
-      Y: 96
-      W: 32
-      H: 32
+      X: 192
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_52
-      X: 128
-      Y: 96
-      W: 32
-      H: 32
+      X: 256
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_53
-      X: 160
-      Y: 96
-      W: 32
-      H: 32
+      X: 320
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_54
-      X: 192
-      Y: 96
-      W: 32
-      H: 32
+      X: 384
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_55
-      X: 224
-      Y: 96
-      W: 32
-      H: 32
+      X: 448
+      Y: 384
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_56
-      X: 256
-      Y: 96
-      W: 32
-      H: 32
+      X: 0
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_57
-      X: 288
-      Y: 96
-      W: 32
-      H: 32
+      X: 64
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_58
-      X: 320
-      Y: 96
-      W: 32
-      H: 32
+      X: 128
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_59
-      X: 352
-      Y: 96
-      W: 32
-      H: 32
+      X: 192
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_60
-      X: 384
-      Y: 96
-      W: 32
-      H: 32
+      X: 256
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_61
-      X: 416
-      Y: 96
-      W: 32
-      H: 32
+      X: 320
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_62
-      X: 448
-      Y: 96
-      W: 32
-      H: 32
+      X: 384
+      Y: 448
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0
       BorderR: 0
       BorderB: 0
     - Name: Sprite_63
-      X: 480
-      Y: 96
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_64
-      X: 0
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_65
-      X: 32
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_66
-      X: 64
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_67
-      X: 96
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_68
-      X: 128
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_69
-      X: 160
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_70
-      X: 192
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_71
-      X: 224
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_72
-      X: 256
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_73
-      X: 288
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_74
-      X: 320
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_75
-      X: 352
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_76
-      X: 384
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_77
-      X: 416
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_78
-      X: 448
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_79
-      X: 480
-      Y: 128
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_80
-      X: 0
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_81
-      X: 32
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_82
-      X: 64
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_83
-      X: 96
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_84
-      X: 128
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_85
-      X: 160
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_86
-      X: 192
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_87
-      X: 224
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_88
-      X: 256
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_89
-      X: 288
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_90
-      X: 320
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_91
-      X: 352
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_92
-      X: 384
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_93
-      X: 416
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_94
-      X: 448
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_95
-      X: 480
-      Y: 160
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_96
-      X: 0
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_97
-      X: 32
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_98
-      X: 64
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_99
-      X: 96
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_100
-      X: 128
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_101
-      X: 160
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_102
-      X: 192
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_103
-      X: 224
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_104
-      X: 256
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_105
-      X: 288
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_106
-      X: 320
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_107
-      X: 352
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_108
-      X: 384
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_109
-      X: 416
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_110
-      X: 448
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_111
-      X: 480
-      Y: 192
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_112
-      X: 0
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_113
-      X: 32
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_114
-      X: 64
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_115
-      X: 96
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_116
-      X: 128
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_117
-      X: 160
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_118
-      X: 192
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_119
-      X: 224
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_120
-      X: 256
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_121
-      X: 288
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_122
-      X: 320
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_123
-      X: 352
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_124
-      X: 384
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_125
-      X: 416
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_126
-      X: 448
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_127
-      X: 480
-      Y: 224
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_128
-      X: 0
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_129
-      X: 32
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_130
-      X: 64
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_131
-      X: 96
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_132
-      X: 128
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_133
-      X: 160
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_134
-      X: 192
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_135
-      X: 224
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_136
-      X: 256
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_137
-      X: 288
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_138
-      X: 320
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_139
-      X: 352
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_140
-      X: 384
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_141
-      X: 416
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_142
-      X: 448
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_143
-      X: 480
-      Y: 256
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_144
-      X: 0
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_145
-      X: 32
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_146
-      X: 64
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_147
-      X: 96
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_148
-      X: 128
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_149
-      X: 160
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_150
-      X: 192
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_151
-      X: 224
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_152
-      X: 256
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_153
-      X: 288
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_154
-      X: 320
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_155
-      X: 352
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_156
-      X: 384
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_157
-      X: 416
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_158
-      X: 448
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_159
-      X: 480
-      Y: 288
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_160
-      X: 0
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_161
-      X: 32
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_162
-      X: 64
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_163
-      X: 96
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_164
-      X: 128
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_165
-      X: 160
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_166
-      X: 192
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_167
-      X: 224
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_168
-      X: 256
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_169
-      X: 288
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_170
-      X: 320
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_171
-      X: 352
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_172
-      X: 384
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_173
-      X: 416
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_174
-      X: 448
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_175
-      X: 480
-      Y: 320
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_176
-      X: 0
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_177
-      X: 32
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_178
-      X: 64
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_179
-      X: 96
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_180
-      X: 128
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_181
-      X: 160
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_182
-      X: 192
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_183
-      X: 224
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_184
-      X: 256
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_185
-      X: 288
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_186
-      X: 320
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_187
-      X: 352
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_188
-      X: 384
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_189
-      X: 416
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_190
-      X: 448
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_191
-      X: 480
-      Y: 352
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_192
-      X: 0
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_193
-      X: 32
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_194
-      X: 64
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_195
-      X: 96
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_196
-      X: 128
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_197
-      X: 160
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_198
-      X: 192
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_199
-      X: 224
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_200
-      X: 256
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_201
-      X: 288
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_202
-      X: 320
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_203
-      X: 352
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_204
-      X: 384
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_205
-      X: 416
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_206
-      X: 448
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_207
-      X: 480
-      Y: 384
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_208
-      X: 0
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_209
-      X: 32
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_210
-      X: 64
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_211
-      X: 96
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_212
-      X: 128
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_213
-      X: 160
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_214
-      X: 192
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_215
-      X: 224
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_216
-      X: 256
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_217
-      X: 288
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_218
-      X: 320
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_219
-      X: 352
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_220
-      X: 384
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_221
-      X: 416
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_222
-      X: 448
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_223
-      X: 480
-      Y: 416
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_224
-      X: 0
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_225
-      X: 32
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_226
-      X: 64
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_227
-      X: 96
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_228
-      X: 128
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_229
-      X: 160
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_230
-      X: 192
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_231
-      X: 224
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_232
-      X: 256
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_233
-      X: 288
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_234
-      X: 320
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_235
-      X: 352
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_236
-      X: 384
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_237
-      X: 416
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_238
       X: 448
       Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_239
-      X: 480
-      Y: 448
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_240
-      X: 0
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_241
-      X: 32
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_242
-      X: 64
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_243
-      X: 96
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_244
-      X: 128
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_245
-      X: 160
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_246
-      X: 192
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_247
-      X: 224
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_248
-      X: 256
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_249
-      X: 288
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_250
-      X: 320
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_251
-      X: 352
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_252
-      X: 384
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_253
-      X: 416
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_254
-      X: 448
-      Y: 480
-      W: 32
-      H: 32
-      Pivot: [0.5, 0.5]
-      BorderL: 0
-      BorderT: 0
-      BorderR: 0
-      BorderB: 0
-    - Name: Sprite_255
-      X: 480
-      Y: 480
-      W: 32
-      H: 32
+      W: 64
+      H: 64
       Pivot: [0.5, 0.5]
       BorderL: 0
       BorderT: 0

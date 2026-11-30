@@ -3,14 +3,15 @@
 
 #include "AssetImporter.h"
 #include "AssetPostprocessor.h"
+#include "AssetTypeInfo.h"
 
 #include "Assets/TextureAtlas/TextureAtlas.h"
-#include "Assets/TextureAtlas/AtlasSerializer.h"
 
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Core/Formatter.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
+#include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Project/Project.h"
 
@@ -18,398 +19,233 @@
 
 namespace CatEngine {
 
-EditorAssetManager::~EditorAssetManager() {
-  m_AssetRegistry.clear();
-  m_LoadedAssets.clear();
+uint32_t PathHash(const std::filesystem::path &p) {
+  return Hash::GenerateFNVHash(std::filesystem::absolute(p).generic_string());
 }
+
+std::filesystem::path AssetRoot() { return Project::GetAssetDirectory(); }
+
+void RemoveIfExists(const std::filesystem::path &p) {
+  std::error_code ec;
+  if (!p.empty() && std::filesystem::exists(p, ec))
+    std::filesystem::remove(p, ec);
+}
+
+void ConsoleError(const std::string &message) {
+  CE_API_ERROR("{}", message);
+  if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
+    console->WriteError(message);
+}
+
+static bool ReadAssetFile(const std::filesystem::path &path, AssetHandle &handle, Asset::MetaData &meta) {
+  YAML::Node data;
+  try {
+    data = YAML::LoadFile(path.string());
+  } catch (const YAML::Exception &) {   // parse errors and missing files
+    return false;
+  }
+
+  if (!data["Handle"] || !data["Type"])
+    return false;
+
+  handle = data["Handle"].as<AssetHandle>();
+  meta.AssetName = data["Name"].as<std::string>("");
+  meta.FilePath = data["FilePath"].as<std::string>("");
+  meta.SourceFilePath = data["SourceFilePath"].as<std::string>("");
+  meta.Type = AssetTypes::FromString(data["Type"].as<std::string>());
+  meta.Version = data["Version"].as<uint32_t>(0);
+
+  if (const AssetTypeInfo *t = AssetTypes::Get(meta.Type); t && t->ReadMeta)
+    t->ReadMeta(data, meta);
+  return meta.Type != AssetType::None;
+}
+
 void EditorAssetManager::Init() {
-  std::filesystem::path absPath = std::filesystem::absolute(Project::GetAssetDirectory());
-  m_FileWatcher.Init(absPath);
+  m_FileWatcher.Init(std::filesystem::absolute(AssetRoot()));
 }
 
 void EditorAssetManager::Poll() {
-  std::vector<Capybara::FileChangeEvent> changes = m_FileWatcher.Poll();
-
-  if (changes.empty())
-    return;
-
-  for (const auto &change : changes) {
+  // Prefab sources hot-reload for now. The version-driven reimport replaces this.
+  for (const auto &change : m_FileWatcher.Poll()) {
     if (change.Path.extension() != ".catprefab")
       continue;
-
-    switch (change.type) {
-      case Capybara::FileChangeEvent::Modified:
-      case Capybara::FileChangeEvent::Created: {
-        AssetPostprocessor::OnFileModified(change.Path);
-      }
-      case Capybara::FileChangeEvent::Deleted:
-      break;
-    }
+    if (change.type == Capybara::FileChangeEvent::Modified ||
+        change.type == Capybara::FileChangeEvent::Created)
+      AssetPostprocessor::OnFileModified(change.Path);
   }
-}
-
-static std::unordered_map<std::filesystem::path, AssetType> s_AssetExtensionMap = {
-  {".catscene", AssetType::Scene},
-  {".png", AssetType::Texture2D},
-  {".jpg", AssetType::Texture2D},
-  {".jpeg", AssetType::Texture2D},
-  {".catprefab", AssetType::Prefab},
-  {".cattextureatlas", AssetType::TextureAtlas},
-
-};
-
-static AssetType
-GetAssetTypeFromFileExtension(const std::filesystem::path &path) {
-  if (s_AssetExtensionMap.find(path.extension()) == s_AssetExtensionMap.end()) {
-    CE_API_WARN("Extension cannot '{}' be found!", path.extension().c_str());
-    return AssetType::None;
-  }
-
-  return s_AssetExtensionMap[path.extension()];
 }
 
 Ref<Asset> EditorAssetManager::GetAsset(AssetHandle handle) {
-  // Check if handle is valid
   if (!IsAssetHandleValid(handle))
     return nullptr;
-  // Check if asset needs load
-  Ref<Asset> asset;
-  if (IsAssetLoaded(handle)) {
-    asset = m_LoadedAssets[handle];
-  } else {
-    // Load Asset
-    const Asset::MetaData &metaData = GetMetaData(handle);
-    asset = AssetImporter::ImportAsset(handle, metaData);
-    if (!asset) {
-      CE_API_ERROR("EditorAssetManager::GetAsset - Asset Import Failed!");
-    } // import failed
 
-    m_LoadedAssets[handle] = asset;
+  if (auto it = m_LoadedAssets.find(handle); it != m_LoadedAssets.end() && it->second)
+    return it->second;
+
+  const Asset::MetaData metaData = GetMetaData(handle); // copy: the commit rewrites the registry entry
+  Ref<Asset> asset = AssetImporter::ImportAsset(handle, metaData);
+  if (!CommitImport(handle, asset, metaData)) {
+    ConsoleError("Asset import failed for '" + metaData.AssetName + "'");
+    return nullptr; // not cached, so a later call can retry
   }
-  // Return Asset
   return asset;
 }
 
 bool EditorAssetManager::IsAssetHandleValid(AssetHandle handle) const {
-  return m_AssetRegistry.find(handle) != m_AssetRegistry.end();
+  return m_AssetRegistry.contains(handle);
 }
 
 bool EditorAssetManager::IsAssetLoaded(AssetHandle handle) const {
-  return m_LoadedAssets.find(handle) != m_LoadedAssets.end();
+  auto it = m_LoadedAssets.find(handle);
+  return it != m_LoadedAssets.end() && it->second;
 }
 
 AssetType EditorAssetManager::GetAssetType(AssetHandle handle) const {
-
-  if (!IsAssetHandleValid(handle))
-    return AssetType::None;
-
-  return m_AssetRegistry.at(handle).Type;
+  auto it = m_AssetRegistry.find(handle);
+  return it != m_AssetRegistry.end() ? it->second.Type : AssetType::None;
 }
+
 AssetHandle EditorAssetManager::GetAssetHandle(const uint32_t &fileHash) const {
-  if (!m_AssetRegistryFileMap.contains(fileHash))
-    return {0};
-
-  return m_AssetRegistryFileMap.at(fileHash);
+  auto it = m_AssetRegistryFileMap.find(fileHash);
+  return it != m_AssetRegistryFileMap.end() ? it->second : AssetHandle(0);
 }
+
 Asset::MetaData EditorAssetManager::GetAssetMetaData(const uint32_t &fileHash) const {
-  if (!m_AssetRegistryFileMap.contains(fileHash))
-    return {};
-
-  return m_AssetRegistry.at(m_AssetRegistryFileMap.at(fileHash));
+  auto it = m_AssetRegistryFileMap.find(fileHash);
+  return it != m_AssetRegistryFileMap.end() ? GetMetaData(it->second) : Asset::MetaData{};
 }
 
-AssetHandle EditorAssetManager::ImportNewAsset(const std::filesystem::path &filePath, const AssetHandle &rootTexture) {
-  AssetHandle handle;
+AssetHandle EditorAssetManager::ImportNewAsset(const std::filesystem::path &sourcePath,
+                                               const std::function<void(Asset::MetaData &)> &configure) {
+  const AssetTypeInfo *type = AssetTypes::FindBySourceExtension(sourcePath.extension().string());
+  if (!type) {
+    CE_API_WARN("No asset type for extension '{}'", sourcePath.extension().string());
+    return 0;
+  }
+
+  // Paths are stored relative to the asset directory, even if the caller passed an absolute one.
+  std::filesystem::path relativeSource = sourcePath;
+  if (sourcePath.is_absolute())
+    relativeSource = std::filesystem::relative(sourcePath, std::filesystem::absolute(AssetRoot()));
+
+  AssetHandle handle; // a fresh handle
   Asset::MetaData metaData;
+  metaData.Type = type->Type;
+  metaData.AssetName = relativeSource.stem().string();
+  metaData.SourceFilePath = relativeSource;
+  metaData.FilePath = relativeSource;
+  metaData.FilePath.replace_extension(type->AssetExtension);
+  if (configure)
+    configure(metaData);
 
-  metaData.SourceFilePath = filePath;
-  metaData.Type = GetAssetTypeFromFileExtension(filePath);
-  metaData.RootTexture = rootTexture;
-  std::string fileName = filePath.filename().string();
-  size_t extensionPos = fileName.find('.');
-  fileName = fileName.erase(extensionPos);
-  metaData.AssetName = fileName;
-
-  std::filesystem::path assetPath = filePath;
-  switch (metaData.Type) {
-    case AssetType::Scene: {
-      assetPath = assetPath.replace_extension(".catsceneasset");
-      break;
-    }
-    case AssetType::Texture2D: {
-      assetPath = assetPath.replace_extension(".cattextureasset");
-      break;
-    }
-    case AssetType::TextureAtlas: {
-      assetPath = assetPath.replace_extension(".cattextureatlasasset");
-      break;
-    }
-    case AssetType::Prefab: {
-      assetPath = assetPath.replace_extension(".catprefabasset");
-      break;
-    }
-    default:
-      break;
-  }
-
-  metaData.FilePath = assetPath;
-
-  Ref<Asset> asset = AssetImporter::ImportAsset(handle, metaData);
-  if (asset) {
-    asset->m_Handle = handle;
-    m_LoadedAssets[handle] = asset;
-    m_AssetRegistry[handle] = metaData;
-    SerializeAsset(handle);
-    RebuildAssetRegistry();
-    return handle;
-  }
-  return 0;
-
-}
-
-AssetHandle EditorAssetManager::CreateNewAtlas(const std::filesystem::path &directory,
-                                               const std::string &name, AssetHandle texture) {
-  std::filesystem::path path = directory / (name + ".cattextureatlas");
-  for (int i = 1; std::filesystem::exists(path); ++i)
-    path = directory / (name + "_" + std::to_string(i) + ".cattextureatlas");
-
-  Ref<TextureAtlas> empty = CreateRef<TextureAtlas>();
-  if (!AtlasSerializer::Serialize(path, empty, texture))
+  if (!CommitImport(handle, AssetImporter::ImportAsset(handle, metaData), metaData))
     return 0;
 
-  AssetHandle handle = ImportNewAsset(std::filesystem::relative(path, Project::GetAssetDirectory()), texture);
-  if (handle) {
-    empty->SetTexture(texture);
-  }
-
-  return handle;
-}
-
-bool EditorAssetManager::SetAtlasTexture(AssetHandle atlasHandle, AssetHandle texture) {
-  if (GetAssetType(atlasHandle) != AssetType::TextureAtlas)
-    return false;
-  if (texture != 0 && GetAssetType(texture) != AssetType::Texture2D)
-    return false; // only real textures can be a root
-
-  Ref<TextureAtlas> atlas = std::static_pointer_cast<TextureAtlas>(GetAsset(atlasHandle));
-  if (!atlas)
-    return false;
-
-  auto &metaData = GetMetaData(atlasHandle);
-  metaData.RootTexture = texture;
-  atlas->SetTexture(texture);
-
-  if (!AtlasSerializer::Serialize(metaData.SourceFilePath, atlas))
-    return 0;
-
-  return atlasHandle;
-}
-bool EditorAssetManager::SaveAtlas(AssetHandle handle) {
-  if (!IsAssetHandleValid(handle) || GetAssetType(handle) != AssetType::TextureAtlas)
-    return false;
-
-  // Only saves what is already loaded. Never loads from disk here, so a failed import can't
-  // be written back over the real file.
-  auto loaded = m_LoadedAssets.find(handle);
-  if (loaded == m_LoadedAssets.end() || !loaded->second)
-    return false;
-
-  Ref<TextureAtlas> atlas = std::static_pointer_cast<TextureAtlas>(loaded->second);
-  Asset::MetaData &metaData = m_AssetRegistry.at(handle);
-
-  if (metaData.SourceFilePath.empty()) {
-    CE_API_ERROR("SaveAtlas: '{0}' has no source file path.", metaData.AssetName);
-    return false;
-  }
-
-  const std::filesystem::path target =
-      std::filesystem::absolute(Project::GetAssetDirectory() / metaData.SourceFilePath);
-
-  // Write to a temp file and rename, so a failed write can't leave a truncated atlas behind.
-  std::filesystem::path temp = target;
-  temp += ".tmp";
-
-  if (!AtlasSerializer::Serialize(temp, atlas)) {
-    std::error_code ignored;
-    std::filesystem::remove(temp, ignored);
-    if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
-      console->WriteError("Failed to save texture atlas '" + metaData.AssetName + "'");
-    return false;
-  }
-
-  std::error_code ec;
-  std::filesystem::rename(temp, target, ec); // replaces the existing file
-  if (ec) {
-    std::filesystem::remove(temp, ec);
-    if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
-      console->WriteError("Failed to replace atlas file for '" + metaData.AssetName + "'");
-    return false;
-  }
-
-  // The asset file holds RootTexture. Keep it matching the live atlas, then write it.
-  metaData.RootTexture = atlas->GetTexture();
   SerializeAsset(handle);
-  return true;
+  m_AssetRegistryFileMap[PathHash(AssetRoot() / metaData.FilePath)] = handle;
+  return handle;
 }
 
 AssetHandle EditorAssetManager::ImportAssetFromDisk(const AssetHandle &handle, const Asset::MetaData &metaData) {
   if (!handle)
     return 0;
-
-  Ref<Asset> asset = AssetImporter::ImportAsset(handle, metaData);
-  if (asset) {
-    asset->m_Handle = handle;
-    m_LoadedAssets[handle] = asset;
-    m_AssetRegistry[handle] = metaData;
-    return handle;
-  }
-  return 0;
+  return CommitImport(handle, AssetImporter::ImportAsset(handle, metaData), metaData);
 }
 
-AssetHandle EditorAssetManager::ReloadAssetWithNewMetaData(
-    const AssetHandle &handle, const Asset::MetaData &metaData) {
-  if (!handle)
-    return 0;
+bool EditorAssetManager::Reimport(AssetHandle handle) {
+  if (!IsAssetHandleValid(handle))
+    return false;
 
-  DeleteAsset(handle, metaData.Type != AssetType::TextureAtlas, true);
-
+  const Asset::MetaData metaData = m_AssetRegistry.at(handle); // copy: the commit rewrites the entry
   Ref<Asset> asset = AssetImporter::ImportAsset(handle, metaData);
-  if (asset) {
-    asset->m_Handle = handle;
-    m_LoadedAssets[handle] = asset;
-    m_AssetRegistry[handle] = metaData;
-    SerializeAsset(handle);
-    RebuildAssetRegistry();
-    return handle;
+  if (!CommitImport(handle, asset, metaData, /*isReimport*/ true)) {
+    ConsoleError("Reimport failed for '" + metaData.AssetName + "'. The previous version is still loaded.");
+    return false; // the old loaded asset is untouched
   }
 
+  // Atlases cache their texture's size. Refresh them until dependency tracking does this.
   if (metaData.Type == AssetType::Texture2D) {
-    for (auto &[h, loaded] : m_LoadedAssets) {
+    for (auto &[h, loaded] : m_LoadedAssets)
       if (loaded && loaded->GetType() == AssetType::TextureAtlas)
         std::static_pointer_cast<TextureAtlas>(loaded)->SyncTextureSize();
-    }
   }
-  return 0;
+  return true;
 }
 
-bool EditorAssetManager::ReloadAssetFromDisk(const std::filesystem::path &filePath) {
-  std::filesystem::path absPath = std::filesystem::absolute(filePath);
-  YAML::Node data;
-  try {
-    data = YAML::LoadFile(absPath);
-  } catch (YAML::ParserException ex) {
-    Ref<ConsolePanel> console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-    console->WriteError("Failed to load asset file: " + absPath.string());
+AssetHandle EditorAssetManager::ReloadAssetWithNewMetaData(const AssetHandle &handle, const Asset::MetaData &metaData) {
+  if (!IsAssetHandleValid(handle))
+    return 0;
+
+  const Asset::MetaData previous = m_AssetRegistry.at(handle);
+
+  // The asset file may have moved or been renamed.
+  if (previous.FilePath != metaData.FilePath)
+    RemoveIfExists(AssetRoot() / previous.FilePath);
+  std::erase_if(m_AssetRegistryFileMap, [&](const auto &kv) { return kv.second == handle; });
+
+  m_AssetRegistry[handle] = metaData;
+  m_AssetRegistryFileMap[PathHash(AssetRoot() / metaData.FilePath)] = handle;
+
+  if (!Reimport(handle)) {
+    m_AssetRegistry[handle] = previous; // keep the registry consistent with what is loaded
+    m_AssetRegistryFileMap[PathHash(AssetRoot() / previous.FilePath)] = handle;
+    return 0;
+  }
+
+  SerializeAsset(handle); // after the reimport, so the new version is what gets written
+  return handle;
+}
+
+bool EditorAssetManager::ReloadAssetFromDisk(const std::filesystem::path &assetFilePath) {
+  const std::filesystem::path absPath = std::filesystem::absolute(assetFilePath);
+
+  AssetHandle handle;
+  Asset::MetaData parsed;
+  if (!ReadAssetFile(absPath, handle, parsed)) {
+    ConsoleError("Failed to load asset file: " + absPath.string());
     return false;
   }
 
-  AssetHandle handle = data["Handle"].as<AssetHandle>();
-  DeleteAsset(handle, false);
-  Asset::MetaData &metaData = m_AssetRegistry[handle];
-  metaData.AssetName = data["Name"].as<std::string>();
-  metaData.FilePath = data["FilePath"].as<std::string>();
-  metaData.SourceFilePath = data["SourceFilePath"].as<std::string>();
-  metaData.Type = StringToAssetType(data["Type"].as<std::string>());
-  if (metaData.Type == AssetType::Texture2D) {
-    metaData.TextureMinFilter = StringToTextureParameter(data["MinFilter"].as<std::string>());
-    metaData.TextureMagFilter = StringToTextureParameter(data["MagFilter"].as<std::string>());
-    metaData.TextureWrap = StringToTextureWrapParameter(data["WrapOption"].as<std::string>());
-    metaData.TextureFormat = StringToImageFormat(data["ImageFormat"].as<std::string>());
-  }
-
-  ImportAssetFromDisk(handle, metaData);
-  SerializeAsset(handle);
-  uint32_t pathHash = Hash::GenerateFNVHash(absPath.generic_string());
-  m_AssetRegistryFileMap[pathHash] = handle;
-  return true;
-}
-AssetHandle EditorAssetManager::GetAssetIDFromPath(const std::filesystem::path &filePath) {
-  std::filesystem::path absPath = std::filesystem::absolute(filePath);
-  uint32_t pathHash = Hash::GenerateFNVHash(absPath.generic_string());
-  if (!m_AssetRegistryFileMap.contains(pathHash))
-    return 0;
-
-  return m_AssetRegistryFileMap[pathHash];
+  m_AssetRegistry[handle] = std::move(parsed);
+  m_AssetRegistryFileMap[PathHash(absPath)] = handle;
+  return Reimport(handle);
 }
 
 void EditorAssetManager::DeleteAsset(AssetHandle handle, bool deleteSource, bool retainSceneFocus) {
-  auto &metaData = GetMetaData(handle);
-  std::filesystem::path absPath = std::filesystem::absolute(Project::GetAssetDirectory() / metaData.FilePath);
-  if (std::filesystem::exists(absPath)) {
-    std::filesystem::remove(absPath);
+  if (!IsAssetHandleValid(handle))
+    return;
+
+  const Asset::MetaData metaData = m_AssetRegistry.at(handle); // copy: erased below
+  const AssetTypeInfo *type = AssetTypes::Get(metaData.Type);
+
+  RemoveIfExists(AssetRoot() / metaData.FilePath);
+  if (deleteSource && type && type->EditorOwnsSource)
+    RemoveIfExists(AssetRoot() / metaData.SourceFilePath); // user files (.png, .ttf) are left alone
+
+  std::erase_if(m_AssetRegistryFileMap, [&](const auto &kv) { return kv.second == handle; });
+  m_AssetRegistry.erase(handle);
+  m_LoadedAssets.erase(handle);
+  m_SavedVersions.erase(handle); // m_VersionFloor stays on purpose
+  m_WorkingCopies.erase(handle);
+
+  const bool isScene = metaData.Type == AssetType::Scene || metaData.Type == AssetType::Prefab;
+  if (deleteSource && isScene && !retainSceneFocus) {
+    auto &openScenes = Project::GetActive()->GetOpenScenes();
+    std::erase(openScenes, handle);
+    Application::Get().OpenPreviousScene();
   }
-
-
-  if (deleteSource) {
-    switch (metaData.Type) {
-      case AssetType::Prefab:
-      case AssetType::Scene: {
-        std::filesystem::path absSourcePath = std::filesystem::absolute(Project::GetAssetDirectory() / metaData.SourceFilePath);
-        if (std::filesystem::exists(absSourcePath))
-          std::filesystem::remove(absSourcePath);
-
-        if (!retainSceneFocus) {
-          auto &openScenes = Project::GetActive()->GetOpenScenes();
-          for (auto it = openScenes.begin(); it != openScenes.end(); it++) {
-            auto sceneHandle = *it;
-          if (handle == sceneHandle) {
-              openScenes.erase(it);
-              break;
-            }
-          }
-
-          Application::Get().OpenPreviousScene();
-          break;
-        }
-      }
-      case AssetType::TextureAtlas: {
-        std::filesystem::path absSourcePath = std::filesystem::absolute(Project::GetAssetDirectory() / metaData.SourceFilePath);
-        if (std::filesystem::exists(absSourcePath))
-          std::filesystem::remove(absSourcePath);
-        break;
-      }
-      default:
-        break;
-    }
-  }
-
-  for (auto it = m_AssetRegistryFileMap.begin(); it != m_AssetRegistryFileMap.end(); it++) {
-    auto [hash, assetHandle] = *it;
-    if (assetHandle == handle) {
-      m_AssetRegistryFileMap.erase(it);
-      break;
-    }
-  }
-
-  {
-    auto it = m_AssetRegistry.find(handle);
-    if (it != m_AssetRegistry.end())
-      m_AssetRegistry.erase(it);
-  }
-  {
-    auto it = m_LoadedAssets.find(handle);
-    if (it != m_LoadedAssets.end())
-      m_LoadedAssets.erase(it);
-  }
-
-
-
 }
 
 const Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) const {
-  static Asset::MetaData s_NullMetaData;
-  if (!IsAssetHandleValid(handle))
-    return s_NullMetaData;
-
-  return m_AssetRegistry.at(handle);
+  static Asset::MetaData s_Null;
+  auto it = m_AssetRegistry.find(handle);
+  return it != m_AssetRegistry.end() ? it->second : s_Null;
 }
 
 Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) {
-  static Asset::MetaData s_NullMetaData;
-  if (!IsAssetHandleValid(handle))
-    return s_NullMetaData;
-
-  return m_AssetRegistry.at(handle);
+  static Asset::MetaData s_Null;
+  auto it = m_AssetRegistry.find(handle);
+  return it != m_AssetRegistry.end() ? it->second : s_Null;
 }
 
 const std::filesystem::path &EditorAssetManager::GetFilePath(AssetHandle handle) const {
@@ -420,111 +256,178 @@ const std::filesystem::path &EditorAssetManager::GetSourceFilePath(AssetHandle h
   return GetMetaData(handle).SourceFilePath;
 }
 
-bool EditorAssetManager::IsAssetExtension(const std::string &extension) {
-  if (extension == ".catsceneasset") {
-    return true;
-  }
-  if (extension == ".cattextureasset") {
-    return true;
-  }
-  if (extension == ".catprefabasset") {
-    return true;
-  }
-  if (extension == ".cattextureatlasasset") {
-    return true;
+uint32_t EditorAssetManager::GetVersion(AssetHandle handle) const {
+  auto it = m_LoadedAssets.find(handle);
+  return (it != m_LoadedAssets.end() && it->second) ? it->second->GetVersion() : 0;
 }
 
-  return false;
+bool EditorAssetManager::IsDirty(AssetHandle handle) const {
+  Ref<Asset> src = GetSaveSource(handle);
+  return src && src->m_AssetDirty;
+}
+
+void EditorAssetManager::MarkDirty(AssetHandle handle) {
+  Ref<Asset> src = GetSaveSource(handle);
+  if (src)
+    src->m_AssetDirty = true;
+}
+
+bool EditorAssetManager::SaveAsset(AssetHandle handle) {
+  if (!IsAssetHandleValid(handle))
+    return false;
+
+  Ref<Asset> source = GetSaveSource(handle);
+  if (!source) return false;
+  if (!source->m_AssetDirty) return true;
+
+  const Asset::MetaData &metaData = m_AssetRegistry.at(handle);
+  const AssetTypeInfo *type = AssetTypes::Get(metaData.Type);
+  if (!type || !type->Save || metaData.SourceFilePath.empty())
+    return false; // read-only source (texture, font)
+
+  const std::filesystem::path target = std::filesystem::absolute(AssetRoot() / metaData.SourceFilePath);
+  std::filesystem::path temp = target;
+  temp += ".tmp";
+
+  auto fail = [&](const char *why) {
+    RemoveIfExists(temp);
+    ConsoleError(std::string(why) + " '" + metaData.AssetName + "'");
+    return false;
+  };
+
+  if (!type->Save(source, temp))
+    return fail("Failed to save");
+
+  std::error_code ec;
+  std::filesystem::rename(temp, target, ec); // atomic replace on Linux
+  if (ec)
+    return fail("Failed to replace the source file of");
+
+  source->m_AssetDirty = false;              // only now is the edit actually on disk
+
+  // The edit copy is a separate object, so the loaded original is stale until it is re-read.
+  // When the loaded asset was saved directly, it already matches the file.
+  auto loaded = m_LoadedAssets.find(handle);
+  if (loaded != m_LoadedAssets.end() && loaded->second != source) {
+    if (!Reimport(handle))
+      return false; // Reimport already reported it; the file is saved but the original is stale
+  }
+
+  SerializeAsset(handle); // asset file: metadata, new version
+  return true;
+}
+
+int EditorAssetManager::SaveDirty() {
+  std::vector<AssetHandle> dirty;
+  for (const auto &[handle, asset] : m_LoadedAssets)
+    if (IsDirty(handle))
+      dirty.push_back(handle); // collected first: saving touches the maps
+  int saved = 0;
+  for (AssetHandle h : dirty)
+    if (SaveAsset(h))
+      ++saved;
+  return saved;
 }
 
 void EditorAssetManager::SerializeAsset(const AssetHandle &handle) {
-  auto &metaData = m_AssetRegistry.at(handle);
-  std::filesystem::path path = Project::GetAssetDirectory() / metaData.FilePath;
-  std::ofstream fout(path);
-
-  metaData.LastUpdated = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+  auto meta = m_AssetRegistry.find(handle);
+  if (meta == m_AssetRegistry.end())
+    return;
+  Asset::MetaData &metaData = meta->second;
 
   YAML::Emitter out;
-  out << YAML::BeginMap; // Root Begin
-
+  out << YAML::BeginMap;
   out << YAML::Key << "Handle" << YAML::Value << handle;
   out << YAML::Key << "Name" << YAML::Value << metaData.AssetName;
   out << YAML::Key << "FilePath" << YAML::Value << metaData.FilePath.generic_string();
   out << YAML::Key << "SourceFilePath" << YAML::Value << metaData.SourceFilePath.generic_string();
-  out << YAML::Key << "Type" << YAML::Value << AssetTypeToString(metaData.Type);
-  out << YAML::Key << "LastUpdated" << YAML::Value << metaData.LastUpdated;
-  if (metaData.Type == AssetType::Texture2D) {
-    out << YAML::Key << "MinFilter" << YAML::Value << TextureParameterToString(metaData.TextureMinFilter);
-    out << YAML::Key << "MagFilter" << YAML::Value << TextureParameterToString(metaData.TextureMagFilter);
-    out << YAML::Key << "WrapOption" << YAML::Value << TextureWrapParameterToString(metaData.TextureWrap);
-    out << YAML::Key << "ImageFormat" << YAML::Value << ImageFormatToString(metaData.TextureFormat);
-  }
-  if (metaData.Type == AssetType::TextureAtlas) {
-    out << YAML::Key << "RootTexture" << YAML::Value << metaData.RootTexture;
-  }
+  out << YAML::Key << "Type" << YAML::Value << AssetTypes::ToString(metaData.Type);
+  out << YAML::Key << "Version" << YAML::Value << GetVersion(handle);
 
-  out << YAML::EndMap; // Root End
+  if (const AssetTypeInfo *t = AssetTypes::Get(metaData.Type); t && t->WriteMeta)
+    t->WriteMeta(out, metaData);
+  out << YAML::EndMap;
+
+  std::ofstream fout(AssetRoot() / metaData.FilePath); // opened last: a failure above can't truncate the file
   fout << out.c_str();
-  fout.close();
 }
 
 bool EditorAssetManager::DeserializeAssetRegistry() {
-  std::vector<std::filesystem::path> assetPaths;
-  for (const std::filesystem::directory_entry& entry :
-      std::filesystem::recursive_directory_iterator(Project::GetAssetDirectory())) {
-    if (!entry.is_regular_file() || !IsAssetExtension(entry.path().extension())) {
-      continue;
-    }
-    assetPaths.push_back(entry.path());
-  }
+  std::vector<std::filesystem::path> assetFiles;
+  std::error_code ec;
+  for (const auto &entry : std::filesystem::recursive_directory_iterator(AssetRoot(), ec))
+    if (entry.is_regular_file() && AssetTypes::IsAssetExtension(entry.path().extension().string()))
+      assetFiles.push_back(entry.path());
 
-  for (auto &path : assetPaths) {
-    YAML::Node data;
-    try {
-      data = YAML::LoadFile(path);
-    } catch (YAML::ParserException ex) {
-      Ref<ConsolePanel> console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-      console->WriteError("Failed to load asset file: " + path.string());
+  for (const auto &path : assetFiles) {
+    AssetHandle handle;
+    Asset::MetaData parsed;
+    if (!ReadAssetFile(path, handle, parsed)) {
+      ConsoleError("Failed to load asset file: " + path.string());
       continue;
     }
 
-    AssetHandle handle = data["Handle"].as<AssetHandle>();
-    Asset::MetaData &metaData = m_AssetRegistry[handle];
-    metaData.AssetName = data["Name"].as<std::string>();
-    metaData.FilePath = data["FilePath"].as<std::string>();
-    metaData.SourceFilePath = data["SourceFilePath"].as<std::string>();
-    metaData.Type = StringToAssetType(data["Type"].as<std::string>());
-    metaData.LastUpdated = data["LastUpdated"].as<uint64_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
-    if (metaData.Type == AssetType::Texture2D) {
-      metaData.TextureMinFilter = StringToTextureParameter(data["MinFilter"].as<std::string>());
-      metaData.TextureMagFilter = StringToTextureParameter(data["MagFilter"].as<std::string>());
-      metaData.TextureWrap = StringToTextureWrapParameter(data["WrapOption"].as<std::string>());
-      metaData.TextureFormat = StringToImageFormat(data["ImageFormat"].as<std::string>());
-    }
-    if (metaData.Type == AssetType::TextureAtlas) {
-      metaData.RootTexture = data["RootTexture"].as<AssetHandle>(AssetHandle(0));
-    }
+    if (parsed.Version > 0) // versions persist across sessions
+      m_VersionFloor[handle] = std::max(m_VersionFloor[handle], parsed.Version);
 
-    if (metaData.Type == AssetType::Prefab) {
-      PrefabManager::Get().AddPrefab(handle);
-    }
+    if (parsed.Type == AssetType::Prefab)
+      PrefabManager::Get().AddPrefab(handle); // TODO: move into a type hook
 
-    uint32_t pathHash = Hash::GenerateFNVHash(path.generic_string());
-    m_AssetRegistryFileMap[pathHash] = handle;
+    m_AssetRegistry[handle] = std::move(parsed);
+    m_AssetRegistryFileMap[PathHash(path)] = handle;
   }
 
-  for (auto &[handle, metaData] : m_AssetRegistry) {
+  // Import from a copy: imports rewrite registry entries.
+  const AssetRegistry snapshot = m_AssetRegistry;
+  for (const auto &[handle, metaData] : snapshot)
     ImportAssetFromDisk(handle, metaData);
-  }
 
   return true;
 }
+
 void EditorAssetManager::RebuildAssetRegistry() {
   m_AssetRegistry.clear();
   m_AssetRegistryFileMap.clear();
   m_LoadedAssets.clear();
+  m_SavedVersions.clear(); // m_VersionFloor survives, so versions keep rising
 
   DeserializeAssetRegistry();
+}
+
+bool EditorAssetManager::CommitImport(AssetHandle handle, const Ref<Asset> &asset,
+                                      const Asset::MetaData &metaData, bool isReimport) {
+  if (!asset)
+    return false;
+
+  asset->m_Handle = handle;
+  if (metaData.Type == AssetType::Prefab) {
+    Ref<Prefab> prefab = (Ref<Prefab> &)asset;
+    prefab->GetScene()->SetAssetHandle(prefab->GetAssetHandle());
+    prefab->GetScene()->SetPrefabScene(true);
+  }
+
+  // A first load starts at 1 (or the version saved in the file). A rebuild reloading the same
+  // content keeps it. Only a real reimport moves it up, so anything cached against the old
+  // version can tell the asset changed.
+  uint32_t version = 1;
+  if (auto floor = m_VersionFloor.find(handle); floor != m_VersionFloor.end())
+    version = std::max(floor->second, 1u) + (isReimport ? 1u : 0u);
+
+  asset->m_Version = version;
+  m_VersionFloor[handle] = version;
+  m_SavedVersions[handle] = version;
+  asset->m_AssetDirty = false;
+
+  m_LoadedAssets[handle] = asset;
+  m_AssetRegistry[handle] = metaData;
+  return true;
+}
+
+Ref<Asset> EditorAssetManager::GetSaveSource(AssetHandle h) const {
+  if (auto it = m_WorkingCopies.find(h); it != m_WorkingCopies.end())
+    if (Ref<Asset> copy = it->second.lock()) return copy;
+  auto loaded = m_LoadedAssets.find(h);
+  return loaded != m_LoadedAssets.end() ? loaded->second : nullptr;
 }
 
 } // namespace CatEngine

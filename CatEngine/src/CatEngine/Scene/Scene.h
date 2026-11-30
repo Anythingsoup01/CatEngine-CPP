@@ -113,6 +113,8 @@ public:
 
   void SetPrefabScene(const bool &isPrefab) { m_IsPrefabScene = isPrefab; }
 
+  void MarkDirty();
+
   static AssetType GetStaticType() { return AssetType::Scene; }
   virtual AssetType GetType() const override { return GetStaticType(); }
 
@@ -134,7 +136,7 @@ private:
   void RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID);
 
   void SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEntity, bool preserveInstanceTransform, bool forceUpdate);
-  void SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint64_t prefabVersion, bool forceUpdate);
+  void SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint32_t prefabVersion, bool forceUpdate);
   void RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate = false);
 
   void OnPhysics2DStart();

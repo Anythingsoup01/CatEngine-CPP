@@ -109,15 +109,12 @@ public:
   // Human-readable problems (empty list = healthy): out of bounds, zero size, duplicate names.
   std::vector<std::string> Validate() const;
 
-  // Incremented on every change. Cache UVs against this.
-  uint32_t GetVersion() const { return m_Version; }
-
 private:
+  void MarkDirty();
   void DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::vec2 &texSize);
   void RebuildLookup();
   void ClampToTexture(AtlasRegion &region) const;
   std::string MakeUniqueName(std::string base, int ignoreIndex = kInvalidIndex) const;
-  void Touch() { ++m_Version; }
 
 private:
   AssetHandle m_Texture = 0;
@@ -131,7 +128,11 @@ private:
 
   std::vector<AtlasRegion> m_Regions;
   std::unordered_map<std::string, int> m_Lookup;
-  uint32_t m_Version = 0;
 };
+
+AssetHandle CreateNewAtlas(const std::filesystem::path &dir, const std::string &name, AssetHandle texture);
+
+bool SetAtlasTexture(AssetHandle atlasHandle, AssetHandle texture);
+
 
 } // namespace CatEngine

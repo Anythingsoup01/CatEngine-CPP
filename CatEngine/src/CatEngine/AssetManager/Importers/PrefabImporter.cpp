@@ -16,10 +16,9 @@ Ref<Prefab> PrefabImporter::ConstImportPrefab(AssetHandle handle, const Asset::M
 }
 Ref<Prefab> PrefabImporter::LoadPrefab(const AssetHandle &handle, const std::filesystem::path &filePath) {
   Ref<Prefab> prefab = CreateRef<Prefab>();
-  prefab->m_Handle = handle;
-  PrefabSerializer serializer(prefab);
-  serializer.Deserialize(filePath);
+  PrefabSerializer::Deserialize(filePath, prefab);
 
   return prefab;
 }
+
 } // namespace CatEngine

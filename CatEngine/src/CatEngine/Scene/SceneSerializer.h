@@ -5,27 +5,28 @@
 #include "CatEngine/Core/Buffer.h"
 #include "CatEngine/Scripting/ScriptEntityStorage.h"
 
-#include <yaml-cpp/emitter.h>
+#include <yaml-cpp/yaml.h>
+
+#include <filesystem>
 
 namespace CatEngine {
 
 class SceneSerializer {
 public:
-  SceneSerializer(const Ref<Scene> &scene);
+  SceneSerializer() = delete;
 
-  void SerializeEntityScriptVector(YAML::Emitter &out,const DataType &elementType, const void *elementPtr);
-  void SerializeEntity(YAML::Emitter &out, Entity e);
+  // Whole-scene entry points. These are what AssetTypeInfo and the editor call.
+  static bool Serialize(const std::filesystem::path &path, const Ref<Scene> &scene);
+  static bool Deserialize(const std::filesystem::path &path, Ref<Scene> scene);
 
-  void Serialize(const std::string &filepath);
-  void SerializeRuntime(const std::string &filepath);
-
-  void DeserializeEntityScriptVector(YAML::Node &vectorNode, DataType elementType, size_t elementSize, VectorBuffer &outVectorData);
-  void DeserializeEntity(YAML::Node &node, UUID parent);
-
-  bool Deserialize(const std::string &filepath);
-  bool DeserializeRuntime(const std::string &filepath);
+  // Per-entity, so prefabs and tools can reuse them.
+  static void SerializeEntity(YAML::Emitter &out, Entity entity);
+  static void DeserializeEntity(YAML::Node &node, UUID parent, Ref<Scene> scene);
 
 private:
-  Ref<Scene> m_Scene;
+  static void SerializeEntityScriptVector(YAML::Emitter &out, const DataType &elementType, const void *elementPtr);
+  static void DeserializeEntityScriptVector(YAML::Node &vectorNode, DataType elementType,
+                                            size_t elementSize, VectorBuffer &outVectorData);
 };
+
 } // namespace CatEngine

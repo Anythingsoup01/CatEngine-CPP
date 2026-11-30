@@ -10,10 +10,6 @@
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
 
-#include "CatEngine/AssetManager/Assets/Fonts/FontBaker.h"
-
-#include "CatEngine/Prefab/PrefabSerializer.h"
-
 #include <glm/gtc/type_ptr.hpp>
 
 #include <imgui.h>
@@ -155,6 +151,9 @@ void EditorLayer::OnImGuiDraw() {
     UI_Toolbar();
 
     ImGui::PopStyleVar();
+
+    // After the PopStyleVar so the modal gets normal window padding.
+    DrawUnsavedChangesPopup();
   }
   ImGui::End();
 }
@@ -401,6 +400,65 @@ void EditorLayer::UpdateUIDrag() {
   if (e.GetComponent<RelationshipComponent>().Parent != 0 &&
     e.GetRootParent().HasComponent<PrefabLinkComponent>())
     rt.PrefabDirty = true;
+
+  m_CurrentScene->MarkDirty();
+}
+
+void EditorLayer::RequestSceneChange(std::function<void()> action) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  if (m_SceneState == SceneState::Edit && m_CurrentSceneHandle && am->IsDirty(m_CurrentSceneHandle)) {
+    m_PendingSceneChange = std::move(action);
+    m_OpenUnsavedPopup = true;
+    return;
+  }
+  action();
+}
+
+void EditorLayer::DrawUnsavedChangesPopup() {
+  constexpr const char *kTitle = "Unsaved Changes";
+  if (m_OpenUnsavedPopup) {
+    ImGui::OpenPopup(kTitle);
+    m_OpenUnsavedPopup = false;
+  }
+
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    return;
+
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  const std::string &name = am->GetMetaData(m_CurrentSceneHandle).AssetName;
+
+  ImGui::Text("'%s' has unsaved changes.", name.c_str());
+  ImGui::TextDisabled("Save them before continuing?");
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+
+  // Closing the popup and running the change are separate: the change replaces scenes the panels are
+  // drawing from, so it is deferred until this frame's UI is finished.
+  auto finish = [&](bool proceed) {
+    auto action = std::move(m_PendingSceneChange);
+    m_PendingSceneChange = nullptr;
+    ImGui::CloseCurrentPopup();
+    if (proceed && action)
+      Application::Get().SubmitToMainThread(std::move(action));
+  };
+
+  const ImVec2 button(100.0f, 0.0f);
+  if (ImGui::Button("Save", button)) {
+    if (am->SaveAsset(m_CurrentSceneHandle))
+      finish(true);
+    else
+      finish(false); // the failure is already in the console; stay on the current scene
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Discard", button))
+    finish(true);
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", button) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    finish(false);
+
+  ImGui::EndPopup();
 }
 
 void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
@@ -455,6 +513,8 @@ void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
     tc.LocalPosition = localPosition;
     tc.LocalRotation += deltaRotation;
     tc.LocalScale = localScale;
+
+    m_CurrentScene->MarkDirty();
   }
 }
 
@@ -650,7 +710,7 @@ void EditorLayer::UI_Viewport() {
 
           switch (type) {
             case AssetType::Scene: {
-              OpenScene(handle);
+              RequestSceneChange([this, handle] { OpenScene(handle); });
               break;
             }
             case AssetType::Texture2D: {
@@ -818,6 +878,23 @@ void EditorLayer::UI_MenuBar() {
   }
 }
 
+void EditorLayer::SetEditorScene(AssetHandle handle, const Ref<Scene> &scene,
+                                 bool isPrefab) {
+  m_EditorScene = scene;
+  m_EditorScene->SetPrefabScene(isPrefab);
+  m_EditorScene->OnViewportResize(m_SceneViewportPanel.GetWidth(), m_SceneViewportPanel.GetHeight());
+
+  m_PanelManager->SetSceneContext(m_EditorScene);
+  m_SceneViewportPanel.SetContext(m_EditorScene);
+  m_SceneCameraPanel.SetContext(m_EditorScene);
+  ScriptEngine::GetMutable().SetSceneContext(m_EditorScene);
+  m_CurrentScene = m_EditorScene;
+  m_CurrentSceneHandle = handle;
+
+  // Edits happen on this copy, so it is what the asset manager must save and check for dirt.
+  Project::GetActive()->GetEditorAssetManager()->SetWorkingCopy(handle, m_EditorScene);
+}
+
 void EditorLayer::SaveSceneAs() {
   CE_PROFILE_FUNCTION();
 
@@ -835,21 +912,16 @@ void EditorLayer::SaveScene() {
   if (m_SceneState != SceneState::Edit)
     return;
 
-  auto sceneMetaData = Project::GetActive()->GetEditorAssetManager()->GetMetaData(m_CurrentScene->GetAssetHandle());
+  if (!AssetManager::IsAssetHandleValid(m_CurrentSceneHandle)) {
+    CE_API_WARN("Failed to find valid asset handle for current scene!");
+    return;
+  }
+
+  auto sceneMetaData = Project::GetActive()->GetEditorAssetManager()->GetMetaData(m_CurrentSceneHandle);
   auto absPath = std::filesystem::absolute(Project::GetAssetDirectory() / sceneMetaData.SourceFilePath);
   CE_API_WARN("Attempting to save at {}", absPath.generic_string());
 
-  if (m_LoadedPrefab) {
-    m_LoadedPrefab->SetScene(m_CurrentScene);
-    PrefabSerializer serializer(m_LoadedPrefab);
-    serializer.Serialize(absPath, {});
-  } else {
-    SceneSerializer serializer(m_CurrentScene);
-    serializer.Serialize(absPath);
-    if (!AssetManager::IsAssetHandleValid(m_CurrentSceneHandle)) {
-      CE_API_WARN("Failed to find valid asset handle for scene {}", absPath.generic_string());
-    }
-  }
+  Project::GetActive()->GetEditorAssetManager()->SaveAsset(m_CurrentSceneHandle);
 }
 
 void EditorLayer::NewSampleScene(const std::filesystem::path &loadPath) {
@@ -871,24 +943,13 @@ void EditorLayer::NewSampleScene(const std::filesystem::path &loadPath) {
 
   auto sceneHandle = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(newSourcePath);
 
-
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
   Ref<Scene> readOnlyScene = AssetManager::GetAsset<Scene>(sceneHandle);
   Ref<Scene> newScene = CreateRef<Scene>();
-  readOnlyScene->CopyTo(newScene);
+  readOnlyScene->CopyTo(newScene);   // CopyTo sets the handle and clears dirty, so register after it
   Project::GetActive()->OpenScene(sceneHandle);
-
-  m_EditorScene = newScene;
-
-  m_EditorScene->OnViewportResize(m_SceneViewportPanel.GetWidth(),
-                                  m_SceneViewportPanel.GetHeight());
-
-  m_PanelManager->SetSceneContext(m_EditorScene);
-
-  m_SceneViewportPanel.SetContext(m_EditorScene);
-  m_SceneCameraPanel.SetContext(m_EditorScene);
-  ScriptEngine::GetMutable().SetSceneContext(m_EditorScene);
-
-  m_CurrentScene = m_EditorScene;
+  SetEditorScene(sceneHandle, newScene, false);
+  m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(sceneHandle);
 }
 
 void EditorLayer::NewEmptyScene(const std::filesystem::path &loadPath) {
@@ -911,28 +972,18 @@ void EditorLayer::NewEmptyScene(const std::filesystem::path &loadPath) {
   auto sceneHandle = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(newSourcePath);
 
 
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
   Ref<Scene> readOnlyScene = AssetManager::GetAsset<Scene>(sceneHandle);
   Ref<Scene> newScene = CreateRef<Scene>();
-  readOnlyScene->CopyTo(newScene);
+  readOnlyScene->CopyTo(newScene);   // CopyTo sets the handle and clears dirty, so register after it
   Project::GetActive()->OpenScene(sceneHandle);
-
-  m_EditorScene = newScene;
-
-  m_EditorScene->OnViewportResize(m_SceneViewportPanel.GetWidth(),
-                                  m_SceneViewportPanel.GetHeight());
-
-  m_PanelManager->SetSceneContext(m_EditorScene);
-
-  m_SceneViewportPanel.SetContext(m_EditorScene);
-  m_SceneCameraPanel.SetContext(m_EditorScene);
-  ScriptEngine::GetMutable().SetSceneContext(m_EditorScene);
-
-  m_CurrentScene = m_EditorScene;
+  SetEditorScene(sceneHandle, newScene, false);
+  m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(sceneHandle);
 }
 
 void EditorLayer::OpenScene(const AssetHandle &handle) {
   CE_PROFILE_FUNCTION();
-
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
   if (!AssetManager::IsAssetHandleValid(handle)) {
     CE_API_ERROR("Scene Asset Handle is Invalid!");
     auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel");
@@ -961,33 +1012,10 @@ void EditorLayer::OpenScene(const AssetHandle &handle) {
   }
 
   Ref<Scene> newScene = CreateRef<Scene>();
-  readOnlyScene->CopyTo(newScene);
+  readOnlyScene->CopyTo(newScene);   // CopyTo sets the handle and clears dirty, so register after it
   Project::GetActive()->OpenScene(handle);
-
-  m_EditorScene = newScene;
-
-  if (m_LoadedPrefab)
-    m_EditorScene->SetPrefabScene(true);
-  else
-    m_EditorScene->SetPrefabScene(false);
-
-  m_EditorScene->OnViewportResize(m_SceneViewportPanel.GetWidth(),
-                                  m_SceneViewportPanel.GetHeight());
-
-  m_PanelManager->SetSceneContext(m_EditorScene);
-
-  m_SceneViewportPanel.SetContext(m_EditorScene);
-  m_SceneCameraPanel.SetContext(m_EditorScene);
-  ScriptEngine::GetMutable().SetSceneContext(m_EditorScene);
-
-  m_CurrentScene = m_EditorScene;
-
-  std::filesystem::path savePath =
-      Project::GetAssetDirectory() /
-      Project::GetActive()->GetEditorAssetManager()->GetSourceFilePath(handle);
-
-  m_EditorScenePath = savePath;
-  m_CurrentSceneHandle = handle;
+  SetEditorScene(handle, newScene, m_LoadedPrefab != nullptr);
+  m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(handle);
 }
 
 
@@ -1234,10 +1262,12 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   }
   case KeyCode::N: {
       if (control) {
-        if (shift)
-          NewEmptyScene(Project::GetAssetDirectory());
-        else
-          NewSampleScene(Project::GetAssetDirectory());
+        RequestSceneChange([this, shift] {
+          if (shift)
+            NewEmptyScene(Project::GetAssetDirectory());
+          else
+            NewSampleScene(Project::GetAssetDirectory());
+        });
       }
     break;
   }

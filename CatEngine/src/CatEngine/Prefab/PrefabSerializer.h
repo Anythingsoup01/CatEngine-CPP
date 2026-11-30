@@ -3,26 +3,20 @@
 #include "Prefab.h"
 
 #include "CatEngine/Scene/Entity.h"
-#include "CatEngine/Scripting/ScriptEntityStorage.h"
 
-#include <yaml-cpp/emitter.h>
+#include <filesystem>
 
 namespace CatEngine {
+
 class PrefabSerializer {
 public:
-  PrefabSerializer(const Ref<Prefab> &prefab);
+  PrefabSerializer() = delete;
 
-  void SerializeEntityScriptVector(YAML::Emitter &out, const DataType &elementType, const void *elementPtr);
-  void SerializeEntity(YAML::Emitter &out, Entity e);
+  // Writes `rootEntity` and its children. If it is empty, the prefab scene's first root is used.
+  static bool Serialize(const std::filesystem::path &path, const Ref<Prefab> &prefab, Entity rootEntity = {});
 
-  void Serialize(const std::filesystem::path &filepath, Entity rootEntity = {});
-
-  void DeserializeEntityScriptVector(YAML::Node &vectorNode, const DataType elementType, size_t elementSize, VectorBuffer &outVectorData);
-  void DeserializeEntity(YAML::Node &node, UUID parent);
-
-  bool Deserialize(const std::filesystem::path &filepath);
-
-private:
-  Ref<Prefab> m_Prefab;
+  // Fills the prefab's scene from the file.
+  static bool Deserialize(const std::filesystem::path &path, const Ref<Prefab> &prefab);
 };
+
 } // namespace CatEngine

@@ -517,7 +517,10 @@ void InspectorPanel::DrawComponents(Entity selection) {
   ImGui::Spacing();
   ImGui::Separator();
 
-  DrawComponentsHelper(selection);
+  if (DrawComponentsHelper(selection)) {
+    auto assetManager = Project::GetActive()->GetEditorAssetManager();
+    m_Context->MarkDirty();
+  }
 
   ImGui::Dummy(ImVec2{ImGui::GetContentRegionAvail().x, 50});
 
@@ -927,7 +930,7 @@ void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetH
       AtlasSerializer::Serialize(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath, atlas);
     }
 
-    if (s_AtlasMetaDataBuffer.RootTexture != texture->m_Handle) {
+    if (s_AtlasMetaDataBuffer.RootTexture != texture->GetAssetHandle()) {
       atlas->SetTexture(s_AtlasMetaDataBuffer.RootTexture);
       AtlasSerializer::Serialize(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath, atlas);
     }

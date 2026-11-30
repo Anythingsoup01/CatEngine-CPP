@@ -4,12 +4,11 @@
 
 #include "ProjectSerializer.h"
 
+#include "CatEngine/AssetManager/AssetTypeInfo.h"
+
 namespace CatEngine {
 
 Project::Project() {}
-
-// TODO: When instantiating a new prefab, it loads two entities (probably the parent ID not being set before the recursion or the recursion taking place even with no children)
-// TODO: Entities can't be deleted
 
 Ref<Project> Project::New() {
   s_ActiveProject = CreateRef<Project>();
@@ -17,6 +16,7 @@ Ref<Project> Project::New() {
 }
 
 Ref<Project> Project::Load(const std::filesystem::path &filePath) {
+  AssetTypes::RegisterBuiltins();
   ProjectSerializer serializer;
   if (serializer.Deserialize(filePath)) {
     s_ActiveProject->m_ActiveProjectDirectory = filePath.parent_path();
@@ -34,8 +34,6 @@ bool Project::Save(const std::filesystem::path &filePath) {
   ProjectSerializer serializer;
   if (serializer.Serialize(filePath)) {
     s_ActiveProject->m_ActiveProjectDirectory = filePath.parent_path();
-    const auto &editorAssetManager = s_ActiveProject->GetEditorAssetManager();
-    editorAssetManager->RebuildAssetRegistry();
     return true;
   }
 

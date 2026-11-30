@@ -1,8 +1,10 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "TextureAtlas.h"
+#include "AtlasSerializer.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Texture.h"
 
 namespace CatEngine {
@@ -58,7 +60,7 @@ void TextureAtlas::SetTexture(AssetHandle texture) {
     return;
   m_Texture = texture;
   SyncTextureSize();
-  Touch();
+  MarkDirty();
 }
 
 bool TextureAtlas::SyncTextureSize() {
@@ -79,14 +81,14 @@ void TextureAtlas::SetTextureSize(glm::ivec2 size) {
   m_TextureSize = size;
   for (auto &r : m_Regions)
     ClampToTexture(r);
-  Touch();
+  MarkDirty();
 }
 
 void TextureAtlas::SetHalfTexelInset(bool enabled) {
   if (m_HalfTexelInset == enabled)
     return;
   m_HalfTexelInset = enabled;
-  Touch();
+  MarkDirty();
 }
 
 // ------------------------------------------------------------------ helpers
@@ -147,7 +149,7 @@ int TextureAtlas::AddRegion(AtlasRegion region) {
   m_Regions.push_back(std::move(region));
   const int index = (int)m_Regions.size() - 1;
   m_Lookup.emplace(m_Regions[index].Name, index);
-  Touch();
+  MarkDirty();
   return index;
 }
 
@@ -156,7 +158,7 @@ bool TextureAtlas::RemoveRegion(int index) {
     return false;
   m_Regions.erase(m_Regions.begin() + index);
   RebuildLookup(); // indices after the removed one shifted
-  Touch();
+  MarkDirty();
   return true;
 }
 
@@ -175,7 +177,7 @@ bool TextureAtlas::RenameRegion(int index, std::string_view newName) {
 
   r->Name = name;
   RebuildLookup();
-  Touch();
+  MarkDirty();
   return true;
 }
 
@@ -191,7 +193,7 @@ bool TextureAtlas::SetRegionRect(int index, glm::ivec2 pos, glm::ivec2 size) {
     return false;
 
   m_Regions[index] = std::move(probe);
-  Touch();
+  MarkDirty();
   return true;
 }
 
@@ -199,7 +201,7 @@ bool TextureAtlas::SetRegionPivot(int index, glm::vec2 pivot) {
   if (index < 0 || index >= (int)m_Regions.size())
     return false;
   m_Regions[index].Pivot = glm::clamp(pivot, glm::vec2(0.0f), glm::vec2(1.0f));
-  Touch();
+  MarkDirty();
   return true;
 }
 
@@ -214,7 +216,7 @@ bool TextureAtlas::SetRegionBorder(int index, glm::ivec4 border) {
   border.y = std::min(border.y, r.Size.y);
   border.w = std::min(border.w, r.Size.y - border.y);
   r.Border = border;
-  Touch();
+  MarkDirty();
   return true;
 }
 
@@ -223,7 +225,7 @@ void TextureAtlas::ClearRegions() {
     return;
   m_Regions.clear();
   m_Lookup.clear();
-  Touch();
+  MarkDirty();
 }
 
 std::vector<AtlasRegion> TextureAtlas::PreviewGrid(const AtlasGridSlice &s) const {
@@ -324,7 +326,7 @@ std::vector<AtlasRegion> cells = PreviewGrid(s);
     if (AddRegion(std::move(cell)) != kInvalidIndex)
       ++created;
 
-  Touch();
+  MarkDirty();
   return created;
 }
 
@@ -358,6 +360,31 @@ std::vector<std::string> TextureAtlas::Validate() const {
       problems.push_back(label + ": duplicate of region " + std::to_string(it->second) + ".");
   }
   return problems;
+}
+
+void TextureAtlas::MarkDirty() {
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  assetManager->MarkDirty(m_Handle);
+}
+
+AssetHandle CreateNewAtlas(const std::filesystem::path &dir, const std::string &name, AssetHandle texture) {
+  std::filesystem::path path = dir / (name + ".cattextureatlas");
+  for (int i = 1; std::filesystem::exists(path); ++i)
+    path = dir / (name + "_" + std::to_string(i) + ".cattextureatlas");
+  if (!AtlasSerializer::Serialize(path, CreateRef<TextureAtlas>()))
+    return 0;
+  return Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(path, [&](Asset::MetaData &m) { m.RootTexture = texture; });
+}
+
+bool SetAtlasTexture(AssetHandle atlasHandle, AssetHandle texture) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  if (am->GetAssetType(atlasHandle) != AssetType::TextureAtlas) return false;
+  if (texture != 0 && am->GetAssetType(texture) != AssetType::Texture2D) return false;
+  auto atlas = std::static_pointer_cast<TextureAtlas>(am->GetAsset(atlasHandle));
+  if (!atlas) return false;
+  am->GetMetaData(atlasHandle).RootTexture = texture; // the metadata file stores it
+  atlas->SetTexture(texture);                        // marks the atlas modified
+  return am->SaveAsset(atlasHandle);
 }
 
 } // namespace CatEngine

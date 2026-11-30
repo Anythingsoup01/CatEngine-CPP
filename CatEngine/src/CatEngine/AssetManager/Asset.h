@@ -13,6 +13,7 @@ enum class AssetType : uint16_t {
   Scene,
   Texture2D,
   TextureAtlas,
+  Font,
   Prefab,
 };
 
@@ -24,6 +25,8 @@ static std::string AssetTypeToString(AssetType type) {
       return "Texture2D";
     case AssetType::TextureAtlas:
       return "TextureAtlas";
+    case AssetType::Font:
+      return "Font";
     case AssetType::Scene:
       return "Scene";
     case AssetType::Prefab:
@@ -137,12 +140,17 @@ static ImageFormat StringToImageFormat(const std::string &param) {
 class Asset {
 public:
   const AssetHandle &GetAssetHandle() const { return m_Handle; }
+
+  // NOT FOR EXTERNAL USE!
+  // USED BY PREFABS TO COORDINATE THEIR CHILD SCENE'S ID!
+  void SetAssetHandle(AssetHandle handle) { m_Handle = handle; }
+
   struct MetaData {
     std::string AssetName;
     AssetType Type = AssetType::None;
     std::filesystem::path SourceFilePath;
     std::filesystem::path FilePath;
-    uint64_t LastUpdated;
+    uint32_t Version = 0;
 
     // TEXTURE DATA
     TextureParameter TextureMinFilter;
@@ -153,10 +161,27 @@ public:
     // Atlas Data
     AssetHandle RootTexture = 0;
 
+    // Font data
+    float FontPixelSize = 64.0f;
+    int FontOversample = 2;
+    int FontPadding = 2;
+    int FontCharset = 0; // FontCharset enum
+
     operator bool() const { return Type != AssetType::None; }
   };
 
-  AssetHandle m_Handle;
+  uint32_t GetVersion() const { return m_Version; }
   virtual AssetType GetType() const = 0;
+
+  // FOR INTERNAL USE ONLY
+  // USED FOR COPYING SCENES AND RETAINING A CLEAN STATE!
+  void SetDirty(bool dirty) { m_AssetDirty = dirty; }
+
+protected:
+  AssetHandle m_Handle;
+  uint32_t m_Version = 1;
+  bool m_AssetDirty = false;
+
+  friend class EditorAssetManager;
 };
 } // namespace CatEngine

@@ -9,13 +9,13 @@ struct PrefabLinkComponent {
   AssetHandle PrefabID = 0;
   bool PrefabDirty = false;
 
-  uint64_t LastKnownUpdate = 0;
+  uint32_t LastKnownVersion = 0;
 
   std::vector<std::string> DeletedEntities;
 
   PrefabLinkComponent() = default;
-  PrefabLinkComponent(AssetHandle prefabID, UUID sourceEntityID, uint64_t lastKnownUpdate)
-    : PrefabID(prefabID), LastKnownUpdate(lastKnownUpdate) {}
+  PrefabLinkComponent(AssetHandle prefabID, UUID sourceEntityID, uint32_t lastKnownVersion)
+    : PrefabID(prefabID), LastKnownVersion(lastKnownVersion) {}
 };
 
 }

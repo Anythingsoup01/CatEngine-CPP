@@ -1,0 +1,215 @@
+#include "cepch.h" // IWYU pragma: keep
+
+#include "AssetTypeInfo.h"
+
+#include "Assets/TextureAtlas/AtlasSerializer.h"
+#include "Importers/AtlasImporter.h"
+#include "Importers/PrefabImporter.h"
+#include "Importers/SceneImporter.h"
+#include "Importers/TextureImporter.h"
+
+#include "CatEngine/Core/Formatter.h"
+#include "CatEngine/Editor/PanelManager.h"
+#include "CatEngine/Editor/Panels/ConsolePanel.h"
+#include "CatEngine/Prefab/PrefabSerializer.h"
+#include "CatEngine/Scene/SceneSerializer.h"
+
+namespace CatEngine {
+
+
+std::string AssetTypes::NormalizeExtension(std::string_view ext) {
+  std::string out(ext);
+  std::transform(out.begin(), out.end(), out.begin(),
+                 [](unsigned char c) { return (char)std::tolower(c); });
+  if (!out.empty() && out.front() != '.')
+    out.insert(out.begin(), '.');
+  return out;
+}
+
+bool AssetTypes::Register(AssetTypeInfo info) {
+  auto fail = [&](const std::string &why) {
+    CE_API_ERROR("AssetTypes::Register('{0}'): {1}", info.Name, why);
+    auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
+    console->WriteError("AssetTypes::Register('" + info.Name + "'): " + why);
+    return false;
+  };
+
+  if (info.Type == AssetType::None)
+    return fail("type is None");
+  if (info.Name.empty())
+    return fail("name is empty");
+  if (info.AssetExtension.empty())
+    return fail("asset extension is empty");
+  if (!info.Import || !info.ConstImport)
+    return fail("Import and ConstImport are required");
+
+  info.AssetExtension = NormalizeExtension(info.AssetExtension);
+  for (std::string &e : info.SourceExtensions)
+    e = NormalizeExtension(e);
+
+  // A source extension must not equal this type's own asset extension.
+  for (const std::string &e : info.SourceExtensions)
+    if (e == info.AssetExtension)
+      return fail("source extension '" + e + "' equals the asset extension");
+
+  for (const auto &other : s_Storage) {
+    if (other->Type == info.Type)
+      return fail("type is already registered as '" + other->Name + "'");
+    if (other->Name == info.Name)
+      return fail("name is already used");
+    if (other->AssetExtension == info.AssetExtension)
+      return fail("asset extension '" + info.AssetExtension + "' belongs to '" + other->Name + "'");
+    for (const std::string &e : info.SourceExtensions)
+      if (std::find(other->SourceExtensions.begin(), other->SourceExtensions.end(), e) !=
+          other->SourceExtensions.end())
+        return fail("source extension '" + e + "' belongs to '" + other->Name + "'");
+  }
+
+  s_Storage.push_back(CreateScope<AssetTypeInfo>(std::move(info)));
+  return true;
+}
+
+void AssetTypes::RegisterBuiltins() {
+  static bool s_Done = false;
+  if (s_Done)
+    return;
+  s_Done = true;
+
+  // Atlas Information
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::TextureAtlas;
+    t.Name = "TextureAtlas";
+    t.AssetExtension = ".cattextureatlasasset";
+    t.SourceExtensions = {".cattextureatlas"};
+    t.EditorOwnsSource = true;
+    t.Import = AtlasImporter::ImportAtlas;
+    t.ConstImport = AtlasImporter::ConstImportAtlas;
+    t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      return AtlasSerializer::Serialize(absPath, std::static_pointer_cast<TextureAtlas>(asset));
+    };
+    t.WriteMeta = [](YAML::Emitter &out, const Asset::MetaData &m) {
+      out << YAML::Key << "RootTexture" << YAML::Value << m.RootTexture;
+    };
+    t.ReadMeta = [](const YAML::Node &n, Asset::MetaData &m) {
+      m.RootTexture = n["RootTexture"].as<AssetHandle>(AssetHandle(0));
+    };
+    t.Dependencies = [](const Asset::MetaData &m, std::vector<AssetHandle> &out) {
+      if (m.RootTexture != 0)
+        out.push_back(m.RootTexture);
+    };
+    Register(std::move(t));
+  }
+
+  // Font Information
+  {
+
+  }
+
+  // Prefab Information
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::Prefab;
+    t.Name = "Prefab";
+    t.AssetExtension = ".catprefabasset";
+    t.SourceExtensions = {".catprefab"};
+    t.EditorOwnsSource = true;
+    t.Import = PrefabImporter::ImportPrefab;
+    t.ConstImport = PrefabImporter::ConstImportPrefab;
+    t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      return PrefabSerializer::Serialize(absPath, std::static_pointer_cast<Prefab>(asset));
+    };
+    t.WriteMeta = nullptr;
+    t.ReadMeta = nullptr;
+    t.Dependencies = nullptr;
+    Register(std::move(t));
+  }
+
+  // Scene Information
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::Scene;
+    t.Name = "Scene";
+    t.AssetExtension = ".catsceneasset";
+    t.SourceExtensions = {".catscene"};
+    t.EditorOwnsSource = true;
+    t.Import = SceneImporter::ImportScene;
+    t.ConstImport = SceneImporter::ConstImportScene;
+    t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      return SceneSerializer::Serialize(absPath, std::static_pointer_cast<Scene>(asset));
+    };
+    t.WriteMeta = nullptr;
+    t.ReadMeta = nullptr;
+    t.Dependencies = nullptr;
+    Register(std::move(t));
+  }
+
+  // Texture Information
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::Texture2D;
+    t.Name = "Texture2D";
+    t.AssetExtension = ".cattextureasset";
+    t.SourceExtensions = {".png", ".jpg", ".jpeg"};
+    t.EditorOwnsSource = false;
+    t.Import = TextureImporter::ImportTexture2D;
+    t.ConstImport = TextureImporter::ConstImportTexture2D;
+    t.WriteMeta = [](YAML::Emitter &out, const Asset::MetaData &m) {
+      out << YAML::Key << "MinFilter" << YAML::Value << TextureParameterToString(m.TextureMinFilter);
+      out << YAML::Key << "MagFilter" << YAML::Value << TextureParameterToString(m.TextureMagFilter);
+      out << YAML::Key << "WrapOption" << YAML::Value << TextureWrapParameterToString(m.TextureWrap);
+      out << YAML::Key << "ImageFormat" << YAML::Value << ImageFormatToString(m.TextureFormat);
+    };
+    t.ReadMeta = [](const YAML::Node &n, Asset::MetaData &m) {
+      m.TextureMinFilter = StringToTextureParameter(n["MinFilter"].as<std::string>());
+      m.TextureMagFilter = StringToTextureParameter(n["MagFilter"].as<std::string>());
+      m.TextureWrap = StringToTextureWrapParameter(n["WrapOption"].as<std::string>());
+      m.TextureFormat = StringToImageFormat(n["ImageFormat"].as<std::string>());
+    };
+    Register(std::move(t));
+  }
+}
+
+const AssetTypeInfo *AssetTypes::Get(AssetType type) {
+  for (const auto &t : s_Storage)
+    if (t->Type == type)
+      return t.get();
+  return nullptr;
+}
+
+const AssetTypeInfo *AssetTypes::FindByName(std::string_view name) {
+  for (const auto &t : s_Storage)
+    if (t->Name == name)
+      return t.get();
+  return nullptr;
+}
+
+const AssetTypeInfo *AssetTypes::FindBySourceExtension(std::string_view ext) {
+  const std::string e = NormalizeExtension(ext);
+  for (const auto &t : s_Storage)
+    if (std::find(t->SourceExtensions.begin(), t->SourceExtensions.end(), e) != t->SourceExtensions.end())
+      return t.get();
+  return nullptr;
+}
+
+const AssetTypeInfo *AssetTypes::FindByAssetExtension(std::string_view ext) {
+  const std::string e = NormalizeExtension(ext);
+  for (const auto &t : s_Storage)
+    if (t->AssetExtension == e)
+      return t.get();
+  return nullptr;
+}
+
+std::string AssetTypes::ToString(AssetType type) {
+  const AssetTypeInfo *t = Get(type);
+  return t ? t->Name : "None";
+}
+
+AssetType AssetTypes::FromString(std::string_view name) {
+  const AssetTypeInfo *t = FindByName(name);
+  return t ? t->Type : AssetType::None;
+}
+
+const std::vector<std::unique_ptr<AssetTypeInfo>> &AssetTypes::All() { return s_Storage; }
+
+} // namespace CatEngine

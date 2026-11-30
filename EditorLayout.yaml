@@ -1,7 +1,11 @@
 Panels:
-  - ID: 460289891
+  - ID: SceneHierarchyPanel
     IsOpen: true
-  - ID: 1102538908
+  - ID: InspectorPanel
     IsOpen: true
-  - ID: 1254897244
+  - ID: AssetBrowserPanel
     IsOpen: true
+  - ID: ConsolePanel
+    IsOpen: true
+  - ID: AtlasEditorPanel
+    IsOpen: false

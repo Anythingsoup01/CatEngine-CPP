@@ -3,23 +3,23 @@
 #include "CatEngine/Scene/Entity.h"
 namespace CatEngine {
 
-void DrawComponentsHelper(Entity selection);
+bool DrawComponentsHelper(Entity selection);
 
-void DrawTransformComponent(Entity selection);
-void DrawSpriteRendererComponent(Entity selection);
-void DrawCircleRendererComponent(Entity selection);
-void DrawCameraComponent(Entity selection);
-void DrawRigidbody2DComponent(Entity selection);
-void DrawBoxCollider2DComponent(Entity selection);
-void DrawCircleCollider2DComponent(Entity selection);
-void DrawScriptComponent(Entity selection);
+bool DrawTransformComponent(Entity selection);
+bool DrawSpriteRendererComponent(Entity selection);
+bool DrawCircleRendererComponent(Entity selection);
+bool DrawCameraComponent(Entity selection);
+bool DrawRigidbody2DComponent(Entity selection);
+bool DrawBoxCollider2DComponent(Entity selection);
+bool DrawCircleCollider2DComponent(Entity selection);
+bool DrawScriptComponent(Entity selection);
 
-void DrawCanvasComponent(Entity selection);
-void DrawCanvasGroupComponent(Entity selection);
-void DrawPanelComponent(Entity selection);
-void DrawButtonComponent(Entity selection);
-void DrawRectTransformComponent(Entity selection);
-void DrawSelectableComponent(Entity selection);
-void DrawEventListenerComponent(Entity selection);
+bool DrawCanvasComponent(Entity selection);
+bool DrawCanvasGroupComponent(Entity selection);
+bool DrawPanelComponent(Entity selection);
+bool DrawButtonComponent(Entity selection);
+bool DrawRectTransformComponent(Entity selection);
+bool DrawSelectableComponent(Entity selection);
+bool DrawEventListenerComponent(Entity selection);
 
 }

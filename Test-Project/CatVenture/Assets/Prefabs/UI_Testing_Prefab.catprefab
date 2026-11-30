@@ -82,6 +82,8 @@ Entities:
             Color: [1, 1, 1, 0.899999976]
             Texture: 0
             RaycastTarget: true
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 9963837735260762044
@@ -124,6 +126,8 @@ Entities:
             NormalColor: [1, 1, 1, 1]
             Texture: 0
             RaycastTarget: true
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: false
           SelectableComponent:
             Interactable: true

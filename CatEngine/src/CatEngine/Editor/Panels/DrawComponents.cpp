@@ -89,13 +89,17 @@ ComponentHeaderResult BeginComponent(Entity selection, const char *name, T &comp
   return header;
 }
 
+// Returns true when the user interacted with the component this frame
+// (edited a field, reset it, or removed it).
 template <typename T>
-void FinishComponent(Entity selection, T &component, bool edited,
+bool FinishComponent(Entity selection, T &component, bool edited,
                      const ComponentHeaderResult &header, const char *deletedName) {
+  const bool interacted = edited || header.Remove;
   if (edited)
     MarkComponentEdited(selection, component);
   if (header.Remove)
-    RemoveComponentTracked<T>(selection, deletedName);
+    RemoveComponentTracked<T>(selection, deletedName); // invalidates `component`
+  return interacted;
 }
 
 template <typename T>
@@ -195,6 +199,26 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas
     ImGui::EndDragDropTarget();
   }
 
+  if (ImGui::BeginItemTooltip()) {
+    float image_width = 64.0f;
+    float image_height = 64.0f;
+
+    // 2. Calculate available width inside the tooltip
+    float avail_width = ImGui::GetContentRegionAvail().x;
+
+    // 3. Offset the cursor if there is extra horizontal room
+    if (avail_width > image_width) {
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail_width - image_width) * 0.5f);
+    }
+
+    const SpriteFrame f = ResolveSpriteFrame(texture, atlas, region);
+    ImGui::Image((ImTextureID)(uint64_t)(f.Texture->GetRendererID()), {image_width, image_height}, ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
+    ImGui::Text("Preview 64x64");
+
+    ImGui::EndTooltip();
+  }
+
+
   if (hasValue) {
     ImGui::SameLine(0.0f, 4.0f);
     if (ImGui::Button("x##Clear", ImVec2(ImGui::GetFrameHeight(), 0.0f))) {
@@ -210,30 +234,33 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas
 }
 
 
-void DrawComponentsHelper(Entity selection) {
+// True if any drawer reported an interaction. |= (not ||) so every drawer still runs.
+bool DrawComponentsHelper(Entity selection) {
+  bool interacted = false;
   if (selection.HasComponent<RectTransformComponent>())
-    DrawRectTransformComponent(selection);
+    interacted |= DrawRectTransformComponent(selection);
   else
-    DrawTransformComponent(selection);
+    interacted |= DrawTransformComponent(selection);
 
-  DrawCanvasComponent(selection);
-  DrawCanvasGroupComponent(selection);
-  DrawPanelComponent(selection);
-  DrawButtonComponent(selection);
-  DrawSelectableComponent(selection);
-  DrawEventListenerComponent(selection);
-  DrawSpriteRendererComponent(selection);
-  DrawCircleRendererComponent(selection);
-  DrawCameraComponent(selection);
-  DrawRigidbody2DComponent(selection);
-  DrawBoxCollider2DComponent(selection);
-  DrawCircleCollider2DComponent(selection);
-  DrawScriptComponent(selection);
+  interacted |= DrawCanvasComponent(selection);
+  interacted |= DrawCanvasGroupComponent(selection);
+  interacted |= DrawPanelComponent(selection);
+  interacted |= DrawButtonComponent(selection);
+  interacted |= DrawSelectableComponent(selection);
+  interacted |= DrawEventListenerComponent(selection);
+  interacted |= DrawSpriteRendererComponent(selection);
+  interacted |= DrawCircleRendererComponent(selection);
+  interacted |= DrawCameraComponent(selection);
+  interacted |= DrawRigidbody2DComponent(selection);
+  interacted |= DrawBoxCollider2DComponent(selection);
+  interacted |= DrawCircleCollider2DComponent(selection);
+  interacted |= DrawScriptComponent(selection);
+  return interacted;
 }
 
-void DrawTransformComponent(Entity selection) {
+bool DrawTransformComponent(Entity selection) {
   if (!selection.HasComponent<TransformComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<TransformComponent>();
   bool edited = false;
@@ -257,12 +284,12 @@ void DrawTransformComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Transform");
+  return FinishComponent(selection, component, edited, header, "Transform");
 }
 
-void DrawRectTransformComponent(Entity selection) {
+bool DrawRectTransformComponent(Entity selection) {
   if (!selection.HasComponent<RectTransformComponent>())
-    return;
+    return false;
 
   const bool inCanvas = selection.GetScene()->IsUnderCanvas(selection);
   auto &component = selection.GetComponent<RectTransformComponent>();
@@ -313,12 +340,12 @@ void DrawRectTransformComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "RectTransform");
+  return FinishComponent(selection, component, edited, header, "RectTransform");
 }
 
-void DrawCanvasComponent(Entity selection) {
+bool DrawCanvasComponent(Entity selection) {
   if (!selection.HasComponent<CanvasComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<CanvasComponent>();
   bool edited = false;
@@ -371,12 +398,12 @@ void DrawCanvasComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Canvas");
+  return FinishComponent(selection, component, edited, header, "Canvas");
 }
 
-void DrawCanvasGroupComponent(Entity selection) {
+bool DrawCanvasGroupComponent(Entity selection) {
   if (!selection.HasComponent<CanvasGroupComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<CanvasGroupComponent>();
   bool edited = false;
@@ -398,12 +425,12 @@ void DrawCanvasGroupComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Canvas Group");
+  return FinishComponent(selection, component, edited, header, "Canvas Group");
 }
 
-void DrawPanelComponent(Entity selection) {
+bool DrawPanelComponent(Entity selection) {
   if (!selection.HasComponent<PanelComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<PanelComponent>();
   bool edited = false;
@@ -423,12 +450,12 @@ void DrawPanelComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Panel");
+  return FinishComponent(selection, component, edited, header, "Panel");
 }
 
-void DrawButtonComponent(Entity selection) {
+bool DrawButtonComponent(Entity selection) {
   if (!selection.HasComponent<ButtonVisualComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<ButtonVisualComponent>();
   bool edited = false;
@@ -448,12 +475,12 @@ void DrawButtonComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Button");
+  return FinishComponent(selection, component, edited, header, "Button");
 }
 
-void DrawSelectableComponent(Entity selection) {
+bool DrawSelectableComponent(Entity selection) {
   if (!selection.HasComponent<SelectableComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<SelectableComponent>();
   bool edited = false;
@@ -493,12 +520,12 @@ void DrawSelectableComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Selectable");
+  return FinishComponent(selection, component, edited, header, "Selectable");
 }
 
-void DrawEventListenerComponent(Entity selection) {
+bool DrawEventListenerComponent(Entity selection) {
   if (!selection.HasComponent<EventSystemComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<EventSystemComponent>();
   bool edited = false;
@@ -543,12 +570,12 @@ void DrawEventListenerComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Event System");
+  return FinishComponent(selection, component, edited, header, "Event System");
 }
 
-void DrawSpriteRendererComponent(Entity selection) {
+bool DrawSpriteRendererComponent(Entity selection) {
   if (!selection.HasComponent<SpriteRendererComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<SpriteRendererComponent>();
   bool edited = false;
@@ -564,23 +591,16 @@ void DrawSpriteRendererComponent(Entity selection) {
     if (ImGuiDraw::Vec1("Tiling Factor", component.TilingFactor, 0.1f, 0.0f, 100.0f))
       edited = true;
 
-    const SpriteFrame f = ResolveSpriteFrame(component.Texture, component.Atlas, component.AtlasRegion);
-    if (f.Texture && f.Texture->GetWidth() > 0) {
-      // size from f.PixelSize when f.FromAtlas, else the texture size
-      ImVec2 size = {f.PixelSize.x, f.PixelSize.y};
-      ImGui::Image((ImTextureID)(uint64_t)f.Texture->GetRendererID(), size,
-               ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
-    }
     ImGui::Spacing();
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Sprite Renderer");
+  return FinishComponent(selection, component, edited, header, "Sprite Renderer");
 }
 
-void DrawCircleRendererComponent(Entity selection) {
+bool DrawCircleRendererComponent(Entity selection) {
   if (!selection.HasComponent<CircleRendererComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<CircleRendererComponent>();
   bool edited = false;
@@ -597,12 +617,12 @@ void DrawCircleRendererComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Circle Renderer");
+  return FinishComponent(selection, component, edited, header, "Circle Renderer");
 }
 
-void DrawCameraComponent(Entity selection) {
+bool DrawCameraComponent(Entity selection) {
   if (!selection.HasComponent<CameraComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<CameraComponent>();
   bool edited = false;
@@ -709,12 +729,12 @@ void DrawCameraComponent(Entity selection) {
 
     ImGui::TreePop();
   }
-  FinishComponent(selection, component, edited, header, "Camera");
+  return FinishComponent(selection, component, edited, header, "Camera");
 }
 
-void DrawRigidbody2DComponent(Entity selection) {
+bool DrawRigidbody2DComponent(Entity selection) {
   if (!selection.HasComponent<Rigidbody2DComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<Rigidbody2DComponent>();
   bool edited = false;
@@ -736,12 +756,12 @@ void DrawRigidbody2DComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "Rigidbody2D");
+  return FinishComponent(selection, component, edited, header, "Rigidbody2D");
 }
 
-void DrawBoxCollider2DComponent(Entity selection) {
+bool DrawBoxCollider2DComponent(Entity selection) {
   if (!selection.HasComponent<BoxCollider2DComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<BoxCollider2DComponent>();
   bool edited = false;
@@ -763,12 +783,12 @@ void DrawBoxCollider2DComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "BoxCollider2D");
+  return FinishComponent(selection, component, edited, header, "BoxCollider2D");
 }
 
-void DrawCircleCollider2DComponent(Entity selection) {
+bool DrawCircleCollider2DComponent(Entity selection) {
   if (!selection.HasComponent<CircleCollider2DComponent>())
-    return;
+    return false;
 
   auto &component = selection.GetComponent<CircleCollider2DComponent>();
   bool edited = false;
@@ -788,7 +808,7 @@ void DrawCircleCollider2DComponent(Entity selection) {
     ImGui::TreePop();
   }
 
-  FinishComponent(selection, component, edited, header, "CircleCollider2D");
+  return FinishComponent(selection, component, edited, header, "CircleCollider2D");
 }
 void DrawRuntimeScriptVector(const ScriptField &field, const int &index,
                              void *elementPtr, Ref<Scene> context) {
@@ -1577,6 +1597,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : VectorBuffer());
 
       uint64_t count = data.GetCount();
+      bool interacted = false;
       if (count != 0) {
         std::string label = field.Name;
         if (ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth)) {
@@ -1586,7 +1607,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
               DrawEditTimeScriptVector(field, i, elementPtr, context,
                                        selection)) {
               getOrCreateInstance().SetVectorValue(data.Data);
-              return true;
+              interacted = true;
             }
           }
 
@@ -1617,6 +1638,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         return true;
       }
       ImGui::EndDisabled();
+      return interacted;
       break;
     }
     case DataType::Entity: {
@@ -1632,15 +1654,17 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       labelName.append(" (" + field.TypeName + ")");
 
       ImGuiDraw::DataField(field.Name, labelName);
+      bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload =
           ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
           UUID droppedEntityID = *(UUID *)payload->Data;
           getOrCreateInstance().SetValue(droppedEntityID.uuid());
-          return true;
+          interacted = true;
         }
         ImGui::EndDragDropTarget();
       }
+      return interacted;
       break;
     }
     case DataType::Texture2D: {
@@ -1661,6 +1685,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       label.append(" (" + field.TypeName + ")");
 
       ImGuiDraw::DataField(field.Name, label);
+      bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload =
           ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
@@ -1685,11 +1710,12 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
 
           if (metaData.Type == AssetType::Texture2D) {
             getOrCreateInstance().SetValue(value);
-            return true;
+            interacted = true;
           }
         }
         ImGui::EndDragDropTarget();
       }
+      return interacted;
       break;
     }
     case DataType::Prefab: {
@@ -1710,6 +1736,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       label.append(" (" + field.TypeName + ")");
 
       ImGuiDraw::DataField(field.Name, label);
+      bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
           const char *raw_str = static_cast<const char *>(payload->Data);
@@ -1733,11 +1760,12 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
 
           if (metaData.Type == AssetType::Prefab) {
             getOrCreateInstance().SetValue(value);
-            return true;
+            interacted = true;
           }
         }
         ImGui::EndDragDropTarget();
       }
+      return interacted;
       break;
     }
     case DataType::ScriptComponent: {
@@ -1790,6 +1818,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         ImGui::PopStyleColor();
       }
 
+      bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload =
           ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
@@ -1810,21 +1839,22 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
 
             if (matchesScript) {
               getOrCreateInstance().SetValue(droppedEntityID);
-              return true;
+              interacted = true;
             }
           }
         }
         ImGui::EndDragDropTarget();
       }
+      return interacted;
       break;
     }
   }
   return false;
 }
 
-void DrawScriptComponent(Entity selection) {
+bool DrawScriptComponent(Entity selection) {
   if (!selection.HasComponent<ScriptComponentContainer>()) {
-    return;
+    return false;
   }
 
   auto &component = selection.GetComponent<ScriptComponentContainer>();
@@ -1840,6 +1870,7 @@ void DrawScriptComponent(Entity selection) {
   int idx = 0;
 
   std::vector<int> scriptsToRemove;
+  bool interacted = false;
 
   for (auto &sc : component.Scripts) {
     int currentIdx = idx++;
@@ -1854,10 +1885,14 @@ void DrawScriptComponent(Entity selection) {
     const bool isChild = selection.GetComponent<RelationshipComponent>().Parent != 0;
     auto header = DrawComponentHeader("Script", typeid(ScriptComponentContainer).hash_code(),
                                       sc.PrefabDirty, sc.EditDirty, isChild);
-    if (header.Reset)
+    if (header.Reset) {
       sc = ScriptComponent();
-    if (header.Remove)
+      interacted = true;
+    }
+    if (header.Remove) {
       scriptsToRemove.push_back(currentIdx);
+      interacted = true;
+    }
 
     const bool open = header.Open;    ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();
@@ -1876,11 +1911,13 @@ void DrawScriptComponent(Entity selection) {
     if (ImGui::BeginPopup("ScriptSettingsPopup")) {
       if (ImGui::MenuItem("Reset")) {
         sc = ScriptComponent();
+        interacted = true;
         ImGui::CloseCurrentPopup();
       }
       ImGui::Separator();
       if (ImGui::MenuItem("Remove Component")) {
         scriptsToRemove.push_back(idx - 1);
+        interacted = true;
         ImGui::CloseCurrentPopup();
       }
       ImGui::EndPopup();
@@ -1907,6 +1944,7 @@ void DrawScriptComponent(Entity selection) {
 
       std::string prevClassName = sc.ClassName;
       if (ImGuiDraw::Combo("Script", sc.ClassName, classes)) {
+        interacted = true;
 
         if (prevClassName != sc.ClassName) {
           for (auto it = component.LoadedScriptNames.begin();
@@ -1937,7 +1975,8 @@ void DrawScriptComponent(Entity selection) {
         const auto &fields = scriptInstance->GetScriptClass()->GetFields();
 
         for (const auto &[_, field] : fields) {
-          DrawRuntimeScriptComponents(field, scriptInstance, context);
+          if (DrawRuntimeScriptComponents(field, scriptInstance, context))
+            interacted = true;
         }
         ImGui::TreePop();
         ImGui::PopID();
@@ -1963,6 +2002,7 @@ void DrawScriptComponent(Entity selection) {
       }
       ImGui::TreePop();
       if (edited) {
+        interacted = true;
         component.EditDirty = true;
         sc.EditDirty = true;
         auto &rc = selection.GetComponent<RelationshipComponent>();
@@ -1983,6 +2023,7 @@ void DrawScriptComponent(Entity selection) {
     osc.DeletedComponents.push_back(component.Scripts[*it].ClassName);
     selection.RemoveScriptComponent(*it);
   }
+  return interacted;
 }
 
 } // namespace CatEngine

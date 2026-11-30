@@ -107,8 +107,7 @@ void PrefabManager::CreateNewPrefab(const std::filesystem::path &targetDirectory
   Ref<Prefab> newPrefab = CreateRef<Prefab>();
   auto scene = newPrefab->GetScene();
   scene->CreateEntity("New Entity");
-  PrefabSerializer serializer(newPrefab);
-  serializer.Serialize(prefabPath);
+  PrefabSerializer::Serialize(prefabPath, newPrefab);
 
   std::filesystem::path relativePath = std::filesystem::relative(prefabPath, Project::GetAssetDirectory());
   Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(relativePath);
@@ -131,8 +130,7 @@ void PrefabManager::CreateNewPrefabFromEntity(Entity e, const std::filesystem::p
   }
 
   Ref<Prefab> newPrefab = CreateRef<Prefab>();
-  PrefabSerializer serializer(newPrefab);
-  serializer.Serialize(prefabPath, e);
+  PrefabSerializer::Serialize(prefabPath, newPrefab, e);
 
   std::filesystem::path relativePath = std::filesystem::relative(prefabPath, Project::GetAssetDirectory());
   Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(relativePath);
@@ -194,14 +192,13 @@ void PrefabManager::ApplyOverridesToPrefab(const AssetHandle &prefabID, Entity r
   // Save updated prefab asset & bump LastUpdated metadata so other instances don't re-pull stale state
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   Asset::MetaData &metaData = assetManager->GetMetaData(prefabID);
-  PrefabSerializer serializer(prefab);
-  serializer.Serialize(metaData.SourceFilePath);
+  PrefabSerializer::Serialize(metaData.SourceFilePath, prefab);
 
   Project::GetActive()->GetEditorAssetManager()->SerializeAsset(prefabID);
 
   if (rootSceneEntity.HasComponent<PrefabLinkComponent>()) {
     Asset::MetaData &metaData = assetManager->GetMetaData(prefabID);
-    rootSceneEntity.GetComponent<PrefabLinkComponent>().LastKnownUpdate = metaData.LastUpdated;
+    rootSceneEntity.GetComponent<PrefabLinkComponent>().LastKnownVersion = metaData.Version;
   }
 }
 

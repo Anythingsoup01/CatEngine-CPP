@@ -40,8 +40,7 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
   auto &activeProject = Project::GetActive();
   auto assetManager = activeProject->GetEditorAssetManager();
 
-  const Asset::MetaData &sceneMetaData =
-      assetManager->GetMetaData(m_Context->m_Handle);
+  const Asset::MetaData &sceneMetaData = assetManager->GetMetaData(m_Context->GetAssetHandle());
   bool is_Prefab = sceneMetaData.Type == AssetType::Prefab;
   std::string projName = Project::GetConfig().Name;
 
@@ -61,7 +60,7 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
         activeProject->GetOpenScenes();
     for (auto it = openedScenes.rbegin(); it != openedScenes.rend(); ++it) {
       AssetHandle handle = *it;
-      if (handle == m_Context->m_Handle)
+      if (handle == m_Context->GetAssetHandle())
         continue;
 
       const Asset::MetaData &metaData = assetManager->GetMetaData(handle);

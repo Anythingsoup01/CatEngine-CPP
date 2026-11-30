@@ -24,6 +24,8 @@ public:
 
   virtual void OpenScene(const AssetHandle &handle) override;
   virtual void OpenPreviousScene() override;
+
+  virtual void RequestSceneChange(std::function<void()> action) override;
 private:
   bool OnWindowResize(WindowResizeEvent &e);
   bool OnKeyPressed(KeyPressedEvent &e);
@@ -44,6 +46,8 @@ private:
   void UI_Gizmos();
   void UI_Toolbar();
   void UI_MenuBar();
+
+  void SetEditorScene(AssetHandle handle, const Ref<Scene> &scene, bool isPrefab);
 
   void SaveSceneAs();
   void SaveScene();
@@ -75,6 +79,9 @@ private:
   void BeginUIDrag(Entity selected);
   void UpdateUIDrag();
   void EndUIDrag() { m_UIDrag = {}; }
+
+  void DrawUnsavedChangesPopup();
+
 private:
 
   struct UIDragState {
@@ -109,6 +116,9 @@ private:
   Ref<Scene> m_SimulationScene;
   Ref<Scene> m_EditorScene;
   Ref<Prefab> m_LoadedPrefab;
+
+  std::function<void()> m_PendingSceneChange;
+  bool m_OpenUnsavedPopup = false;
 
   AssetHandle m_CurrentSceneHandle = 0;
 
