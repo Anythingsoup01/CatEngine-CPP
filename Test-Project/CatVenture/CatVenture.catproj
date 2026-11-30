@@ -12,8 +12,8 @@ Project:
   ShowAllGizmos: false
   SceneCameras:
     - AssetHandle: 7495987576117382183
-      FocalPoint: [2.25705791, 0.212985024, -0.0104942322]
-      Distance: 36.5951195
+      FocalPoint: [2.75383663, 1.51186442, -0.0104942322]
+      Distance: 27.3035011
       Pitch: 0
       Yaw: 0
       View3D: false

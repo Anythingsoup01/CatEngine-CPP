@@ -4,6 +4,7 @@
 
 #include "CatEngine/Core/Diagnostics.h"
 #include "CatEngine/Core/LoadingScreen.h"
+#include "CatEngine/Scene/SceneSerializer.h"
 #include "CatEngine/Scripting/EditorScripting.h"
 #include "CatEngine/Scene/SceneSnapshot.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
@@ -1058,7 +1059,12 @@ void EditorLayer::UI_Viewport() {
       BringWindowToFront("Viewport");
       m_FocusWindowPending = nullptr;
     }
-    ImGui::Begin("Viewport");
+    // Never scrolls: the image fills the window exactly, and overlays' zero-size marker items
+    // (cursor resets after the tool strip, gizmo and handles) would otherwise add a few pixels
+    // of item spacing below it and a scrollbar.
+    ImGui::Begin("Viewport", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::SetScrollX(0.0f); // (one scrolled before stays put otherwise)
+    ImGui::SetScrollY(0.0f);
     m_SceneViewportPanel.OnImGuiRender();
     if (ImGui::BeginDragDropTarget()) {
       // A prefab being dragged over: show it in place before it's dropped.
@@ -1135,7 +1141,12 @@ void EditorLayer::UI_Viewport() {
       BringWindowToFront("Main Camera (preview)");
       m_FocusWindowPending = nullptr;
     }
-    ImGui::Begin("Main Camera (preview)");
+    // Never scrolls: the image fills the window exactly, and overlays' zero-size marker items
+    // (cursor resets after the tool strip, gizmo and handles) would otherwise add a few pixels
+    // of item spacing below it and a scrollbar.
+    ImGui::Begin("Main Camera (preview)", nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::SetScrollX(0.0f); // (one scrolled before stays put otherwise)
+    ImGui::SetScrollY(0.0f);
     m_SceneCameraPanel.OnImGuiRender();
     ImGui::End();
   }
@@ -1674,6 +1685,14 @@ void EditorLayer::OpenScene(const AssetHandle &handle) {
   }
 
   LoadingScreen::Scope loading("Loading " + assetManager->GetMetaData(handle).AssetName);
+  // Its fonts are baked here too (they'd otherwise bake on the first frame that draws text);
+  // planned unless this is part of a bigger job (opening the project) that counted it already.
+  std::vector<AssetHandle> sceneFonts;
+  {
+    const size_t steps = PlanSceneLoad(handle, sceneFonts);
+    if (!LoadingScreen::HasPlan())
+      LoadingScreen::SetPlan(steps);
+  }
   Ref<Scene> readOnlyScene = nullptr;
   Ref<Asset> asset = Project::GetActive()->GetEditorAssetManager()->GetAsset(handle);
   switch (asset->GetType()) {
@@ -1700,6 +1719,7 @@ void EditorLayer::OpenScene(const AssetHandle &handle) {
   SetEditorScene(handle, newScene, m_LoadedPrefab != nullptr);
   m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(handle);
   RestoreSceneCamera();
+  PreloadFonts(sceneFonts);
 }
 
 void EditorLayer::StoreSceneCamera() {
@@ -2383,6 +2403,7 @@ void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
     return;
   }
   LoadingScreen::Scope loading("Opening " + filePath.stem().string());
+  LoadingScreen::SetPlan(1); // the project file, until the rest is known
   // Nothing from the previous project carries over: copied entities belong to its scenes.
   m_Clipboard.clear();
   if (m_DragPreview.Entity)
@@ -2391,6 +2412,20 @@ void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
   if (Project::Load(filePath)) {
     m_CurrentProjectPath = filePath;
     m_ProjectActive = true;
+
+    // Everything opening involves, counted before any of it runs, so the bar is the whole job:
+    // the start scene's entities and the fonts it needs baked, then the scripts to compile.
+    {
+      size_t steps = 1; // the project and its asset registry (done)
+      std::vector<AssetHandle> fonts;
+      const auto &openScenes = Project::GetConfig().OpenScenes;
+      if (!openScenes.empty() && AssetManager::IsAssetHandleValid(openScenes.back()))
+        steps += PlanSceneLoad(openScenes.back(), fonts);
+      else
+        steps += 1; // a new sample scene
+      steps += ScriptEngine::GetMutable().PlanLoadWork();
+      LoadingScreen::SetPlan(steps, 1);
+    }
     Ref<AssetBrowserPanel> assetBrowser = m_PanelManager->GetPanel<AssetBrowserPanel>("AssetBrowserPanel");
     assetBrowser->SetCurrentDirectory(Project::GetConfig().LastLoadedAssetPath);
     auto &scenes = Project::GetConfig().OpenScenes;
@@ -3293,6 +3328,37 @@ void EditorLayer::OpenNewInspector() {
   inspector->SetWindowName("Inspector " + std::to_string(number) + "##" + id, /*closable*/ true);
   inspector->SetSceneContext(m_CurrentScene);
   inspector->UpdateEntitySelection();
+}
+
+size_t EditorLayer::PlanSceneLoad(AssetHandle scene, std::vector<AssetHandle> &fonts) {
+  fonts.clear();
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  if (!assetManager || !AssetManager::IsAssetHandleValid(scene))
+    return 0;
+  const Asset::MetaData &meta = assetManager->GetMetaData(scene);
+  if (meta.Type != AssetType::Scene)
+    return 0; // prefabs report their own progress as they load
+  std::vector<AssetHandle> used;
+  const size_t inFile = SceneSerializer::PlanLoad(Project::GetAssetDirectory() / meta.SourceFilePath, used);
+  // A scene already in memory isn't read from disk again: only its fonts may be left to do.
+  const size_t entities = assetManager->IsAssetLoaded(scene) ? 0 : inFile;
+  for (AssetHandle font : used) {
+    if (!font)
+      font = assetManager->GetDefaultFont();
+    if (font && !assetManager->IsAssetLoaded(font) && std::find(fonts.begin(), fonts.end(), font) == fonts.end())
+      fonts.push_back(font);
+  }
+  return entities + fonts.size();
+}
+
+void EditorLayer::PreloadFonts(const std::vector<AssetHandle> &fonts) {
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  if (!assetManager)
+    return;
+  for (AssetHandle font : fonts) {
+    LoadingScreen::Step("Rebaking " + assetManager->GetMetaData(font).AssetName);
+    assetManager->GetAsset(font); // baked and cached now, not on the first frame that draws text
+  }
 }
 
 void EditorLayer::BringWindowToFront(const char *name) {

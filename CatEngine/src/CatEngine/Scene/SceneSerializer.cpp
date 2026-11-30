@@ -775,8 +775,13 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
   if (nameComponent) {
     name = nameComponent["Name"].as<std::string>();
   }
-  if (s_EntitiesTotal > 0)
-    LoadingScreen::Progress(++s_EntitiesLoaded, s_EntitiesTotal, "Loading " + (name.empty() ? std::string("entity") : name));
+  if (s_EntitiesTotal > 0) {
+    const std::string what = "Loading " + (name.empty() ? std::string("entity") : name);
+    if (LoadingScreen::HasPlan())
+      LoadingScreen::Step(what); // counted in the plan (PlanLoad)
+    else
+      LoadingScreen::Progress(++s_EntitiesLoaded, s_EntitiesTotal, what);
+  }
 
   Entity deserializedEntity = scene->CreateEntityWithUUID(uuid, name, parent);
 
@@ -1234,6 +1239,32 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
       DeserializeEntity(child, uuid, scene);
     }
   }
+}
+
+static void CollectFonts(const YAML::Node &entity, std::vector<AssetHandle> &fonts) {
+  for (const char *key : {"TextComponent", "DropdownComponent"})
+    if (auto component = entity[key])
+      fonts.push_back(component["Font"].as<AssetHandle>(AssetHandle(0)));
+  if (auto rel = entity["RelationshipComponent"])
+    for (const auto &child : rel["Children"])
+      if (child.IsMap())
+        CollectFonts(child, fonts);
+}
+
+size_t SceneSerializer::PlanLoad(const std::filesystem::path &path, std::vector<AssetHandle> &fonts) {
+  YAML::Node data;
+  try {
+    data = YAML::LoadFile(path);
+  } catch (const YAML::Exception &) {
+    return 0;
+  }
+  size_t entities = 0;
+  if (auto list = data["Entities"])
+    for (const auto &entity : list) {
+      entities += CountEntities(entity);
+      CollectFonts(entity, fonts);
+    }
+  return entities;
 }
 
 bool SceneSerializer::Deserialize(const std::filesystem::path &filepath, Ref<Scene> scene) {

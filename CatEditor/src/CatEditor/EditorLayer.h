@@ -140,6 +140,11 @@ private:
   void EndDragPreview(bool keep);
   void BringWindowToFront(const char *name); // selects its dock tab and focuses it
   void OpenNewInspector();                    // Window > New Inspector
+
+  // Loading-screen planning: the steps loading this scene takes (its entities, and the fonts it
+  // uses that aren't baked yet, listed in `fonts`), and baking those fonts as steps.
+  size_t PlanSceneLoad(AssetHandle scene, std::vector<AssetHandle> &fonts);
+  void PreloadFonts(const std::vector<AssetHandle> &fonts);
   int m_InspectorCount = 1;                   // for naming the next one ("Inspector 2"...)
   void RunScriptCallback(void (*function)()); // a menu/toolbar function, recorded for undo
   bool WorldToScreen(const glm::vec3 &world, glm::vec2 &screen);

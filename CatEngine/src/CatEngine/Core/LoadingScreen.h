@@ -6,8 +6,12 @@ namespace CatEngine {
 // (opening a project, loading a scene). It draws its own frames while the work runs:
 //
 //   LoadingScreen::Scope loading("Opening " + name);   // shows it (scopes nest)
-//   LoadingScreen::Status("Rebaking " + fontName);      // what's happening now
-//   LoadingScreen::Progress(i, count, "Loading " + entityName);  // with a real percentage
+//   LoadingScreen::SetPlan(steps);                      // everything that will be done, counted first
+//   LoadingScreen::Step("Rebaking " + fontName);        // one step done: the bar moves
+//   LoadingScreen::Status("...");                       // just the text
+//
+// The plan belongs to the outermost scope: work started inside it (a scene loaded while a
+// project opens) checks HasPlan() and only steps, since it was counted already.
 //
 // Status/Progress do nothing when no scope is open, so code that also runs during normal
 // editing (font baking, scene deserialization) can report unconditionally.
@@ -28,7 +32,12 @@ public:
 
   // Text under the bar; the bar keeps its progress (or animates if there's none).
   static void Status(const std::string &text);
-  // A determinate step: done of total, with what's being done.
+  // The whole job's size in steps (replacing any earlier plan); `done` already finished.
+  static void SetPlan(size_t total, size_t done = 0);
+  static bool HasPlan();
+  // One planned step, with what it is. Without a plan it only sets the text.
+  static void Step(const std::string &text);
+  // Done of total for work that wasn't planned (ignored while a plan is running).
   static void Progress(size_t done, size_t total, const std::string &text);
 
   static bool IsActive();

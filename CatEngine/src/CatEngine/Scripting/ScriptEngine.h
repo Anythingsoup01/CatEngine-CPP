@@ -205,6 +205,9 @@ public:
   ScriptEngine();
 
   void Init();
+  // The steps Init will take (scripts to compile, linking, reading their types), for a loading
+  // screen's plan. Points the compiler at the open project.
+  size_t PlanLoadWork();
   void Shutdown();
 
   void SetSceneContext(Ref<Scene> scene);
@@ -313,7 +316,8 @@ private:
   void CapyShutdown();
 
   Ref<Capybara::CapyObject> InstantiateClass(const std::string_view &className);
-  void LoadBinaryClasses();
+  // reloadLibrary = false: the library was just loaded (Init); only the class table is built.
+  void LoadBinaryClasses(bool reloadLibrary = true);
 
   void OnUpdateEntity(Entity e, float ts);
   void OnFixedUpdateEntity(Entity e, float ts);

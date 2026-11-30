@@ -18,6 +18,7 @@ struct LoadingState {
   std::vector<std::string> Titles; // open scopes, outermost first
   std::string StatusText;
   size_t Done = 0, Total = 0; // Total 0 = no known progress (the bar animates)
+  bool Planned = false;       // Total is the whole job's (SetPlan), not one phase's
   double LastFrame = -1.0;
   ImGuiContext *Context = nullptr; // its own ImGui context: loads can start mid-frame
 };
@@ -32,9 +33,10 @@ void LoadingScreen::Begin(const std::string &title) {
   if (s_Loading.Titles.empty()) {
     s_Loading.StatusText.clear();
     s_Loading.LastFrame = -1.0;
+    s_Loading.Done = s_Loading.Total = 0;
+    s_Loading.Planned = false;
   }
   s_Loading.Titles.push_back(title);
-  s_Loading.Done = s_Loading.Total = 0;
   RenderIfDue(/*force*/ true);
 }
 
@@ -42,9 +44,10 @@ void LoadingScreen::End() {
   if (s_Loading.Titles.empty())
     return;
   s_Loading.Titles.pop_back();
-  s_Loading.Done = s_Loading.Total = 0;
-  if (!s_Loading.Titles.empty())
-    s_Loading.StatusText.clear();
+  if (s_Loading.Titles.empty()) {
+    s_Loading.Done = s_Loading.Total = 0;
+    s_Loading.Planned = false;
+  }
 }
 
 void LoadingScreen::Status(const std::string &text) {
@@ -54,9 +57,34 @@ void LoadingScreen::Status(const std::string &text) {
   RenderIfDue(false);
 }
 
+void LoadingScreen::SetPlan(size_t total, size_t done) {
+  if (s_Loading.Titles.empty())
+    return;
+  s_Loading.Total = total;
+  s_Loading.Done = std::min(done, total);
+  s_Loading.Planned = total > 0;
+  RenderIfDue(/*force*/ true);
+}
+
+bool LoadingScreen::HasPlan() { return !s_Loading.Titles.empty() && s_Loading.Planned; }
+
+void LoadingScreen::Step(const std::string &text) {
+  if (s_Loading.Titles.empty())
+    return;
+  s_Loading.StatusText = text;
+  if (s_Loading.Planned)
+    s_Loading.Done = std::min(s_Loading.Done + 1, s_Loading.Total); // a miscount never overshoots
+  RenderIfDue(false);
+}
+
 void LoadingScreen::Progress(size_t done, size_t total, const std::string &text) {
   if (s_Loading.Titles.empty())
     return;
+  if (s_Loading.Planned) { // the plan's bar wins; just the text
+    s_Loading.StatusText = text;
+    RenderIfDue(false);
+    return;
+  }
   s_Loading.Done = done;
   s_Loading.Total = total;
   s_Loading.StatusText = text;

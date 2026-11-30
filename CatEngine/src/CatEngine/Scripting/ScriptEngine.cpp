@@ -92,7 +92,19 @@ void ScriptEngine::Init() {
 
   CapyInit();
 
-  LoadBinaryClasses();
+  LoadBinaryClasses(/*reloadLibrary*/ false); // CapyInit just loaded it
+}
+
+size_t ScriptEngine::PlanLoadWork() {
+  Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
+  Capybara::Capybara::SetExternalLibrary(Application::Get().GetMainPath() / "build/CatScriptCore/libCatScriptCore.so",
+                                         Application::Get().GetMainPath() / "CatScriptCore/src");
+  Capybara::Jit::SetSourcePath(Project::GetAssetDirectory());
+  if (!Capybara::Jit::HasSourceFiles())
+    return 0;
+  bool willLink = false;
+  const int compile = Capybara::Jit::CountOutdated(&willLink);
+  return (size_t)compile + (willLink ? 1 : 0) + 1; // + reading the script types
 }
 
 void ScriptEngine::Shutdown() {
@@ -841,7 +853,12 @@ void ScriptEngine::CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID) {
 void ScriptEngine::CapyInit() {
   Capybara::Capybara::Init();
   Capybara::Jit::SetDiagnosticCallback(CollectDiagnostic);
-  Capybara::Jit::SetProgressCallback([](const std::string &step) { LoadingScreen::Status(step); });
+  // Compiling / linking / reading types: each a step of the loading screen's plan (PlanLoadWork).
+  Capybara::Jit::SetProgressCallback([](const std::string &step) { LoadingScreen::Step(step); });
+
+  // Another project's scripts may be loaded: what points into them goes before they're unloaded.
+  ClearEditorInstances();
+  EditorScripting::OnScriptsUnloading();
 
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(
@@ -856,14 +873,15 @@ void ScriptEngine::CapyInit() {
 
 void ScriptEngine::CapyShutdown() { Capybara::Capybara::Shutdown(); }
 
-void ScriptEngine::LoadBinaryClasses() {
+void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
   // Everything that points into the old library goes first.
   ClearEditorInstances();
-  EditorScripting::OnScriptsUnloading();
   s_ScriptData->ContextMenus.clear();
   s_ScriptData->EntityClasses.clear();
-  Capybara::Capybara::ReloadLibrary(Project::GetAssetDirectory() /
-                                    ".capy/CapyRuntimeLib.so");
+  if (reloadLibrary) {
+    EditorScripting::OnScriptsUnloading(); // (a fresh load re-registers them)
+    Capybara::Capybara::ReloadLibrary(Project::GetAssetDirectory() / ".capy/CapyRuntimeLib.so");
+  }
 
   const auto &capyClasses = Capybara::Capybara::GetClasses();
 

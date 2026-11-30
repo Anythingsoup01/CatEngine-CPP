@@ -17,6 +17,9 @@ public:
   // Whole-scene entry points. These are what AssetTypeInfo and the editor call.
   static bool Serialize(const std::filesystem::path &path, const Ref<Scene> &scene);
   static bool Deserialize(const std::filesystem::path &path, Ref<Scene> scene);
+  // What loading the file involves, for a loading screen's plan: its entity count, and the fonts
+  // its Text/Dropdown components use (0 = the default font).
+  static size_t PlanLoad(const std::filesystem::path &path, std::vector<AssetHandle> &fonts);
 
   // Per-entity, so prefabs and tools can reuse them.
   // includeChildren = false writes the child list as bare IDs instead of nested entities.
