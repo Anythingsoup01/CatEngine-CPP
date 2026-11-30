@@ -17,7 +17,8 @@ namespace CatEngine {
 struct UICallableMethod {
   std::string Name;
   UIArgType Argument = UIArgType::None;
-  std::string Signature; // as demangled, for display, e.g. "Open(float)"
+  bool ByReference = false; // const T& parameter: passed as a pointer to the value
+  std::string Signature;    // for display, e.g. "Open(float)", "ApplyHealth(const float&)"
 };
 
 enum class CollisionType {
@@ -39,11 +40,16 @@ public:
   Ref<Capybara::CapyObject::Instance> Instantiate(UUID entityID);
   void Destroy(Ref<Capybara::CapyObject::Instance> instance);
 
+  // Arguments are passed on as decayed copies. Capybara picks each libffi type from the
+  // deduced argument type and treats any reference as a pointer, so forwarding a named
+  // `float ts` (deduced float&) sent its address in an integer register and the script read
+  // garbage from xmm0. A prvalue deduces as the plain type. To pass a const& parameter, pass a
+  // pointer to the value explicitly.
   template <typename Ret, typename... Args>
   Ret InvokeMethod(const std::string &methodName,
                    Ref<Capybara::CapyObject::Instance> instance,
                    Args &&...args) {
-    return instance->Invoke<Ret>(methodName, m_ClassObject.get(), std::forward<Args>(args)...);
+    return instance->Invoke<Ret>(methodName, m_ClassObject.get(), static_cast<std::decay_t<Args>>(args)...);
   }
 
   const char *GetClassName() const { return m_ClassName.c_str(); }
@@ -200,6 +206,10 @@ public:
   std::vector<std::string> GetScriptClassNames();
   // Calls `method` on the entity's live `className` script. False if it isn't there.
   bool InvokeUICall(Entity e, const std::string &className, const std::string &method, const UIArgument &arg);
+
+  // Types declared by CatScriptCore (components, Object, the *Proxy helpers...). They are
+  // reflected out of the script library like any class, but they aren't scripts.
+  bool IsEngineScriptType(const std::string &name) const { return m_EngineTypeNames.contains(name); }
   bool HasUIHandler(Entity e, uint32_t eventBits);
 
   // Call a public method on one named script. Returns whether it was called.
@@ -272,6 +282,9 @@ private:
 
 private:
   static inline ScriptEngine *s_Instance;
+
+  std::unordered_set<std::string> m_EngineTypeNames;
+  std::unordered_map<std::string, std::vector<UICallableMethod>> m_CallableMethodCache; // per class, until reload
 
   std::vector<std::function<void()>> m_CommandQueue;
   std::mutex m_CommandQueueMutex;

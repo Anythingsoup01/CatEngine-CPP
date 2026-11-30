@@ -14,6 +14,8 @@
 #include <Capybara/JIT/JIT.h>
 
 #include <cxxabi.h>
+#include <fstream>
+#include <regex>
 #include <dlfcn.h>
 
 namespace CatEngine {
@@ -162,9 +164,10 @@ bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
   return consumed;
 }
 
-// The parameter list of a method from its symbol. Capybara keeps only the bare name, but every
-// method keeps its resolved address, and dladdr maps that back to the mangled symbol.
-static std::string MethodParameters(void *symbol) {
+// The full demangled name of a method ("CatRuntime::PlayerController::ApplyHealth(float const&)").
+// Capybara keeps only the bare name, but every method keeps its resolved address, and dladdr
+// maps that back to the mangled symbol.
+static std::string DemangledSymbol(void *symbol) {
   Dl_info info{};
   if (!symbol || !dladdr(symbol, &info) || !info.dli_sname)
     return {};
@@ -174,20 +177,40 @@ static std::string MethodParameters(void *symbol) {
     return {};
   std::string full = demangled;
   std::free(demangled);
-  const size_t open = full.find('(');
-  const size_t close = full.rfind(')');
-  return (open != std::string::npos && close != std::string::npos && close > open)
-             ? full.substr(open, close - open + 1)
-             : std::string();
+  return full;
 }
 
-static bool ParseUIArgument(const std::string &params, UIArgType &out) {
+// Splits "A::B::Owner::Method(params) const" into the owner class and "(params)".
+static bool SplitSignature(const std::string &full, std::string &owner, std::string &params) {
+  const size_t open = full.find('(');
+  const size_t close = full.rfind(')');
+  if (open == std::string::npos || close == std::string::npos || close < open)
+    return false;
+  params = full.substr(open, close - open + 1);
+  const std::string scoped = full.substr(0, open);     // "A::B::Owner::Method"
+  const size_t methodSep = scoped.rfind("::");
+  if (methodSep == std::string::npos)
+    return false;
+  const std::string scope = scoped.substr(0, methodSep); // "A::B::Owner"
+  const size_t ownerSep = scope.rfind("::");
+  owner = ownerSep == std::string::npos ? scope : scope.substr(ownerSep + 2);
+  return true;
+}
+
+// The parameter shapes an event call can marshal: nothing, or one bool/int/float by value or by
+// const&, or one std::string by const&. A const& is passed as the address of the value.
+static bool ParseUIArgument(const std::string &params, UIArgType &out, bool &byRef) {
+  byRef = false;
   if (params == "()" || params == "(void)") { out = UIArgType::None; return true; }
   if (params == "(bool)")  { out = UIArgType::Bool; return true; }
   if (params == "(int)")   { out = UIArgType::Int; return true; }
   if (params == "(float)") { out = UIArgType::Float; return true; }
+  byRef = true;
+  if (params == "(bool const&)")  { out = UIArgType::Bool; return true; }
+  if (params == "(int const&)")   { out = UIArgType::Int; return true; }
+  if (params == "(float const&)") { out = UIArgType::Float; return true; }
 
-  // One std::string const& parameter, passed as a pointer. libstdc++ spells it
+  // libstdc++ spells std::string as
   // "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&",
   // so only commas outside template brackets separate parameters.
   int depth = 0;
@@ -204,15 +227,37 @@ static bool ParseUIArgument(const std::string &params, UIArgType &out) {
   return false;
 }
 
+// Every class/struct name declared in CatScriptCore's headers, macro bodies included (that is
+// where the *Proxy helpers are spelled out).
+static std::unordered_set<std::string> CollectEngineTypeNames(const std::filesystem::path &includeDir) {
+  std::unordered_set<std::string> names;
+  static const std::regex decl(R"(\b(?:class|struct)\s+(?:__attribute__\s*\(\(.*?\)\)\s*)?([A-Za-z_]\w*))");
+  std::error_code ec;
+  for (const auto &entry : std::filesystem::recursive_directory_iterator(includeDir, ec)) {
+    const auto ext = entry.path().extension();
+    if (!entry.is_regular_file() || (ext != ".h" && ext != ".hpp"))
+      continue;
+    std::ifstream in(entry.path());
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), decl); it != std::sregex_iterator(); ++it)
+      names.insert((*it)[1].str());
+  }
+  return names;
+}
+
 std::vector<UICallableMethod> ScriptEngine::GetUICallableMethods(const std::string &className) {
+  if (auto cached = m_CallableMethodCache.find(className); cached != m_CallableMethodCache.end())
+    return cached->second;
+
   std::vector<UICallableMethod> out;
   Ref<ScriptClass> cls = GetScriptClass(className.c_str());
   if (!cls || !cls->m_ClassObject)
-    return out;
+    return out; // not cached: the class may just not be loaded yet
 
   // Engine callbacks are driven by the engine, not by events.
   static const std::unordered_set<std::string> kReserved = {
-      "OnCreate", "OnStart", "OnUpdate", "OnFixedUpdate", "OnDestroy", "OnCollisionBegin", "OnCollisionEnd", "OnTriggerEnter", "OnTriggerExit"};
+      "OnCreate", "OnStart", "Start", "OnUpdate", "Update", "OnFixedUpdate", "OnDestroy",
+      "OnCollisionEnter", "OnCollisionExit", "OnTriggerEnter", "OnTriggerExit"};
 
   std::unordered_set<std::string> seen;
   for (const auto &method : cls->m_ClassObject->Methods) {
@@ -228,16 +273,32 @@ std::vector<UICallableMethod> ScriptEngine::GetUICallableMethods(const std::stri
     if (isHandler)
       continue;
 
-    const std::string params = MethodParameters(method.SymbolPointer);
-    UIArgType arg;
-    if (params.empty() || !ParseUIArgument(params, arg))
+    std::string owner, params;
+    if (!SplitSignature(DemangledSymbol(method.SymbolPointer), owner, params))
       continue;
-    std::string shown = params;
-    if (arg == UIArgType::String)
-      shown = "(const std::string&)";
-    out.push_back({method.Name, arg, method.Name + shown});
+    // Inherited from CatScriptCore (Object::tag(), FindObjectByName, proxies...): not the
+    // script's own API.
+    if (IsEngineScriptType(owner))
+      continue;
+
+    UIArgType arg;
+    bool byRef;
+    if (!ParseUIArgument(params, arg, byRef))
+      continue;
+
+    std::string shown;
+    switch (arg) {
+      case UIArgType::None:   shown = "()"; break;
+      case UIArgType::Bool:   shown = byRef ? "(const bool&)" : "(bool)"; break;
+      case UIArgType::Int:    shown = byRef ? "(const int&)" : "(int)"; break;
+      case UIArgType::Float:  shown = byRef ? "(const float&)" : "(float)"; break;
+      case UIArgType::String: shown = "(const std::string&)"; break;
+      default: break;
+    }
+    out.push_back({method.Name, arg, byRef, method.Name + shown});
   }
   std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.Name < b.Name; });
+  m_CallableMethodCache[className] = out;
   return out;
 }
 
@@ -255,15 +316,44 @@ bool ScriptEngine::InvokeUICall(Entity e, const std::string &className, const st
   Ref<ScriptInstance> s = FindScript(e, className);
   if (!s || !s->HasMethod(method))
     return false;
+
+  // The saved call must still match the method's real signature; calling with the wrong
+  // argument shape would be undefined behaviour.
+  const UICallableMethod *sig = nullptr;
+  const auto methods = GetUICallableMethods(className);
+  for (const auto &m : methods)
+    if (m.Name == method)
+      sig = &m;
+  if (!sig || sig->Argument != arg.Type) {
+    CE_API_WARN("UI event: {}.{} doesn't take a {} argument any more; call skipped", className, method,
+                (int)arg.Type);
+    return false;
+  }
+
+  // A const& parameter is passed as the address of the value.
   switch (arg.Type) {
-    case UIArgType::None:  s->Invoke<void>(method); break;
-    case UIArgType::Bool:  { bool v = arg.Bool; s->Invoke<void>(method, v); break; }
-    case UIArgType::Int:   { int v = arg.Int; s->Invoke<void>(method, v); break; }
-    case UIArgType::Float: { float v = arg.Float; s->Invoke<void>(method, v); break; }
+    case UIArgType::None: s->Invoke<void>(method); break;
+    case UIArgType::Bool: {
+      bool v = arg.Bool;
+      if (sig->ByReference) { const bool *p = &v; s->Invoke<void>(method, p); }
+      else s->Invoke<void>(method, v);
+      break;
+    }
+    case UIArgType::Int: {
+      int v = arg.Int;
+      if (sig->ByReference) { const int *p = &v; s->Invoke<void>(method, p); }
+      else s->Invoke<void>(method, v);
+      break;
+    }
+    case UIArgType::Float: {
+      float v = arg.Float;
+      if (sig->ByReference) { const float *p = &v; s->Invoke<void>(method, p); }
+      else s->Invoke<void>(method, v);
+      break;
+    }
     case UIArgType::String: {
-      // A const& parameter is passed as the address of the string.
-      const std::string *ptr = &arg.String;
-      s->Invoke<void>(method, ptr);
+      const std::string *p = &arg.String;
+      s->Invoke<void>(method, p);
       break;
     }
     default: return false; // vectors/colours aren't script argument types
@@ -457,7 +547,7 @@ void ScriptEngine::OnUpdate(Time time) {
   auto scene = s_ScriptData->SceneContext;
   if (!scene) return;
 
-  float dt = time.deltaTime(); // non-const: matches the float& the old code passed
+  float dt = time.deltaTime(); // passed by value (see ScriptClass::InvokeMethod)
   auto view = scene->GetReg().view<ScriptComponentContainer>();
   // Snapshot: a script may add or remove components while we iterate.
   std::vector<entt::entity> entities(view.begin(), view.end());
@@ -684,9 +774,17 @@ void ScriptEngine::LoadBinaryClasses() {
 
   const auto &capyClasses = Capybara::Capybara::GetClasses();
 
+  // Signatures and the set of engine types can change with any rebuild.
+  m_CallableMethodCache.clear();
+  m_EngineTypeNames = CollectEngineTypeNames(Application::Get().GetMainPath() / "CatScriptCore/src");
+
   for (auto &[className, classObj] : capyClasses) {
     if (classObj->Visibility == Capybara::MemberVisibility::Private ||
         classObj->Visibility == Capybara::MemberVisibility::Protected)
+      continue;
+    // CatScriptCore's own types (components, Object, the *Proxy helpers) come through the
+    // script library's reflection too, but they can't be attached as scripts.
+    if (IsEngineScriptType(className))
       continue;
     Ref<ScriptClass> scriptClass = CreateRef<ScriptClass>(className);
     uint32_t scriptHash = Hash::GenerateFNVHash(className);

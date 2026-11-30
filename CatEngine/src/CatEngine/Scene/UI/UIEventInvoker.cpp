@@ -77,6 +77,7 @@ std::vector<UIProperty> BuildProperties() {
 
   p.push_back(Field("Text.Text", "Text", "Text", T::String, &TextComponent::Text));
   p.push_back(Field("Text.FontSize", "Text", "Font Size", T::Float, &TextComponent::FontSize));
+  p.push_back(Field("Text.AutoSize", "Text", "Auto Size", T::Bool, &TextComponent::AutoSize));
   p.push_back(Field("Text.Color", "Text", "Color", T::Color, &TextComponent::Color));
 
   p.push_back(Field("Selectable.Interactable", "Selectable", "Interactable", T::Bool, &SelectableComponent::Interactable));

@@ -13,10 +13,10 @@ PlayerController::PlayerController() {}
 
 PlayerController::~PlayerController() {}
 
-void PlayerController::Start() {
+void PlayerController::OnStart() {
 }
 
-void PlayerController::FixedUpdate(float ts) {
+void PlayerController::OnFixedUpdate(float ts) {
   Vector2 playerVelocity = {0, 0};
 
   if (m_Grounded) {
@@ -54,6 +54,7 @@ void PlayerController::OnCollisionExit(Object other) {
     m_Grounded = false;
   }
 }
+
 void PlayerController::ApplyHealth(const float &health) {
   m_PlayerHealth += health;
   if (m_PlayerHealth > 100) {

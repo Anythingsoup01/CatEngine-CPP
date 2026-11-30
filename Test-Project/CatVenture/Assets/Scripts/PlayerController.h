@@ -12,8 +12,8 @@ public:
   PlayerController();
   ~PlayerController();
 
-  void Start();
-  void FixedUpdate(float ts);
+  void OnStart();
+  void OnFixedUpdate(float ts);
 
   void OnCollisionEnter(Object other);
   void OnCollisionExit(Object other);

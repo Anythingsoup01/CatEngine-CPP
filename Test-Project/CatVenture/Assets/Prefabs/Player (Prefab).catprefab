@@ -24,10 +24,17 @@ Entities:
       LocalRotation: [0, 0, 0]
       LocalScale: [1, 1, 1]
       PrefabDirty: false
+    ScriptComponentContainer:
+      - ScriptComponent:
+          ScriptID: 1101011320
+          ClassName: PlayerController
+          PrefabDirty: false
+          Fields:
+            []
     RelationshipComponent:
       ParentID: 0
       Children:
-        - Entity: 5286967785592759938
+        - Entity: 2384274180356236441
           TagComponent:
             Tag: None
             PrefabDirty: false
@@ -35,7 +42,7 @@ Entities:
             Layer: Default
             PrefabDirty: false
           NameComponent:
-            Name: Sprite
+            Name: Player Sprite
             PrefabDirty: false
           ObjectStateComponent:
             Locked: false
@@ -54,8 +61,10 @@ Entities:
           SpriteRendererComponent:
             Color: [1, 1, 1, 1]
             Texture: 15721212057771476663
-            Tiling: 5
-            PrefabDirty: true
+            Tiling: 1
+            Atlas: 0
+            AtlasRegion: ""
+            PrefabDirty: false
           RelationshipComponent:
             ParentID: 17989758431517433925
             Children:
@@ -80,13 +89,13 @@ Entities:
             PrefabDirty: false
             PrefabAdded: false
           TransformComponent:
-            LocalPosition: [0, 0, 10]
+            LocalPosition: [0, 0, 0]
             LocalRotation: [0, -0, 0]
             LocalScale: [1, 1, 1]
             PrefabDirty: false
           CameraComponent:
             Camera:
-              ProjectionType: 0
+              ProjectionType: 1
               PerspectiveFOV: 0.785398185
               PerspectiveNear: 0.00999999978
               PerspectiveFar: 10000
@@ -94,7 +103,16 @@ Entities:
               OrthographicNear: -1
               OrthographicFar: 1
             Primary: true
-            FixedAspectRatio: false
+            Active: true
+            AspectMode: 2
+            AspectRatio: [16, 9]
+            Resolution: [1920, 1080]
+            IntegerScaling: true
+            ViewportRect: [0, 0, 1, 1]
+            OrthoSizeMode: 0
+            PixelsPerUnit: 100
+            ClearMode: 0
+            BackgroundColor: [0.100000001, 0.100000001, 0.100000001, 1]
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 17989758431517433925
