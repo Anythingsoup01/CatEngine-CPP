@@ -27,6 +27,11 @@ public:
 
   const bool IsFocused() const { return m_PanelFocused; }
   const bool IsHovered() const { return m_PanelHovered; }
+  // A mouse button went down inside the viewport and is still held: the interaction (camera
+  // orbit, UI drag, gizmo) keeps the mouse even after the cursor leaves the panel.
+  const bool IsMouseCaptured() const { return m_MouseCaptured; }
+  // Who gets the mouse this frame: hovered, or holding an interaction that started here.
+  const bool OwnsMouse() const { return m_PanelHovered || m_MouseCaptured; }
 
   uint32_t GetWidth() { return m_PanelWidth; }
   uint32_t GetHeight() { return m_PanelHeight; }
@@ -42,6 +47,7 @@ private:
   Ref<Scene> m_Scene;
 
   bool m_IsActive = true;
+  bool m_MouseCaptured = false;
 
   bool m_PanelFocused, m_PanelHovered;
 

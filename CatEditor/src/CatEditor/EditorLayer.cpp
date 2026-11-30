@@ -64,18 +64,11 @@ void EditorLayer::OnUpdate(Time deltaTime) {
   CE_PROFILE_FUNCTION();
   m_DeltaTime = deltaTime;
 
-  if (m_SceneViewportPanel.IsHovered()) {
-    m_BlockKeyboardEvents = false;
-    m_BlockMouseEvents = false;
-  }
-  else if (m_SceneViewportPanel.IsFocused()) {
-    m_BlockKeyboardEvents = false;
-    m_BlockMouseEvents = false;
-  }
-  else {
-    m_BlockKeyboardEvents = true;
-    m_BlockMouseEvents = true;
-  }
+  // The mouse belongs to the viewport only while it's under the cursor (or held by a drag that
+  // started there). Focus alone no longer counts, so moving onto another panel hands the mouse
+  // over immediately. The keyboard follows focus or hover.
+  m_BlockMouseEvents = !m_SceneViewportPanel.OwnsMouse();
+  m_BlockKeyboardEvents = !(m_SceneViewportPanel.IsFocused() || m_SceneViewportPanel.IsHovered());
 
   if (m_ProjectActive) {
     Project::GetActive()->UpdateAssetManager();
@@ -280,14 +273,17 @@ glm::mat4 toWorld;
 
   // 4. Anchors, positioned inside the nearest ancestor that has a rect
   //    (pass-through nodes without a RectTransform have no rect of their own).
-  const UIScreenRect *parentRect = nullptr;
-  UUID parentID = selectedEntity.GetComponent<RelationshipComponent>().Parent;
-  for (int guard = 0; parentID != 0 && guard < 64; ++guard) {
-    if ((parentRect = m_CurrentScene->GetUIRect(parentID)))
-      break;
-    Entity p = m_CurrentScene->GetEntityByUUID(parentID);
-    if (!p) break;
-    parentID = p.GetComponent<RelationshipComponent>().Parent;
+  const UIScreenRect *parentRect = FindParentUIRect(selectedEntity);
+
+  // While dragging, show the parent's bounds and any edge we're snapped to.
+  if (m_UIDrag.Active && m_UIDrag.Entity == selectedEntity.GetUUID() && m_UIDrag.HasParent) {
+    const UIScreenRect &pr = m_UIDrag.ParentRect;
+    box(pr, {0.35f, 0.75f, 1.0f, 0.5f});
+    const glm::vec4 guide{0.2f, 1.0f, 0.6f, 1.0f};
+    if (!std::isnan(m_UIDrag.SnapX))
+      line({m_UIDrag.SnapX, pr.Min.y}, {m_UIDrag.SnapX, pr.Max.y}, guide);
+    if (!std::isnan(m_UIDrag.SnapY))
+      line({pr.Min.x, m_UIDrag.SnapY}, {pr.Max.x, m_UIDrag.SnapY}, guide);
   }
 
   if (parentRect) {
@@ -305,9 +301,31 @@ glm::mat4 toWorld;
       diamond({aMin.x, aMax.y}, 7.0f, anchorColor);
     }
   }
+
+  // 5. Resize handles: corners and edge midpoints, a constant size on screen.
+  if (CanEditUIRect(selectedEntity)) {
+    const float half = 4.0f * CanvasUnitsPerScreenPixel();
+    const glm::vec2 c = (rect->Min + rect->Max) * 0.5f;
+    const glm::vec2 points[8] = {
+        rect->Min, {rect->Max.x, rect->Min.y}, rect->Max, {rect->Min.x, rect->Max.y},
+        {c.x, rect->Min.y}, {rect->Max.x, c.y}, {c.x, rect->Max.y}, {rect->Min.x, c.y}};
+    const glm::vec4 fill{1.0f, 1.0f, 1.0f, 1.0f};
+    const glm::vec4 edge{0.85f, 0.1f, 0.85f, 1.0f};
+    for (const glm::vec2 &p : points) {
+      const glm::mat4 t = toWorld * glm::translate(glm::mat4(1.0f), glm::vec3(p, z * 2.0f)) *
+                          glm::scale(glm::mat4(1.0f), glm::vec3(half * 2.0f, half * 2.0f, 1.0f));
+      Renderer2D::DrawQuad(t, fill, -1);
+      box({p - glm::vec2(half), p + glm::vec2(half)}, edge);
+    }
+  }
 }
 
 bool EditorLayer::MouseToCanvas(glm::vec2 &out) {
+  const ImVec2 m = ImGui::GetMousePos();
+  return ScreenToCanvas({m.x, m.y}, out);
+}
+
+bool EditorLayer::ScreenToCanvas(const glm::vec2 &m, glm::vec2 &out) {
   glm::mat4 toWorld;
   if (!m_CurrentScene->ComputeCanvasToWorld(toWorld))
     return false;
@@ -317,7 +335,6 @@ bool EditorLayer::MouseToCanvas(glm::vec2 &out) {
   if (size.x <= 0.0f || size.y <= 0.0f)
     return false;
 
-  const ImVec2 m = ImGui::GetMousePos();
   const glm::vec2 ndc{(m.x - b[0].x) / size.x * 2.0f - 1.0f,
                       1.0f - (m.y - b[0].y) / size.y * 2.0f};
 
@@ -344,17 +361,56 @@ bool EditorLayer::MouseToCanvas(glm::vec2 &out) {
   return true;
 }
 
+float EditorLayer::CanvasUnitsPerScreenPixel() {
+  const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
+  const glm::vec2 c = (b[0] + b[1]) * 0.5f;
+  glm::vec2 p0, p1;
+  if (!ScreenToCanvas(c, p0) || !ScreenToCanvas(c + glm::vec2(1.0f, 0.0f), p1))
+    return 1.0f;
+  const float d = glm::length(p1 - p0);
+  return d > 1e-6f ? d : 1.0f;
+}
+
+const UIScreenRect *EditorLayer::FindParentUIRect(Entity e) {
+  UUID parentID = e.GetComponent<RelationshipComponent>().Parent;
+  for (int guard = 0; parentID != 0 && guard < 64; ++guard) {
+    if (const UIScreenRect *r = m_CurrentScene->GetUIRect(parentID))
+      return r;
+    Entity p = m_CurrentScene->GetEntityByUUID(parentID);
+    if (!p)
+      break;
+    parentID = p.GetComponent<RelationshipComponent>().Parent;
+  }
+  return nullptr;
+}
+
+bool EditorLayer::CanEditUIRect(Entity e) {
+  return m_SceneState == SceneState::Edit && e && e.HasComponent<RectTransformComponent>() &&
+         !e.HasComponent<CanvasComponent>() &&          // canvases fill the screen, don't move them
+         !e.GetComponent<ObjectStateComponent>().Locked &&
+         m_CurrentScene->GetUIRect(e.GetUUID()) != nullptr; // only laid-out elements (under a canvas)
+}
+
+int EditorLayer::HitTestUIHandle(Entity selected, const glm::vec2 &p) {
+  if (!CanEditUIRect(selected))
+    return 0;
+  const UIScreenRect &r = *m_CurrentScene->GetUIRect(selected.GetUUID());
+  const float tol = 6.0f * CanvasUnitsPerScreenPixel();
+
+  // Grabbing anywhere along an edge works, like Unity. Corners win where two edges meet.
+  const bool inX = p.x >= r.Min.x - tol && p.x <= r.Max.x + tol;
+  const bool inY = p.y >= r.Min.y - tol && p.y <= r.Max.y + tol;
+  int edges = 0;
+  if (inY && std::abs(p.x - r.Min.x) <= tol) edges |= UIEdge_Left;
+  else if (inY && std::abs(p.x - r.Max.x) <= tol) edges |= UIEdge_Right;
+  if (inX && std::abs(p.y - r.Min.y) <= tol) edges |= UIEdge_Bottom;
+  else if (inX && std::abs(p.y - r.Max.y) <= tol) edges |= UIEdge_Top;
+  return edges;
+}
+
 void EditorLayer::BeginUIDrag(Entity selected) {
   m_UIDrag = {};
-  if (m_SceneState != SceneState::Edit || !selected ||
-      !selected.HasComponent<RectTransformComponent>() ||
-      selected.HasComponent<CanvasComponent>()) // canvases fill the screen, don't move them
-    return;
-  if (selected.GetComponent<ObjectStateComponent>().Locked)
-    return;
-
-  // Only elements that were laid out (i.e. under a canvas) can be dragged.
-  if (!m_CurrentScene->GetUIRect(selected.GetUUID()))
+  if (!CanEditUIRect(selected))
     return;
 
   glm::vec2 p;
@@ -365,8 +421,55 @@ void EditorLayer::BeginUIDrag(Entity selected) {
   m_UIDrag.Entity = selected.GetUUID();
   m_UIDrag.StartCanvas = p;
   m_UIDrag.StartPosition = selected.GetComponent<RectTransformComponent>().Position;
+  m_UIDrag.StartRect = *m_CurrentScene->GetUIRect(selected.GetUUID());
+  if (const UIScreenRect *pr = FindParentUIRect(selected)) {
+    m_UIDrag.ParentRect = *pr;
+    m_UIDrag.HasParent = true;
+  }
   m_UIDrag.Scale = m_CurrentScene->GetUIScale(selected.GetUUID());
 }
+
+bool EditorLayer::BeginUIResize(Entity selected, int edges) {
+  BeginUIDrag(selected);
+  if (!m_UIDrag.Active || !m_UIDrag.HasParent) { // resizing needs the parent to map back into
+    m_UIDrag = {};
+    return false;
+  }
+  m_UIDrag.Edges = edges;
+  return true;
+}
+
+namespace {
+
+// Moves `value` onto the nearest target within `threshold`. Returns the shift applied (0 if none)
+// and writes the target hit into `snappedTo`.
+float SnapToNearest(float value, std::initializer_list<float> targets, float threshold, float &snappedTo) {
+  float best = threshold, shift = 0.0f;
+  for (float t : targets) {
+    const float d = std::abs(t - value);
+    if (d <= best) {
+      best = d;
+      shift = t - value;
+      snappedTo = t;
+    }
+  }
+  return shift;
+}
+
+// Inverse of Scene's layout (ComputeNodeRect): the Position and Size that produce `rect` inside
+// `parent`, for any anchors and pivot.
+void RectToTransform(RectTransformComponent &rt, const UIScreenRect &rect, const UIScreenRect &parent,
+                     float scale) {
+  const glm::vec2 parentSize = parent.Max - parent.Min;
+  const glm::vec2 anchorMinPx = parent.Min + rt.AnchorMin * parentSize;
+  const glm::vec2 anchorSize = (rt.AnchorMax - rt.AnchorMin) * parentSize;
+  const glm::vec2 size = rect.Max - rect.Min;
+
+  rt.Size = (size - anchorSize) / scale;
+  rt.Position = (rect.Min + size * rt.Pivot - anchorMinPx - anchorSize * rt.Pivot) / scale;
+}
+
+} // namespace
 
 void EditorLayer::UpdateUIDrag() {
   if (!m_UIDrag.Active)
@@ -383,25 +486,151 @@ void EditorLayer::UpdateUIDrag() {
   if (!MouseToCanvas(p))
     return;
 
-  // Position is in unscaled canvas units, so undo the canvas scale.
-  glm::vec2 pos = m_UIDrag.StartPosition + (p - m_UIDrag.StartCanvas) / m_UIDrag.Scale;
+  const glm::vec2 delta = p - m_UIDrag.StartCanvas;
+  const bool gridSnap = Input::IsKeyPressed(KeyCode::LeftControl);
+  const bool symmetric = Input::IsKeyPressed(KeyCode::LeftAlt) || Input::IsKeyPressed(KeyCode::RightAlt);
+  const bool keepAspect = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
+  const float snapDistance = 8.0f * CanvasUnitsPerScreenPixel();
+  const UIScreenRect &parent = m_UIDrag.ParentRect;
+  const bool parentSnap = m_UIDrag.HasParent && !gridSnap;
 
-  if (Input::IsKeyPressed(KeyCode::LeftControl)) { // snap to a 10-unit grid
-    constexpr float grid = 10.0f;
-    pos = glm::round(pos / grid) * grid;
+  m_UIDrag.SnapX = m_UIDrag.SnapY = NAN;
+  auto &rt = e.GetComponent<RectTransformComponent>();
+  const RectTransformComponent before = rt;
+
+  if (m_UIDrag.Edges == 0) {
+    // ---- Move ----
+    glm::vec2 offset = delta;
+    if (parentSnap) {
+      // Snap whichever of the rect's edges is closest to a parent edge, per axis.
+      const UIScreenRect moved{m_UIDrag.StartRect.Min + delta, m_UIDrag.StartRect.Max + delta};
+      float sx = NAN, sy = NAN, sx2 = NAN, sy2 = NAN;
+      const float dxMin = SnapToNearest(moved.Min.x, {parent.Min.x, parent.Max.x}, snapDistance, sx);
+      const float dxMax = SnapToNearest(moved.Max.x, {parent.Min.x, parent.Max.x}, snapDistance, sx2);
+      const float dyMin = SnapToNearest(moved.Min.y, {parent.Min.y, parent.Max.y}, snapDistance, sy);
+      const float dyMax = SnapToNearest(moved.Max.y, {parent.Min.y, parent.Max.y}, snapDistance, sy2);
+
+      auto pick = [](float a, float sa, float b, float sb, float &snapped) {
+        const bool hasA = !std::isnan(sa), hasB = !std::isnan(sb);
+        if (hasA && (!hasB || std::abs(a) <= std::abs(b))) { snapped = sa; return a; }
+        if (hasB) { snapped = sb; return b; }
+        return 0.0f;
+      };
+      offset.x += pick(dxMin, sx, dxMax, sx2, m_UIDrag.SnapX);
+      offset.y += pick(dyMin, sy, dyMax, sy2, m_UIDrag.SnapY);
+    }
+
+    // Position is in unscaled canvas units, so undo the canvas scale.
+    glm::vec2 pos = m_UIDrag.StartPosition + offset / m_UIDrag.Scale;
+    if (gridSnap) { // snap to a 10-unit grid
+      constexpr float grid = 10.0f;
+      pos = glm::round(pos / grid) * grid;
+    }
+    rt.Position = pos;
+  } else {
+    // ---- Resize ----
+    const int edges = m_UIDrag.Edges;
+    const UIScreenRect &start = m_UIDrag.StartRect;
+    UIScreenRect r = start;
+    if (edges & UIEdge_Left)   r.Min.x += delta.x;
+    if (edges & UIEdge_Right)  r.Max.x += delta.x;
+    if (edges & UIEdge_Bottom) r.Min.y += delta.y;
+    if (edges & UIEdge_Top)    r.Max.y += delta.y;
+
+    // Shift on a corner keeps the starting aspect ratio, following the axis that moved most.
+    const bool corner = (edges & (UIEdge_Left | UIEdge_Right)) && (edges & (UIEdge_Bottom | UIEdge_Top));
+    const glm::vec2 startSize = start.Max - start.Min;
+    const bool aspect = keepAspect && corner && startSize.x > 0.0f && startSize.y > 0.0f;
+    if (aspect) {
+      const float ratio = startSize.x / startSize.y;
+      float w = r.Max.x - r.Min.x, h = r.Max.y - r.Min.y;
+      if (std::abs(w - startSize.x) / startSize.x >= std::abs(h - startSize.y) / startSize.y)
+        h = w / ratio;
+      else
+        w = h * ratio;
+      if (edges & UIEdge_Left)   r.Min.x = r.Max.x - w; else r.Max.x = r.Min.x + w;
+      if (edges & UIEdge_Bottom) r.Min.y = r.Max.y - h; else r.Max.y = r.Min.y + h;
+    }
+
+    // Snap the edges being dragged to the parent's edges (skipped when it would break the aspect).
+    if (parentSnap && !aspect) {
+      float sx = NAN, sy = NAN;
+      if (edges & UIEdge_Left)   r.Min.x += SnapToNearest(r.Min.x, {parent.Min.x, parent.Max.x}, snapDistance, sx);
+      if (edges & UIEdge_Right)  r.Max.x += SnapToNearest(r.Max.x, {parent.Min.x, parent.Max.x}, snapDistance, sx);
+      if (edges & UIEdge_Bottom) r.Min.y += SnapToNearest(r.Min.y, {parent.Min.y, parent.Max.y}, snapDistance, sy);
+      if (edges & UIEdge_Top)    r.Max.y += SnapToNearest(r.Max.y, {parent.Min.y, parent.Max.y}, snapDistance, sy);
+      m_UIDrag.SnapX = sx;
+      m_UIDrag.SnapY = sy;
+    }
+
+    if (gridSnap) { // 10 unscaled canvas units, like moving
+      const float grid = 10.0f * m_UIDrag.Scale;
+      if (edges & UIEdge_Left)   r.Min.x = std::round(r.Min.x / grid) * grid;
+      if (edges & UIEdge_Right)  r.Max.x = std::round(r.Max.x / grid) * grid;
+      if (edges & UIEdge_Bottom) r.Min.y = std::round(r.Min.y / grid) * grid;
+      if (edges & UIEdge_Top)    r.Max.y = std::round(r.Max.y / grid) * grid;
+    }
+
+    // Alt resizes around the centre: mirror the dragged edges onto the opposite ones.
+    if (symmetric) {
+      const glm::vec2 c = (start.Min + start.Max) * 0.5f;
+      if (edges & UIEdge_Left)   r.Max.x = 2.0f * c.x - r.Min.x;
+      if (edges & UIEdge_Right)  r.Min.x = 2.0f * c.x - r.Max.x;
+      if (edges & UIEdge_Bottom) r.Max.y = 2.0f * c.y - r.Min.y;
+      if (edges & UIEdge_Top)    r.Min.y = 2.0f * c.y - r.Max.y;
+    }
+
+    // Don't let an edge cross its opposite; the rect stops at zero size.
+    if (edges & UIEdge_Left)   r.Min.x = std::min(r.Min.x, r.Max.x);
+    if (edges & UIEdge_Right)  r.Max.x = std::max(r.Max.x, r.Min.x);
+    if (edges & UIEdge_Bottom) r.Min.y = std::min(r.Min.y, r.Max.y);
+    if (edges & UIEdge_Top)    r.Max.y = std::max(r.Max.y, r.Min.y);
+    if (symmetric) {
+      if (r.Min.x > r.Max.x) r.Min.x = r.Max.x = (start.Min.x + start.Max.x) * 0.5f;
+      if (r.Min.y > r.Max.y) r.Min.y = r.Max.y = (start.Min.y + start.Max.y) * 0.5f;
+    }
+
+    RectToTransform(rt, r, parent, m_UIDrag.Scale);
   }
 
-  auto &rt = e.GetComponent<RectTransformComponent>();
-  if (pos == rt.Position)
+  if (rt.Position == before.Position && rt.Size == before.Size)
     return;
 
-  rt.Position = pos;
   rt.EditDirty = true;
   if (e.GetComponent<RelationshipComponent>().Parent != 0 &&
     e.GetRootParent().HasComponent<PrefabLinkComponent>())
     rt.PrefabDirty = true;
 
   m_CurrentScene->MarkDirty();
+}
+
+void EditorLayer::UpdateUICursor() {
+  int edges = 0;
+  if (m_UIDrag.Active) {
+    edges = m_UIDrag.Edges;
+  } else if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsUsing()) {
+    Entity selected = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")->GetSelectedEntity();
+    glm::vec2 p;
+    if (selected && MouseToCanvas(p))
+      edges = HitTestUIHandle(selected, p);
+  }
+  if (edges == 0)
+    return;
+
+  const bool horizontal = edges & (UIEdge_Left | UIEdge_Right);
+  const bool vertical = edges & (UIEdge_Bottom | UIEdge_Top);
+  ImGuiMouseCursor cursor = ImGuiMouseCursor_ResizeAll;
+  if (horizontal && vertical) {
+    // Canvas Y is up, so bottom-left/top-right is the "/" diagonal on screen.
+    const bool slash = ((edges & UIEdge_Left) && (edges & UIEdge_Bottom)) ||
+                       ((edges & UIEdge_Right) && (edges & UIEdge_Top));
+    cursor = slash ? ImGuiMouseCursor_ResizeNESW : ImGuiMouseCursor_ResizeNWSE;
+  } else if (horizontal) {
+    cursor = ImGuiMouseCursor_ResizeEW;
+  } else if (vertical) {
+    cursor = ImGuiMouseCursor_ResizeNS;
+  }
+  ImGui::SetMouseCursor(cursor);
 }
 
 void EditorLayer::RequestSceneChange(std::function<void()> action) {
@@ -525,7 +754,7 @@ void EditorLayer::OnUpdateEditor(Time deltaTime) {
                                      (float)m_SceneViewportPanel.GetHeight());
     }
 
-    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents);
+    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents && !m_UIDrag.Active);
     m_EditorCamera.OnUpdate(deltaTime);
 
     UpdateUIDrag();
@@ -645,7 +874,7 @@ void EditorLayer::OnUpdateSimulation(Time deltaTime) {
                                      (float)m_SceneViewportPanel.GetHeight());
     }
 
-    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents);
+    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents && !m_UIDrag.Active);
 
     m_EditorCamera.OnUpdate(deltaTime);
 
@@ -743,6 +972,8 @@ void EditorLayer::UI_Viewport() {
 }
 
 void EditorLayer::UI_Gizmos() {
+  UpdateUICursor();
+
   Entity selectedEntity =
       m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")
           ->GetSelectedEntity();
@@ -1209,6 +1440,8 @@ void EditorLayer::OnEvent(Event &e) {
       BIND_EVENT_FN(EditorLayer::OnKeyPressed));
   dispatcher.Dispatch<MouseButtonPressedEvent>(
       BIND_EVENT_FN(EditorLayer::OnMouseButtonPressed));
+  dispatcher.Dispatch<MouseButtonReleasedEvent>(
+      BIND_EVENT_FN(EditorLayer::OnMouseButtonReleased));
 }
 
 bool EditorLayer::OnWindowResize(WindowResizeEvent &e) {
@@ -1320,31 +1553,82 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
   bool alt = Input::IsKeyPressed(KeyCode::LeftAlt) ||
              Input::IsKeyPressed(KeyCode::RightAlt);
   if (Input::IsMouseButtonPressed(MouseCode::ButtonLeft)) {
+    if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsOver()) {
+      // A resize handle on the selected element wins over picking whatever is underneath.
+      // Alt is allowed here: Alt+drag resizes around the centre.
+      auto hierarchyPanel = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+      Entity selected = hierarchyPanel->GetSelectedEntity();
+      glm::vec2 handlePoint;
+      if (selected && MouseToCanvas(handlePoint))
+        if (int edges = HitTestUIHandle(selected, handlePoint); edges && BeginUIResize(selected, edges))
+          return false;
+    }
+
     if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsOver() && !alt) {
       Entity picked = m_HoveredEntity;
 
       // UI elements are picked in canvas space, which is exact and has no one-frame lag.
-      glm::vec2 canvasPoint;
-      if (m_SceneState == SceneState::Edit && MouseToCanvas(canvasPoint)) {
+      glm::vec2 canvasPoint{0.0f};
+      const bool haveCanvasPoint = m_SceneState == SceneState::Edit && MouseToCanvas(canvasPoint);
+      if (haveCanvasPoint) {
         if (Entity ui = m_CurrentScene->PickUI(canvasPoint))
           picked = ui;
       }
 
       auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
       Entity current = hierarchy->GetSelectedEntity();
-      const uint64_t currentID = current ? current.GetUUID().uuid() : 0;
-      const uint64_t pickedID = picked ? picked.GetUUID().uuid() : 0;
+      const ImVec2 mouse = ImGui::GetMousePos();
 
-      // Re-selecting the same entity would only reset panel state.
-      if (currentID != pickedID) {
-        hierarchy->SetSelectedEntity(picked);
-        m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+      auto contains = [&](Entity e) {
+        const UIScreenRect *r = (haveCanvasPoint && e) ? m_CurrentScene->GetUIRect(e.GetUUID()) : nullptr;
+        return r && canvasPoint.x >= r->Min.x && canvasPoint.x <= r->Max.x &&
+               canvasPoint.y >= r->Min.y && canvasPoint.y <= r->Max.y;
+      };
+
+      // Pressing on the selection (or something inside it) drags the selection. Selecting one
+      // level deeper waits for the release, so a press-and-drag never changes what moves.
+      if (current && picked && (picked == current || current.IsParentOf(picked))) {
+        m_PendingPick = {true, picked.GetUUID(), {mouse.x, mouse.y}};
+        if (CanEditUIRect(current) && contains(current))
+          BeginUIDrag(current);
+        return false;
       }
 
-      BeginUIDrag(picked);
+      // Anything else selects right away (its root, by the drill-down rule), and only what
+      // ends up selected can be dragged.
+      SelectFromViewport(picked);
+      Entity selected = hierarchy->GetSelectedEntity();
+      if (CanEditUIRect(selected) && contains(selected))
+        BeginUIDrag(selected);
     }
   }
 
+  return false;
+}
+
+void EditorLayer::SelectFromViewport(Entity picked) {
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  Entity before = hierarchy->GetSelectedEntity();
+  hierarchy->SetSelectedEntity(picked);
+  // Re-selecting the same entity would only reset panel state.
+  if (hierarchy->GetSelectedEntity() != before)
+    m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+}
+
+bool EditorLayer::OnMouseButtonReleased(MouseButtonReleasedEvent &e) {
+  if (e.GetMouseButton() != MouseCode::ButtonLeft || !m_PendingPick.Active)
+    return false;
+
+  const PendingViewportPick pick = m_PendingPick;
+  m_PendingPick = {};
+
+  // Moved more than a few pixels: it was a drag of the selection, not a click into it.
+  const ImVec2 mouse = ImGui::GetMousePos();
+  if (glm::length(glm::vec2(mouse.x, mouse.y) - pick.PressScreen) > 4.0f)
+    return false;
+
+  if (Entity picked = m_CurrentScene->GetEntityByUUID(pick.Entity))
+    SelectFromViewport(picked);
   return false;
 }
 

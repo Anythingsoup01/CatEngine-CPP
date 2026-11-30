@@ -40,6 +40,23 @@ void SceneViewportPanel::OnImGuiRender() {
   m_PanelFocused = ImGui::IsWindowFocused();
   m_PanelHovered = ImGui::IsWindowHovered();
 
+  // Capture starts with a press inside the panel and ends when every button is up.
+  if (m_PanelHovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+                         ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
+                         ImGui::IsMouseClicked(ImGuiMouseButton_Middle)))
+    m_MouseCaptured = true;
+  if (!ImGui::IsAnyMouseDown())
+    m_MouseCaptured = false;
+
+  // Leaving the viewport gives up focus straight away. Before, it kept focus (and with it the
+  // mouse and shortcuts) until the next click elsewhere, and that click went to the viewport
+  // first. Not while an interaction that started here is still held, or a popup is open.
+  if (m_PanelFocused && !m_PanelHovered && !m_MouseCaptured &&
+      !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+    ImGui::SetWindowFocus(nullptr);
+    m_PanelFocused = false;
+  }
+
   ImVec2 viewportPanelSize = ImGui::GetContentRegionAvail();
   m_PanelWidth = (uint32_t)viewportPanelSize.x;
   m_PanelHeight = (uint32_t)viewportPanelSize.y;

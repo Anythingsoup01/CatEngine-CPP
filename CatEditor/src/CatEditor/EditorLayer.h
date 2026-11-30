@@ -30,6 +30,8 @@ private:
   bool OnWindowResize(WindowResizeEvent &e);
   bool OnKeyPressed(KeyPressedEvent &e);
   bool OnMouseButtonPressed(MouseButtonPressedEvent &e);
+  bool OnMouseButtonReleased(MouseButtonReleasedEvent &e);
+  void SelectFromViewport(Entity picked); // drill-down selection, see SceneHierarchyPanel::SetSelectedEntity
 
   void OnUpdateEditor(Time deltaTime);
   void OnUpdateMainCameraPreview(Time deltaTime);
@@ -76,21 +78,47 @@ private:
   void OnUIOverlay(Entity selectedEntity);
 
   bool MouseToCanvas(glm::vec2 &out);
+  bool ScreenToCanvas(const glm::vec2 &screen, glm::vec2 &out);
+  float CanvasUnitsPerScreenPixel();             // for screen-constant handle sizes and snap distances
+  const UIScreenRect *FindParentUIRect(Entity e); // the rect this element is laid out in
+
+  bool CanEditUIRect(Entity e);
+  int HitTestUIHandle(Entity selected, const glm::vec2 &canvasPoint); // UIEdge mask, 0 = none
   void BeginUIDrag(Entity selected);
+  bool BeginUIResize(Entity selected, int edges);
   void UpdateUIDrag();
   void EndUIDrag() { m_UIDrag = {}; }
+  void UpdateUICursor(); // resize cursors over handles; call during the ImGui frame
 
   void DrawUnsavedChangesPopup();
 
 private:
 
+  // Which edges of a rect a resize handle moves.
+  enum UIEdge : int { UIEdge_Left = 1, UIEdge_Right = 2, UIEdge_Bottom = 4, UIEdge_Top = 8 };
+
   struct UIDragState {
     bool Active = false;
     UUID Entity = 0;
+    int Edges = 0;                 // 0 = move, otherwise the UIEdge mask being resized
     glm::vec2 StartCanvas{0.0f};   // pointer in canvas pixels at press
     glm::vec2 StartPosition{0.0f}; // RectTransform.Position at press
+    UIScreenRect StartRect;        // the element's rect at press, canvas pixels
+    UIScreenRect ParentRect;       // the rect it is laid out in
+    bool HasParent = false;
     float Scale = 1.0f;
+
+    // Parent edges currently snapped to, for the guide lines. NaN = not snapped.
+    float SnapX = NAN, SnapY = NAN;
   } m_UIDrag;
+
+  // A press inside the current selection drags it; whether it also selects one level deeper is
+  // decided on release, and only if the pointer didn't move (a click, not a drag).
+  struct PendingViewportPick {
+    bool Active = false;
+    UUID Entity = 0;
+    glm::vec2 PressScreen{0.0f};
+  } m_PendingPick;
 
 private:
   Scope<PanelManager> m_PanelManager;
