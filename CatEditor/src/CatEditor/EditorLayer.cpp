@@ -18,6 +18,7 @@
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
+#include "CatEngine/Editor/Panels/ShaderEditorPanel.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -63,6 +64,22 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<AssetBrowserPanel>("AssetBrowserPanel", true);
   m_PanelManager->AddPanel<ConsolePanel>("ConsolePanel", true);
   m_PanelManager->AddPanel<AtlasEditorPanel>("AtlasEditorPanel", false);
+  m_PanelManager->AddPanel<ShaderEditorPanel>("ShaderEditorPanel", false);
+
+  // Last session's panels: which were open and their state (open atlas/shader, locks, zoom...).
+  // Extra inspectors ("InspectorPanel#3") are made again here.
+  m_PanelManager->SetPanelFactory([this](const std::string &id) -> Ref<EditorPanel> {
+    if (id.rfind("InspectorPanel#", 0) != 0)
+      return nullptr;
+    int number = 0;
+    if (std::from_chars(id.data() + 15, id.data() + id.size(), number).ec != std::errc() || number < 2)
+      return nullptr;
+    m_InspectorCount = std::max(m_InspectorCount, number); // the next new one gets a fresh number
+    auto inspector = CreateRef<InspectorPanel>();
+    inspector->SetWindowName("Inspector##" + id, /*closable*/ true);
+    return inspector;
+  });
+  m_PanelManager->Deserialize();
 
   auto commandLineArgs = Application::Get().GetSpecification().CommandlineArgs;
   if (commandLineArgs.Count > 1) {
@@ -75,6 +92,8 @@ void EditorLayer::OnAttach() {
 }
 
 void EditorLayer::OnDetach() {
+  if (m_PanelManager)
+    m_PanelManager->Serialize(); // the panels' layout and state, for next time
   // Quitting keeps the open scenes and where the camera was.
   if (m_ProjectActive && Project::GetActive()) {
     StoreSceneCamera();
@@ -1042,14 +1061,19 @@ void EditorLayer::OnUpdateSimulation(Time deltaTime) {
     }
     m_SceneViewportPanel.UnbindFramebuffer();
 
-    if (m_SceneCameraPanel.IsActive()) {
-      m_SceneCameraPanel.BindFramebuffer();
+  }
 
-      RenderCommand::Clear({0.1, 0.1, 0.1, 1.0});
-      m_SceneCameraPanel.ClearFramebufferAttachment(1, -1);
-      m_SimulationScene->OnUpdateMainCameraPreview(deltaTime);
-      m_SceneCameraPanel.UnbindFramebuffer();
-    }
+  // The main camera's view goes to its own panel only (the scene view above shows the editor
+  // camera). Sized like in edit mode, so fixed resolutions/aspects apply here too.
+  if (m_SceneCameraPanel.IsActive()) {
+    m_SceneCameraPanel.FramebufferResized();
+    m_SceneCameraPanel.BindFramebuffer();
+
+    RenderCommand::Clear({0.1, 0.1, 0.1, 1.0});
+    m_SceneCameraPanel.ClearFramebufferAttachment(1, -1);
+    m_SimulationScene->OnUpdateMainCameraPreview(
+        deltaTime, {(float)m_SceneCameraPanel.GetWidth(), (float)m_SceneCameraPanel.GetHeight()});
+    m_SceneCameraPanel.UnbindFramebuffer();
   }
 }
 
@@ -1290,62 +1314,86 @@ void EditorLayer::UI_Toolbar() {
 
   ImGui::Begin("##toolbar", nullptr, tabStyle);
   {
+    const ImVec4 actionSelected = EditorTheme::Selection;
+    const ImVec4 actionHovered = EditorTheme::HeaderHovered;
+    const ImVec4 actionActive = EditorTheme::Selection;
 
-    float size = ImGui::GetWindowHeight() - 4.f;
+    bool canPop = true;
+    bool hasPushedStartIcon = false;
+    bool hasPushedPauseIcon = false;
+    bool hasPushedSimulateIcon = false;
+
+    float size = ImGui::GetWindowHeight() - 10.f;
     Ref<Texture2D> runtimeIcon = m_SceneState == SceneState::Play
-                                     ? IconManager::GetIcon("Stop-Runtime")
-                                     : IconManager::GetIcon("Start-Runtime");
-    Ref<Texture2D> pauseIcon;
-    if (m_SceneState == SceneState::Edit)
-      pauseIcon = m_IsScenePaused
-                      ? IconManager::GetIcon("Pause-Runtime-Selected")
-                      : IconManager::GetIcon("Pause-Runtime");
-    else if (m_SceneState == SceneState::Play)
-      pauseIcon = m_IsScenePaused ? IconManager::GetIcon("NextFrame-Runtime")
-                                  : IconManager::GetIcon("Pause-Runtime");
-    else if (m_SceneState == SceneState::Simulate)
-      pauseIcon = m_IsScenePaused
-                      ? IconManager::GetIcon("Pause-Runtime-Selected")
-                      : IconManager::GetIcon(
-                            "Pause-Runtime"); // TODO: Disable the play & pause
-                                              // buttons during simulation
+                                     ? IconManager::GetIcon("StopIcon")
+                                     : IconManager::GetIcon("StartIcon");
+    Ref<Texture2D> pauseIcon = IconManager::GetIcon("PauseIcon");
+    ImVec4 pauseTint = (m_IsScenePaused && m_SceneState != SceneState::Play) ? EditorTheme::Accent : ImVec4(0, 0, 0, 1);
 
     Ref<Texture2D> simulationIcon =
         m_SceneState == SceneState::Simulate
-            ? IconManager::GetIcon("Stop-Runtime")
-            : IconManager::GetIcon("Start-Simulation");
+            ? IconManager::GetIcon("StopIcon")
+            : IconManager::GetIcon("SimulateIcon");
 
-    ImGui::SetCursorPosX(
-        (ImGui::GetWindowContentRegionMax().x * 0.5f - (size * 0.5f)));
+    ImGui::SetCursorPosX((ImGui::GetWindowContentRegionMax().x * 0.5f - (size * 0.5f)));
+    if (m_SceneState == SceneState::Play) {
+      ImGui::PushStyleColor(ImGuiCol_Button, actionSelected);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, actionHovered);
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, actionActive);
+      hasPushedStartIcon = true;
+    }
     if (ImGui::ImageButton("##PLAY",
                            (ImTextureID)(uint64_t)runtimeIcon->GetRendererID(),
-                           ImVec2(size * 1.403f, size), {0, 0}, {1, 1})) {
+                           ImVec2(size, size), {0, 0}, {1, 1})) {
       if (m_SceneState == SceneState::Edit)
         OnScenePlay();
       else if (m_SceneState == SceneState::Play)
         OnSceneStop();
+      canPop = false;
+    }
+    if ((m_SceneState == SceneState::Play && canPop) || (hasPushedStartIcon)) {
+      ImGui::PopStyleColor(3);
+      
     }
     ImGui::SameLine();
+    if (m_IsScenePaused && m_SceneState == SceneState::Play) {
+      ImGui::PushStyleColor(ImGuiCol_Button, actionSelected);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, actionHovered);
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, actionActive);
+      hasPushedPauseIcon = true;
+    }
     if (ImGui::ImageButton("##PAUSE",
                            (ImTextureID)(uint64_t)pauseIcon->GetRendererID(),
-                           ImVec2(size * 1.403f, size), {1, 0}, {0, 1})) {
-      if (m_SceneState == SceneState::Edit) {
-        m_IsScenePaused = !m_IsScenePaused;
-        OnScenePause(m_IsScenePaused);
-      } else if (m_SceneState == SceneState::Play) {
+                           ImVec2(size, size), {1, 0}, {0, 1},
+                           ImVec4(0, 0, 0, 0), pauseTint)) {
+      if (m_SceneState == SceneState::Edit || m_SceneState == SceneState::Play) {
         m_IsScenePaused = !m_IsScenePaused;
         OnScenePause(m_IsScenePaused);
       }
+      canPop = false;
+    }
+    if ((m_IsScenePaused && m_SceneState == SceneState::Play && canPop) || (hasPushedPauseIcon)) {
+      ImGui::PopStyleColor(3);
     }
     ImGui::SameLine();
+    if (m_SceneState == SceneState::Simulate) {
+      ImGui::PushStyleColor(ImGuiCol_Button, actionSelected);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, actionHovered);
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, actionActive);
+      hasPushedSimulateIcon = true;
+    }
     if (ImGui::ImageButton(
             "##SIMULATE",
             (ImTextureID)(uint64_t)simulationIcon->GetRendererID(),
-            ImVec2(size * 1.403f, size), {0, 0}, {1, 1})) {
+            ImVec2(size, size), {0, 0}, {1, 1})) {
       if (m_SceneState == SceneState::Edit)
         OnSceneSimulateStart();
       else if (m_SceneState == SceneState::Simulate)
         OnSceneSimulateStop();
+      canPop = false;
+    }
+    if ((m_SceneState == SceneState::Simulate && canPop) || (hasPushedSimulateIcon)) {
+      ImGui::PopStyleColor(3);
     }
     UI_ScriptToolbarButtons();
 
@@ -2578,7 +2626,6 @@ void EditorLayer::OnScenePlay() {
 }
 
 void EditorLayer::OnScenePause(bool isPaused) {
-
   if (m_SceneState == SceneState::Edit)
     return;
 
@@ -3325,7 +3372,8 @@ void EditorLayer::OpenNewInspector() {
   const int number = ++m_InspectorCount;
   const std::string id = "InspectorPanel#" + std::to_string(number);
   auto inspector = m_PanelManager->AddPanel<InspectorPanel>(id.c_str(), true);
-  inspector->SetWindowName("Inspector " + std::to_string(number) + "##" + id, /*closable*/ true);
+  // Titled plain "Inspector" like the main one; the ## suffix only keeps its ImGui ID unique.
+  inspector->SetWindowName("Inspector##" + id, /*closable*/ true);
   inspector->SetSceneContext(m_CurrentScene);
   inspector->UpdateEntitySelection();
 }

@@ -9,3 +9,5 @@ Panels:
     IsOpen: true
   - ID: AtlasEditorPanel
     IsOpen: false
+  - ID: ShaderEditorPanel
+    IsOpen: false

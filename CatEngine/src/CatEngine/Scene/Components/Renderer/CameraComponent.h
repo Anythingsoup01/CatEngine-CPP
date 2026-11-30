@@ -30,6 +30,10 @@ struct CameraComponent {
   glm::vec2 AspectRatio{16.0f, 9.0f};
   glm::vec2 Resolution{1920.0f, 1080.0f};
   bool IntegerScaling = false;              // Pixels mode: only whole-number upscales
+  // With Integer Scaling: when no whole-number scale fits (2560x1440 for a 1920x1080 design is
+  // 1.33x, which rounds down to 1x and left wide bars), fill the space at the best fit instead.
+  // Exact multiples (1080p -> 4K) still scale by whole numbers.
+  bool StretchFill = true;
   glm::vec4 ViewportRect{0.0f, 0.0f, 1.0f, 1.0f}; // x, y, w, h, normalized (minimaps, split screen)
 
   // Orthographic sizing
@@ -71,7 +75,8 @@ struct CameraComponent {
                                 : glm::vec2(subSize.y * target, subSize.y);
       if (AspectMode == CameraAspectMode::Pixels && IntegerScaling) {
         const float s = std::floor(std::min(subSize.x / res.x, subSize.y / res.y));
-        if (s >= 1.0f)
+        // Stretch Fill keeps the fitted size (an exact multiple fits it exactly anyway).
+        if (s >= 1.0f && !StretchFill)
           size = res * s;
       }
     }

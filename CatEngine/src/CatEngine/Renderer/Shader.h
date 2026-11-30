@@ -26,9 +26,20 @@ public:
 
   virtual std::string GetName() const = 0;
 
+  // False when compiling or linking failed; GetCompileLog() then says why.
+  virtual bool IsValid() const { return true; }
+  virtual const std::string &GetCompileLog() const {
+    static const std::string s_Empty;
+    return s_Empty;
+  }
+
   static Ref<Shader> Create(const std::string &name,
                             const std::filesystem::path &vertShaderPath,
                             const std::filesystem::path &fragShaderPath);
+  // From GLSL text (generated or typed in an editor). Errors are kept, not logged as critical:
+  // check IsValid() / GetCompileLog().
+  static Ref<Shader> CreateFromSource(const std::string &name, const std::string &vertexSource,
+                                      const std::string &fragmentSource);
 };
 
 class ShaderLibrary {

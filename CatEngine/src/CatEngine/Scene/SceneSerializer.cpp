@@ -389,6 +389,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "Tiling" << YAML::Value << src.TilingFactor;
     out << YAML::Key << "Atlas" << YAML::Value << src.Atlas;
     out << YAML::Key << "AtlasRegion" << YAML::Value << src.AtlasRegion;
+    out << YAML::Key << "Shader" << YAML::Value << src.Shader;
     out << YAML::Key << "PrefabDirty" << YAML::Value << src.PrefabDirty;
 
     if (s_ClearEditFlags) src.EditDirty = false;
@@ -440,6 +441,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "AspectRatio" << YAML::Value << cameraComponent.AspectRatio;
     out << YAML::Key << "Resolution" << YAML::Value << cameraComponent.Resolution;
     out << YAML::Key << "IntegerScaling" << YAML::Value << cameraComponent.IntegerScaling;
+    out << YAML::Key << "StretchFill" << YAML::Value << cameraComponent.StretchFill;
     out << YAML::Key << "ViewportRect" << YAML::Value << cameraComponent.ViewportRect;
     out << YAML::Key << "OrthoSizeMode" << YAML::Value << (int)cameraComponent.OrthoSizeMode;
     out << YAML::Key << "PixelsPerUnit" << YAML::Value << cameraComponent.PixelsPerUnit;
@@ -1034,6 +1036,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     src.TilingFactor = spriteRendererComponent["Tiling"].as<float>();
     src.Atlas = spriteRendererComponent["Atlas"].as<AssetHandle>(AssetHandle(0));
     src.AtlasRegion = spriteRendererComponent["AtlasRegion"].as<std::string>("");
+    src.Shader = spriteRendererComponent["Shader"].as<AssetHandle>(AssetHandle(0));
     src.PrefabDirty = spriteRendererComponent["PrefabDirty"].as<bool>(false);
   }
 
@@ -1077,6 +1080,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     cc.AspectRatio = cameraComponent["AspectRatio"].as<glm::vec2>(glm::vec2{16.0f, 9.0f});
     cc.Resolution = cameraComponent["Resolution"].as<glm::vec2>(glm::vec2{1920.0f, 1080.0f});
     cc.IntegerScaling = cameraComponent["IntegerScaling"].as<bool>(false);
+    cc.StretchFill = cameraComponent["StretchFill"].as<bool>(true);
     cc.ViewportRect = cameraComponent["ViewportRect"].as<glm::vec4>(glm::vec4{0, 0, 1, 1});
     cc.OrthoSizeMode = (CameraSizeMode)cameraComponent["OrthoSizeMode"].as<int>(0);
     cc.PixelsPerUnit = cameraComponent["PixelsPerUnit"].as<float>(100.0f);

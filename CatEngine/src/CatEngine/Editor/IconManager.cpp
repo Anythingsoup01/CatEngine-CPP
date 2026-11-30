@@ -46,15 +46,14 @@ static Ref<Texture2D> ImportIconTexture(const std::filesystem::path &filePath) {
 }
 
 void IconManager::Init() {
-  AddIcon("Resources/Icons/Editor/Start-Runtime.png");
-  AddIcon("Resources/Icons/Editor/Pause-Runtime.png");
-  AddIcon("Resources/Icons/Editor/Pause-Runtime-Selected.png");
-  AddIcon("Resources/Icons/Editor/NextFrame-Runtime.png");
-  AddIcon("Resources/Icons/Editor/Stop-Runtime.png");
-  AddIcon("Resources/Icons/Editor/Start-Simulation.png");
+  AddIcon("Resources/Icons/StartIcon.png");
+  AddIcon("Resources/Icons/PauseIcon.png");
+  AddIcon("Resources/Icons/StopIcon.png");
+  AddIcon("Resources/Icons/SimulateIcon.png");
 
   AddIcon("Resources/Icons/DirectoryIcon.png");
-  AddIcon("Resources/Icons/ScriptFileIcon.png");
+  AddIcon("Resources/Icons/SceneIcon.png");
+  AddIcon("Resources/Icons/ScriptIcon.png");
 
   AddIcon("Resources/Icons/AssetLock-Unlocked.png");
   AddIcon("Resources/Icons/AssetLock-Locked.png");

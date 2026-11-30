@@ -13,6 +13,10 @@ public:
   // Opens the panel on the given atlas asset.
   static void Open(AssetHandle atlasHandle);
 
+  // The open atlas, the view (pan, zoom), Regions and the slice settings.
+  void SaveState(YAML::Emitter &out) const override;
+  void LoadState(const YAML::Node &state) override;
+
 private:
   void FitToView(const glm::vec2 &canvasSize, const glm::vec2 &textureSize);
   void DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::vec2 &texSize);

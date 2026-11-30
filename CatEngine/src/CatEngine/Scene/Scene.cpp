@@ -460,39 +460,8 @@ void Scene::OnUpdateSimulation(Time time, EditorCamera &camera) {
     }
   }
   Renderer2D::EndScene();
-
-  // Render 2D
-  Camera *mainCamera = nullptr;
-  glm::mat4 cameraTransform;
-  {
-    auto view = m_Registry.view<TransformComponent, CameraComponent>();
-    for (auto entity : view) {
-      auto [transform, camera] =
-          view.get<TransformComponent, CameraComponent>(entity);
-
-      Entity e = {entity, this};
-
-      if (camera.Primary) {
-        mainCamera = &camera.Camera;
-        cameraTransform = e.GetWorldTransform();
-        break;
-      }
-    }
-  }
-
-  if (mainCamera) {
-    Renderer2D::BeginScene(mainCamera->GetProjection(), cameraTransform);
-    // Draw Sprites
-    const auto &rootEntities = GetRootEntities();
-    for (auto entityID : rootEntities) {
-      Entity rootEntity = GetEntityByUUID(entityID);
-      if (rootEntity) {
-        // Pass identity matrix (1.0) as the base parent matrix for roots
-        DrawEntityRecursive(rootEntity, glm::mat4(1.0f));
-      }
-    }
-    Renderer2D::EndScene();
-  }
+  // Only the editor camera's view: the main camera is drawn into its own panel by
+  // OnUpdateMainCameraPreview. (A second pass here drew it over the scene view too.)
 }
 
 void Scene::OnSimulationStop() { OnPhysics2DStop(); }

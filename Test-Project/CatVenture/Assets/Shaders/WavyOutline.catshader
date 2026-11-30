@@ -1,0 +1,67 @@
+Shader:
+  Mode: Code
+  Code: |
+    // Example sprite shader: the sprite sways like a flag, gets a glowing outline,
+    // and the outline pulses. Tweak the constants; edits apply as soon as they compile.
+    //
+    // What you get to work with:
+    //   IN.UV              texture coordinates (0..1 across the sprite, tiling applied)
+    //   IN.Color           the Sprite Renderer's Color
+    //   IN.Time            seconds since start-up
+    //   IN.ScreenPosition  the pixel on screen, in pixels
+    //   SampleMainTexture(uv)  reads the sprite's texture
+    // Return the pixel's colour; alpha 0 is discarded.
+
+    const float WAVE_STRENGTH  = 0.015; // how far it sways, in UV (0.015 = 1.5% of the sprite)
+    const float WAVE_FREQUENCY = 12.0;  // waves from bottom to top
+    const float WAVE_SPEED     = 3.0;
+
+    const vec3  OUTLINE_COLOR  = vec3(1.0, 0.85, 0.3);
+    const float OUTLINE_WIDTH  = 0.02;  // in UV. It's drawn inside the quad, so the sprite
+                                        // needs a little transparent border around it.
+    const float PULSE_SPEED    = 2.0;   // outline pulses per ~3 seconds
+
+    // The texture's alpha, as if it were transparent outside 0..1 (instead of wrapping round).
+    float AlphaAt(vec2 uv) {
+        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+            return 0.0;
+        return SampleMainTexture(uv).a;
+    }
+
+    // The most opaque pixel within OUTLINE_WIDTH of uv (8 directions).
+    float NeighbourAlpha(vec2 uv) {
+        float a = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            float angle = float(i) * 0.7853982; // 45 degrees apart
+            a = max(a, AlphaAt(uv + vec2(cos(angle), sin(angle)) * OUTLINE_WIDTH));
+        }
+        return a;
+    }
+
+    vec4 Surface(SurfaceInput IN) {
+        // 1. Sway: shift each row sideways by a moving sine wave.
+        vec2 uv = IN.UV;
+        uv.x += sin(uv.y * WAVE_FREQUENCY + IN.Time * WAVE_SPEED) * WAVE_STRENGTH;
+
+        vec4 sprite = SampleMainTexture(uv) * IN.Color;
+        sprite.a *= AlphaAt(uv) > 0.0 ? 1.0 : 0.0; // nothing from the other side of the texture
+
+        // 2. Outline: where this pixel is transparent but one nearby isn't.
+        float pulse = 0.5 + 0.5 * sin(IN.Time * PULSE_SPEED);
+        float outline = (1.0 - sprite.a) * NeighbourAlpha(uv) * mix(0.5, 1.0, pulse);
+
+        // 3. The sprite over its outline.
+        vec3 color = mix(OUTLINE_COLOR, sprite.rgb, sprite.a);
+        return vec4(color, max(sprite.a, outline));
+    }
+  Graph:
+    NextID: 5
+    Nodes:
+      - {ID: 1, Type: Output, TypeID: 0, Position: [420, 60], Value: [0, 0, 0, 0], Inputs: [[1, 1, 1, 1], [1, 1, 1, 1]]}
+      - {ID: 2, Type: Main Texture, TypeID: 5, Position: [40, 20], Value: [0, 0, 0, 0], Inputs: [[0, 0, 0, 0]]}
+      - {ID: 3, Type: Vertex Color, TypeID: 2, Position: [40, 140], Value: [0, 0, 0, 0], Inputs: []}
+      - {ID: 4, Type: Multiply, TypeID: 11, Position: [240, 60], Value: [0, 0, 0, 0], Inputs: [[1, 1, 1, 1], [1, 1, 1, 1]]}
+    Links:
+      - [2, 0, 4, 0]
+      - [3, 0, 4, 1]
+      - [4, 0, 1, 0]

@@ -27,8 +27,13 @@ public:
 
   void SetSceneContext(const Ref<Scene> &context);
 
+  // EditorLayout.yaml: every panel's ID, whether it's open, and its state (EditorPanel::SaveState).
   void Serialize() const;
+  // Restores that for the panels that exist. A saved panel that doesn't exist yet (an extra
+  // Inspector) is made by the factory, if one is set and knows the ID.
   void Deserialize();
+  using PanelFactory = std::function<Ref<EditorPanel>(const std::string &panelID)>;
+  void SetPanelFactory(PanelFactory factory) { m_Factory = std::move(factory); }
 
   static PanelManager &Get() { return *s_Instance; }
   static PanelManager *TryGet() { return s_Instance; } // null before the editor creates it
@@ -82,6 +87,10 @@ public:
 
 private:
   std::vector<PanelData> m_Panels;
+  PanelFactory m_Factory;
+  // Worked out up front: the layout is also saved while the editor shuts down, after
+  // Application::Get() has gone.
+  std::filesystem::path m_LayoutPath;
 
 public:
   // For the Window menu: every panel and whether it is open. Changing it saves the layout.

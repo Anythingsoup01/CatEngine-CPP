@@ -4,6 +4,7 @@
 #include "AtlasEditorPanel.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/Core/Formatter.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Project/Project.h"
@@ -23,6 +24,43 @@ void AtlasEditorPanel::Open(AssetHandle atlasHandle) {
   panel->m_Atlas = atlasHandle;
   panel->m_FitPending = true;
   PanelManager::Get().GetPanelData(kPanelID).IsOpen = true;
+  PanelManager::Get().Serialize(); // what's open survives even if the editor doesn't quit cleanly
+}
+
+void AtlasEditorPanel::SaveState(YAML::Emitter &out) const {
+  out << YAML::Key << "Atlas" << YAML::Value << m_Atlas;
+  out << YAML::Key << "Pan" << YAML::Value << m_Pan;
+  out << YAML::Key << "Zoom" << YAML::Value << m_Zoom;
+  out << YAML::Key << "ShowRegions" << YAML::Value << m_ShowRegions;
+  out << YAML::Key << "ShowSlicePreview" << YAML::Value << m_ShowSlicePreview;
+  out << YAML::Key << "Slice" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "CellSize" << YAML::Value << glm::vec2(m_Slice.CellSize);
+  out << YAML::Key << "Offset" << YAML::Value << glm::vec2(m_Slice.Offset);
+  out << YAML::Key << "Spacing" << YAML::Value << glm::vec2(m_Slice.Spacing);
+  out << YAML::Key << "Columns" << YAML::Value << m_Slice.Columns;
+  out << YAML::Key << "Rows" << YAML::Value << m_Slice.Rows;
+  out << YAML::Key << "Prefix" << YAML::Value << m_Slice.Prefix;
+  out << YAML::Key << "ReplaceExisting" << YAML::Value << m_Slice.ReplaceExisting;
+  out << YAML::EndMap;
+}
+
+void AtlasEditorPanel::LoadState(const YAML::Node &state) {
+  // (The atlas is looked up by handle every frame, so one from another project just isn't shown.)
+  m_Atlas = state["Atlas"].as<AssetHandle>(AssetHandle(0));
+  m_Pan = state["Pan"].as<glm::vec2>(glm::vec2(0.0f));
+  m_Zoom = std::clamp(state["Zoom"].as<float>(1.0f), 0.02f, 64.0f);
+  m_FitPending = !state["Zoom"]; // nothing saved: fit as on a fresh open
+  m_ShowRegions = state["ShowRegions"].as<bool>(true);
+  m_ShowSlicePreview = state["ShowSlicePreview"].as<bool>(true);
+  if (const YAML::Node slice = state["Slice"]) {
+    m_Slice.CellSize = glm::max(glm::ivec2(slice["CellSize"].as<glm::vec2>(glm::vec2(m_Slice.CellSize))), glm::ivec2(1));
+    m_Slice.Offset = glm::max(glm::ivec2(slice["Offset"].as<glm::vec2>(glm::vec2(m_Slice.Offset))), glm::ivec2(0));
+    m_Slice.Spacing = glm::max(glm::ivec2(slice["Spacing"].as<glm::vec2>(glm::vec2(m_Slice.Spacing))), glm::ivec2(0));
+    m_Slice.Columns = std::max(slice["Columns"].as<int>(m_Slice.Columns), 0);
+    m_Slice.Rows = std::max(slice["Rows"].as<int>(m_Slice.Rows), 0);
+    m_Slice.Prefix = slice["Prefix"].as<std::string>(m_Slice.Prefix);
+    m_Slice.ReplaceExisting = slice["ReplaceExisting"].as<bool>(m_Slice.ReplaceExisting);
+  }
 }
 
 void AtlasEditorPanel::FitToView(const glm::vec2 &canvas, const glm::vec2 &tex) {

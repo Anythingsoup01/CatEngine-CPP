@@ -13,6 +13,7 @@ struct SpriteRendererComponent {
   AssetHandle Atlas = 0;
   std::string AtlasRegion = "";
   float TilingFactor = 1.0f;
+  AssetHandle Shader = 0; // a ShaderAsset (custom sprite shader); 0 = the built-in one
 
   bool RuntimeDirty = false;
   bool EditDirty = false;

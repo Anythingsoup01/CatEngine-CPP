@@ -7,6 +7,7 @@
 #include "Importers/FontImporter.h"
 #include "Importers/PrefabImporter.h"
 #include "Importers/SceneImporter.h"
+#include "Importers/ShaderImporter.h"
 #include "Importers/TextureImporter.h"
 
 #include "CatEngine/Prefab/PrefabManager.h"
@@ -200,6 +201,22 @@ void AssetTypes::RegisterBuiltins() {
     t.WriteMeta = nullptr;
     t.ReadMeta = nullptr;
     t.Dependencies = nullptr;
+    Register(std::move(t));
+  }
+
+  // Shader Information (.catshader: code or a node graph, see ShaderAsset)
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::Shader;
+    t.Name = "Shader";
+    t.AssetExtension = ".catshaderasset";
+    t.SourceExtensions = {".catshader"};
+    t.EditorOwnsSource = true;
+    t.Import = ShaderImporter::ImportShader;
+    t.ConstImport = ShaderImporter::ConstImportShader;
+    t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      return ShaderSerializer::Serialize(absPath, *std::static_pointer_cast<ShaderAsset>(asset));
+    };
     Register(std::move(t));
   }
 

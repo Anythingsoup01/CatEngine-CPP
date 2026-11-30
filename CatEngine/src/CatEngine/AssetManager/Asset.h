@@ -14,6 +14,7 @@ enum class AssetType : uint16_t {
   TextureAtlas,
   Font,
   Prefab,
+  Shader,
 };
 
 static std::string AssetTypeToString(AssetType type) {
@@ -30,6 +31,8 @@ static std::string AssetTypeToString(AssetType type) {
       return "Scene";
     case AssetType::Prefab:
       return "Prefab";
+    case AssetType::Shader:
+      return "Shader";
   }
   return "<Invalid>";
 }
@@ -47,6 +50,8 @@ static AssetType StringToAssetType(const std::string &type) {
     return AssetType::Prefab;
   if (type == "Font")
     return AssetType::Font;
+  if (type == "Shader")
+    return AssetType::Shader;
 
 
   return AssetType::None;

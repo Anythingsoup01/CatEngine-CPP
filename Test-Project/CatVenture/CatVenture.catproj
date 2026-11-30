@@ -1,25 +1,25 @@
 Project:
   Name: CatVenture
   AssetDirectory: Assets
-  LastLoadedAssetPath: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Prefabs
+  LastLoadedAssetPath: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Shaders
   OpenScenes:
     - AssetHandle: 17337123684361863146
     - AssetHandle: 6860324237650516918
-    - AssetHandle: 2805504806217325339
     - AssetHandle: 2688644230827143704
     - AssetHandle: 9561738718146454690
+    - AssetHandle: 2805504806217325339
     - AssetHandle: 7495987576117382183
   ShowAllGizmos: false
   SceneCameras:
-    - AssetHandle: 7495987576117382183
-      FocalPoint: [2.75383663, 1.51186442, -0.0104942322]
-      Distance: 27.3035011
-      Pitch: 0
-      Yaw: 0
-      View3D: false
     - AssetHandle: 439787924185645325
       FocalPoint: [0.265562296, 4.22628498, 0]
       Distance: 54.7111282
+      Pitch: 0
+      Yaw: 0
+      View3D: false
+    - AssetHandle: 7495987576117382183
+      FocalPoint: [1.98860121, -0.500598609, -0.0104942322]
+      Distance: 29.0577736
       Pitch: 0
       Yaw: 0
       View3D: false

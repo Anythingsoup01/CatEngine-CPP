@@ -5,6 +5,10 @@ namespace CatEngine {
 
 bool DrawComponentsHelper(Entity selection);
 
+// The keys of the entity's reorderable components ("SpriteRenderer", "Scripts"...) in inspector
+// order. Transform / RectTransform aren't included: they always come first.
+std::vector<const char *> GetComponentKeysInOrder(Entity selection);
+
 bool DrawTransformComponent(Entity selection);
 bool DrawSpriteRendererComponent(Entity selection);
 bool DrawCircleRendererComponent(Entity selection);

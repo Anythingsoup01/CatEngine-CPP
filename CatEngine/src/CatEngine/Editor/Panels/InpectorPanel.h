@@ -29,6 +29,10 @@ public:
 
   AssetHandle GetCurrentAsset() const { return m_AssetSelection; }
 
+  // The lock (and what it's locked to) and the debug view.
+  void SaveState(YAML::Emitter &out) const override;
+  void LoadState(const YAML::Node &state) override;
+
 private:
   void DrawComponents(Entity selection, bool locked);
   void DrawAsset(const AssetHandle &handle);

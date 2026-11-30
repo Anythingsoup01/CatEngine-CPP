@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "DrawComponents.h"
+#include "ShaderEditorPanel.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
@@ -483,6 +484,13 @@ static void ApplyReorder(Entity e, const std::vector<const ComponentDrawer *> &s
   if (PrefabManager::TracksOverrides(e))
     osc.PrefabDirty = true;
   e.GetScene()->MarkDirty();
+}
+
+std::vector<const char *> GetComponentKeysInOrder(Entity selection) {
+  std::vector<const char *> keys;
+  for (const ComponentDrawer *d : OrderedDrawers(selection))
+    keys.push_back(d->Key);
+  return keys;
 }
 
 bool DrawComponentsHelper(Entity selection) {
@@ -1508,6 +1516,78 @@ bool DrawEventListenerComponent(Entity selection) {
   return FinishComponent(selection, component, edited, header, "Event System");
 }
 
+// A Shader asset slot: drop a shader from the Assets panel, or pick one from the list. Double-
+// clicking it opens the Shader Editor. 0 = the built-in sprite shader.
+static bool DrawShaderSlot(const char *label, AssetHandle &shader) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  bool changed = false;
+  const bool valid = shader != 0 && am->IsAssetHandleValid(shader) && am->GetAssetType(shader) == AssetType::Shader;
+  std::string name = shader == 0 ? "Default (built-in)" : valid ? am->GetMetaData(shader).AssetName : "Missing";
+
+  ImGui::PushID(label);
+  ImGuiDraw::PropertyLabel(label, "A custom sprite shader, made in the Shader Editor");
+  const float clearW = shader ? ImGui::GetFrameHeight() + 4.0f : 0.0f;
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
+  if (ImGui::Button((name + "##ShaderSlot").c_str(), ImVec2(std::max(80.0f, ImGui::GetContentRegionAvail().x - clearW), 0.0f)))
+    ImGui::OpenPopup("##PickShader");
+  ImGui::PopStyleColor(3);
+  if (valid && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    ShaderEditorPanel::Open(shader);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Click to pick, drop a shader here, double-click to edit it");
+
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(p->Data);
+      size_t len = (size_t)p->DataSize;
+      if (len > 0 && raw[len - 1] == '\0')
+        --len;
+      uint64_t parsed = 0;
+      if (std::from_chars(raw, raw + len, parsed).ec == std::errc() && am->IsAssetHandleValid(parsed) &&
+          am->GetAssetType(parsed) == AssetType::Shader) {
+        shader = parsed;
+        changed = true;
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+
+  if (ImGui::BeginPopup("##PickShader")) {
+    if (ImGui::Selectable("Default (built-in)", shader == 0)) {
+      shader = 0;
+      changed = true;
+    }
+    std::vector<std::pair<std::string, AssetHandle>> shaders;
+    for (const auto &[handle, meta] : am->GetAssetRegistry())
+      if (meta.Type == AssetType::Shader)
+        shaders.emplace_back(meta.AssetName, handle);
+    std::sort(shaders.begin(), shaders.end());
+    for (const auto &[shaderName, handle] : shaders) {
+      ImGui::PushID((int)(uint64_t)handle);
+      if (ImGui::Selectable(shaderName.c_str(), shader == handle)) {
+        shader = handle;
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    if (shaders.empty())
+      ImGui::TextDisabled("No shaders yet: Assets panel > right-click > Create Shader");
+    ImGui::EndPopup();
+  }
+
+  if (shader) {
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGuiDraw::CloseButton("##ClearShader")) {
+      shader = 0;
+      changed = true;
+    }
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 bool DrawSpriteRendererComponent(Entity selection) {
   if (!selection.HasComponent<SpriteRendererComponent>())
     return false;
@@ -1524,6 +1604,8 @@ bool DrawSpriteRendererComponent(Entity selection) {
     if (ImGuiDraw::ColorEdit4("Color", component.Color))
       edited = true;
     if (ImGuiDraw::Vec1("Tiling Factor", component.TilingFactor, 0.1f, 0.0f, 100.0f))
+      edited = true;
+    if (DrawShaderSlot("Shader", component.Shader))
       edited = true;
 
     ImGui::Spacing();
@@ -1646,6 +1728,12 @@ bool DrawCameraComponent(Entity selection) {
         edited = true;
       }
       if (ImGuiDraw::CheckBox("Integer Scaling", component.IntegerScaling)) edited = true;
+      if (component.IntegerScaling) {
+        if (ImGuiDraw::CheckBox("Stretch Fill", component.StretchFill)) edited = true;
+        if (ImGui::IsItemHovered())
+          ImGui::SetTooltip("When the output isn't a whole multiple of the resolution, fill it\n"
+                            "anyway instead of leaving borders around the nearest smaller multiple");
+      }
       ImGui::TextDisabled("Aspect %.3f", component.Resolution.x / std::max(component.Resolution.y, 1.0f));
     }
 

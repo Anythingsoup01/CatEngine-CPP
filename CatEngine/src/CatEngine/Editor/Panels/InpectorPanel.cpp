@@ -2,6 +2,8 @@
 #include "InpectorPanel.h"
 
 #include "AtlasEditorPanel.h"
+#include "ShaderEditorPanel.h"
+#include "DebugComponents.h"
 #include "DrawComponents.h"
 #include "SceneHierarchyPanel.h"
 
@@ -16,6 +18,7 @@
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Scene/SceneSnapshot.h"
 #include "CatEngine/Core/Hash.h"
+#include "CatEngine/Core/Formatter.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Texture.h"
@@ -150,6 +153,21 @@ void InspectorPanel::SetWindowName(const std::string &name, bool closable) {
   m_Closable = closable;
 }
 
+void InspectorPanel::SaveState(YAML::Emitter &out) const {
+  out << YAML::Key << "Locked" << YAML::Value << m_ViewLocked;
+  out << YAML::Key << "LockedEntity" << YAML::Value << (m_ViewLocked ? m_LockedEntity : UUID(0));
+  out << YAML::Key << "LockedAsset" << YAML::Value << (m_ViewLocked ? m_AssetSelection : AssetHandle(0));
+  out << YAML::Key << "DebugView" << YAML::Value << m_DebugView;
+}
+
+void InspectorPanel::LoadState(const YAML::Node &state) {
+  m_DebugView = state["DebugView"].as<bool>(false);
+  m_ViewLocked = state["Locked"].as<bool>(false);
+  m_LockedEntity = m_ViewLocked ? state["LockedEntity"].as<UUID>(UUID(0)) : UUID(0);
+  // The entity is found once a scene is set (SetSceneContext); the asset is checked as it's drawn.
+  m_AssetSelection = m_ViewLocked ? state["LockedAsset"].as<AssetHandle>(AssetHandle(0)) : AssetHandle(0);
+}
+
 void InspectorPanel::SetSceneContext(const Ref<Scene> &context) {
   m_EntitySelection = {};
   m_Context = context;
@@ -210,13 +228,16 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
         before = SceneSnapshot::Capture(m_EntitySelection);
       }
 
-      DrawComponents(m_EntitySelection, locked);
-
-      if (!others.empty() && m_Context->GetEntityByUUID(m_EntitySelection.GetUUID()))
-        SceneSnapshot::PropagateEdits(m_Context, before, SceneSnapshot::Capture(m_EntitySelection), others);
-
-      if (m_DebugView)
+      // Debug view: the internals of each component instead of its editor (read-only).
+      if (m_DebugView) {
         DrawDebugInfo(m_EntitySelection);
+        DrawDebugComponents(m_EntitySelection, m_Context);
+      } else {
+        DrawComponents(m_EntitySelection, locked);
+      }
+
+      if (!m_DebugView && !others.empty() && m_Context->GetEntityByUUID(m_EntitySelection.GetUUID()))
+        SceneSnapshot::PropagateEdits(m_Context, before, SceneSnapshot::Capture(m_EntitySelection), others);
 
 
       const bool isUI = m_EntitySelection.HasComponent<RectTransformComponent>();
@@ -233,7 +254,7 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
 
       float buttonSize = contentRegionAvailable.x / 2.f;
       ImGui::SetCursorPosX(buttonSize - (buttonSize / 2.f));
-      if (ImGui::Button("Add Component",
+      if (!m_DebugView && ImGui::Button("Add Component",
                         ImVec2{contentRegionAvailable.x / 2.f, lineHeight})) {
         ImGui::OpenPopup("AddComponent");
         m_AddComponentSearch.clear();
@@ -299,7 +320,7 @@ void InspectorPanel::DrawHeaderButtons() {
     m_DebugView = !m_DebugView;
   ImGui::PopStyleColor();
   if (ImGui::IsItemHovered())
-    ImGui::SetTooltip("Debug");
+    ImGui::SetTooltip(m_DebugView ? "Debug view (click for the editors)" : "Debug view: each component's internals");
 
   ImGui::SameLine(0.0f, spacing);
   Ref<Texture2D> icon = IconManager::GetIcon(m_ViewLocked ? "AssetLock-Locked" : "AssetLock-Unlocked");
@@ -322,44 +343,13 @@ void InspectorPanel::DrawHeaderButtons() {
   ImGui::Dummy(ImVec2(0.0f, size)); // the row the buttons sit on
 }
 
-// A field's value as text, from its bytes (for read-only display).
-static std::string FormatFieldValue(DataType type, const void *data, uint64_t size, const std::string &typeName) {
-  if (!data)
-    return "(unavailable)";
-  char buf[160];
-  switch (type) {
-  case DataType::Bool: return *(const bool *)data ? "true" : "false";
-  case DataType::Short: return std::to_string(*(const int16_t *)data);
-  case DataType::UShort: return std::to_string(*(const uint16_t *)data);
-  case DataType::Int: return std::to_string(*(const int32_t *)data);
-  case DataType::UInt: return std::to_string(*(const uint32_t *)data);
-  case DataType::Long: return std::to_string(*(const int64_t *)data);
-  case DataType::Float: std::snprintf(buf, sizeof(buf), "%g", *(const float *)data); return buf;
-  case DataType::Double: std::snprintf(buf, sizeof(buf), "%g", *(const double *)data); return buf;
-  case DataType::Vector2: { const float *v = (const float *)data; std::snprintf(buf, sizeof(buf), "(%g, %g)", v[0], v[1]); return buf; }
-  case DataType::Vector3: { const float *v = (const float *)data; std::snprintf(buf, sizeof(buf), "(%g, %g, %g)", v[0], v[1], v[2]); return buf; }
-  case DataType::Vector4: { const float *v = (const float *)data; std::snprintf(buf, sizeof(buf), "(%g, %g, %g, %g)", v[0], v[1], v[2], v[3]); return buf; }
-  case DataType::String: return "\"" + *(const std::string *)data + "\"";
-  case DataType::ScriptComponent: {
-    if (size == sizeof(void *)) { std::snprintf(buf, sizeof(buf), "%p (%s)", *(void *const *)data, typeName.c_str()); return buf; }
-    break;
-  }
-  default:
-    if (size == 8) // IDs: ULong, Entity, Texture, Prefab, component references
-      return std::to_string(*(const uint64_t *)data);
-    break;
-  }
-  std::snprintf(buf, sizeof(buf), "(%s, %llu bytes)", typeName.c_str(), (unsigned long long)size);
-  return buf;
-}
-
 void InspectorPanel::DrawDebugInfo(Entity entity) {
   if (!entity)
     return;
-  ImGui::Spacing();
-  ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::TextLabel);
-  ImGui::SeparatorText("Debug");
+  ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
+  ImGui::TextWrapped("Debug view: engine internals, read-only. Press D again to edit.");
   ImGui::PopStyleColor();
+  ImGui::Spacing();
 
   if (ImGui::TreeNodeEx("Entity##DebugEntity", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
     ImGuiDraw::StaticString("ID", std::to_string((uint64_t)entity.GetUUID()));
@@ -399,32 +389,8 @@ void InspectorPanel::DrawDebugInfo(Entity entity) {
     ImGuiDraw::StaticString("Deleted Entities", deleted.empty() ? "(none)" : deleted);
     ImGui::TreePop();
   }
-
-  // Scripts: their private/protected fields, as they are now (the running object in play mode,
-  // the edit-mode one otherwise).
-  if (!entity.HasComponent<ScriptComponentContainer>())
-    return;
-  ScriptEngine &engine = ScriptEngine::GetMutable();
-  const bool running = m_Context && m_Context->IsRunning();
-  for (const ScriptComponent &sc : entity.GetComponent<ScriptComponentContainer>().Scripts) {
-    Ref<ScriptClass> scriptClass = sc.ClassName.empty() ? nullptr : engine.GetScriptClass(sc.ClassName.c_str());
-    if (!scriptClass)
-      continue;
-    const std::string label = sc.ClassName + " (private)##Debug" + std::to_string((uint64_t)sc.ScriptID);
-    if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
-      continue;
-    Ref<ScriptInstance> instance = running ? engine.GetEntityScriptInstance(entity.GetUUID(), sc.ScriptID)
-                                           : engine.GetEditorInstance(entity, sc);
-    ImGuiDraw::StaticString("Script ID", std::to_string((uint64_t)sc.ScriptID));
-    if (scriptClass->GetDebugFields().empty())
-      ImGui::TextDisabled("No private or protected fields");
-    for (const auto &field : scriptClass->GetDebugFields()) {
-      const void *data = instance ? instance->GetFieldPointer(field.Name) : nullptr;
-      ImGuiDraw::StaticString(field.Name + (field.Protected ? " (protected)" : ""),
-                              FormatFieldValue(field.Type, data, field.Size, field.TypeName));
-    }
-    ImGui::TreePop();
-  }
+  // Each component's internals (scripts' private fields included) follow, per component:
+  // DrawDebugComponents.
 }
 
 void DrawEntityOverrideTreeRecursive(Scene *scene, Entity current, bool isRoot, const std::unordered_map<UUID, std::vector<std::string>> &dirtyMap) {
@@ -736,8 +702,14 @@ void InspectorPanel::DrawComponents(Entity selection, bool locked) {
 }
 
 void InspectorPanel::DrawAsset(const AssetHandle &handle) {
-  const auto &asset =
-      Project::GetActive()->GetEditorAssetManager()->GetAsset(handle);
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  // A locked (or restored) asset may have been deleted, or be from another project.
+  const Ref<Asset> asset = assetManager->IsAssetHandleValid(handle) ? assetManager->GetAsset(handle) : nullptr;
+  if (!asset) {
+    ImGui::TextDisabled("The locked asset isn't in this project (deleted, or another project is open).");
+    ImGui::TextDisabled("Unlock to follow the selection again.");
+    return;
+  }
 
   switch (asset->GetType()) {
     case AssetType::Scene: {
@@ -758,6 +730,24 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
     }
     case AssetType::Font: {
       DrawFontAsset(asset, handle);
+      break;
+    }
+    case AssetType::Shader: {
+      // The Shader Editor does the editing; here, what it is and whether it compiles.
+      auto shader = std::static_pointer_cast<ShaderAsset>(asset);
+      const auto &meta = Project::GetActive()->GetEditorAssetManager()->GetMetaData(handle);
+      ImGui::Spacing();
+      ImGuiDraw::StaticString("Shader", meta.AssetName);
+      ImGuiDraw::StaticString("Authored As", shader->Mode == ShaderAuthoring::Nodes ? "Nodes" : "Code");
+      ImGuiDraw::StaticString("Status", shader->HasErrors() ? "Doesn't compile" : "Compiled");
+      if (shader->HasErrors()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);
+        ImGui::TextWrapped("%s", shader->GetErrors().c_str());
+        ImGui::PopStyleColor();
+      }
+      ImGui::Spacing();
+      if (ImGui::Button("Open in Shader Editor", ImVec2(-FLT_MIN, 0.0f)))
+        ShaderEditorPanel::Open(handle);
       break;
     }
     default:

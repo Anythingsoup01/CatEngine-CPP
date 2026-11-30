@@ -2,7 +2,12 @@
 
 #include "CatEngine/Editor/EditorPanel.h"
 
+#include <imgui.h>
+
 namespace CatEngine {
+// Unity-style project browser: a folder tree on the left, the open folder's contents on the
+// right (breadcrumbs + search above, icon-size slider in the footer, bottom right). Sliding the
+// size all the way left switches to a one-row-per-item list.
 class AssetBrowserPanel : public EditorPanel {
 public:
   AssetBrowserPanel();
@@ -13,7 +18,10 @@ public:
   virtual void OnImGuiRender(bool &isOpen) override;
   virtual void OnEvent(Event &e) override {};
 
-  void SetCurrentDirectory(const std::filesystem::path &dir) { m_CurrentDirectory = dir; }
+  void SetCurrentDirectory(const std::filesystem::path &dir) {
+    m_CurrentDirectory = dir;
+    m_ExpandTreeToCurrent = true;
+  }
 
   const std::filesystem::path &GetCurrentDirectory() const { return m_CurrentDirectory; }
 
@@ -21,12 +29,26 @@ public:
     m_SelectionContext = handle;
   }
 
+  // The icon size. (The open folder is the project's: Project::GetConfig().LastLoadedAssetPath.)
+  void SaveState(YAML::Emitter &out) const override;
+  void LoadState(const YAML::Node &state) override;
+
 private:
-  void DrawAsset(const AssetHandle &handle);
+  // ---- Layout ----
+  void DrawFolderTree(const std::filesystem::path &dir, bool isRoot);
+  void DrawBreadcrumbs();
+  void DrawContents(); // the grid / list of the open folder
+  void DrawFooter(size_t itemCount);
+  void DrawBackgroundContextMenu();
+
+  // Folder changes are applied between frames: the contents are being iterated while drawn.
+  void NavigateTo(const std::filesystem::path &dir);
+  void CreateFolder(const std::filesystem::path &parent);
+
+  void DrawAsset(const AssetHandle &handle, const std::filesystem::path &entryPath);
   void DrawRegularFile(const bool &isDirectory, const std::filesystem::path &fileName);
 
   void DrawAtlasRegions(const AssetHandle &handle);
-
 
   void MoveAssetTarget(const std::filesystem::path &targetPath);
   std::filesystem::path ResolveUniqueFilePath(const std::filesystem::path &targetPath, const std::filesystem::path &fileName);
@@ -39,12 +61,22 @@ private:
 private:
   Ref<Scene> m_SceneContext;
   std::filesystem::path m_CurrentDirectory;
+  std::filesystem::path m_PendingDirectory; // applied at the start of the next frame
+  bool m_ExpandTreeToCurrent = true;        // the tree opens down to the current folder
 
   AssetHandle m_SelectionContext = 0;
+  std::string m_SelectedPath;      // the highlighted item in the contents (generic path)
+  std::string m_RenameRequestPath; // a just-created folder starts in rename mode
+  std::string m_SearchFilter;
 
   std::unordered_set<AssetHandle> m_ExpandedAtlases;
 
+  // Saved with the panel's state (EditorLayout.yaml). At kListViewSize the contents are a list.
   float m_ThumbnailSize = 75.0f;
+  static constexpr float kListViewSize = 28.0f;
+  static constexpr float kMaxThumbnailSize = 192.0f;
+  bool ListView() const { return m_ThumbnailSize <= kListViewSize; }
+  void SetThumbnailSize(float size);
 
   bool m_OpenNewScriptPopup = false; // opened from the context menu, shown next frame at window scope
   std::string m_NewScriptName;
@@ -57,6 +89,9 @@ private:
   float TileWidth() const { return m_ThumbnailSize + kTilePadding * 2.0f; }
   void CenterTile() const;
   void TileLabel(const std::string &text) const; // centred under the icon, up to two lines
+  // List view: one full-width selectable row with the icon and name drawn on it. It is the last
+  // item afterwards, so drag/drop, context menus and double clicks attach to it.
+  bool ListRow(const char *id, ImTextureID icon, const std::string &name, bool selected, bool renaming);
 
   friend class ContentBrowserPanel;
 };

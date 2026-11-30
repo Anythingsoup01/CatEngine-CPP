@@ -12,51 +12,62 @@ OpenGLShader::OpenGLShader(const std::string &name,
                            const std::filesystem::path &fragShaderPath)
     : m_Name(name) {
   CE_PROFILE_FUNCTION();
-  std::string vertCode = Utils::ReadFile(vertShaderPath);
-  std::string fragCode = Utils::ReadFile(fragShaderPath);
+  Build(Utils::ReadFile(vertShaderPath), Utils::ReadFile(fragShaderPath), /*report*/ true);
+}
 
-  const char *vertCodeCStr = vertCode.c_str();
-  const char *fragCodeCStr = fragCode.c_str();
+OpenGLShader::OpenGLShader(const std::string &name, const std::string &vertexSource,
+                           const std::string &fragmentSource, FromSource)
+    : m_Name(name) {
+  CE_PROFILE_FUNCTION();
+  Build(vertexSource, fragmentSource, /*report*/ false);
+}
 
-  uint32_t vertShader = glCreateShader(GL_VERTEX_SHADER);
-  glShaderSource(vertShader, 1, &vertCodeCStr, NULL);
-  glCompileShader(vertShader);
+void OpenGLShader::Build(const std::string &vertexSource, const std::string &fragmentSource, bool report) {
+  m_Valid = true;
+  m_CompileLog.clear();
 
-  GLint success;
-  glGetShaderiv(vertShader, GL_COMPILE_STATUS, &success);
-  if (success == GL_FALSE) {
-    GLint logLength;
-    glGetShaderiv(vertShader, GL_INFO_LOG_LENGTH, &logLength);
+  auto compile = [&](GLenum stage, const std::string &source, const char *stageName) -> uint32_t {
+    const char *code = source.c_str();
+    uint32_t shader = glCreateShader(stage);
+    glShaderSource(shader, 1, &code, NULL);
+    glCompileShader(shader);
 
-    std::vector<GLchar> infoLog(logLength);
-    glGetShaderInfoLog(vertShader, logLength, NULL, &infoLog[0]);
+    GLint success = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+    if (success == GL_FALSE) {
+      GLint logLength = 0;
+      glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
+      std::vector<GLchar> infoLog(std::max(logLength, 1), '\0');
+      glGetShaderInfoLog(shader, logLength, NULL, infoLog.data());
+      m_CompileLog += std::string(stageName) + ": " + infoLog.data();
+      m_Valid = false;
+      if (report)
+        CE_API_CRITICAL("{} SHADER COMPILE ERROR: {}", stageName, infoLog.data());
+    }
+    return shader;
+  };
 
-    glDeleteShader(vertShader);
-
-    CE_API_CRITICAL("VERTEX SHADER COMPILE ERROR: {}", infoLog.data());
-  }
-
-  uint32_t fragShader = glCreateShader(GL_FRAGMENT_SHADER);
-  glShaderSource(fragShader, 1, &fragCodeCStr, NULL);
-  glCompileShader(fragShader);
-
-  glGetShaderiv(fragShader, GL_COMPILE_STATUS, &success);
-  if (success == GL_FALSE) {
-    GLint logLength;
-    glGetShaderiv(fragShader, GL_INFO_LOG_LENGTH, &logLength);
-
-    std::vector<GLchar> infoLog(logLength);
-    glGetShaderInfoLog(fragShader, logLength, NULL, &infoLog[0]);
-
-    glDeleteShader(fragShader);
-
-    CE_API_CRITICAL("FRAGMENT SHADER COMPILE ERROR: {}", infoLog.data());
-  }
+  const uint32_t vertShader = compile(GL_VERTEX_SHADER, vertexSource, "VERTEX");
+  const uint32_t fragShader = compile(GL_FRAGMENT_SHADER, fragmentSource, "FRAGMENT");
 
   m_RendererID = glCreateProgram();
   glAttachShader(m_RendererID, vertShader);
   glAttachShader(m_RendererID, fragShader);
   glLinkProgram(m_RendererID);
+
+  GLint linked = GL_FALSE;
+  glGetProgramiv(m_RendererID, GL_LINK_STATUS, &linked);
+  if (linked == GL_FALSE && m_Valid) { // (a failed compile already says why)
+    GLint logLength = 0;
+    glGetProgramiv(m_RendererID, GL_INFO_LOG_LENGTH, &logLength);
+    std::vector<GLchar> infoLog(std::max(logLength, 1), '\0');
+    glGetProgramInfoLog(m_RendererID, logLength, NULL, infoLog.data());
+    m_CompileLog += std::string("LINK: ") + infoLog.data();
+    if (report)
+      CE_API_CRITICAL("SHADER LINK ERROR: {}", infoLog.data());
+  }
+  if (linked == GL_FALSE)
+    m_Valid = false;
 
   glDeleteShader(vertShader);
   glDeleteShader(fragShader);

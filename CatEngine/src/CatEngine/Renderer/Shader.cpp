@@ -23,6 +23,17 @@ Ref<Shader> Shader::Create(const std::string &name,
   }
 }
 
+Ref<Shader> Shader::CreateFromSource(const std::string &name, const std::string &vertexSource,
+                                     const std::string &fragmentSource) {
+  switch (RenderAPI::Get()) {
+  case RenderAPI::API::OpenGL:
+    return CreateRef<OpenGLShader>(name, vertexSource, fragmentSource, OpenGLShader::FromSource{});
+  default:
+    CE_API_ASSERT(false, "Only OpenGL shaders can be built from source!");
+    return nullptr;
+  }
+}
+
 void ShaderLibrary::Add(const Ref<Shader> &shader) {
   CE_PROFILE_FUNCTION();
   Add(shader->GetName(), shader);

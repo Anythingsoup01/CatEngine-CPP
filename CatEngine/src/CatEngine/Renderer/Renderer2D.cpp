@@ -10,6 +10,9 @@
 
 #include "RenderCommand.h"
 
+#include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
+
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -83,6 +86,10 @@ struct Renderer2DData {
   Ref<UniformBuffer> CameraUniformBuffer;
 
   ShaderLibrary Shaders;
+  // The custom sprite shader the quads in this batch use (null = QuadShader). A quad with
+  // another shader flushes the batch first.
+  Ref<Shader> BatchShader;
+  std::chrono::steady_clock::time_point StartTime = std::chrono::steady_clock::now();
 
   Renderer2D::Statistics Stats;
 };
@@ -237,6 +244,11 @@ void Renderer2D::EndScene() {
 
   m_SceneActive = false;
   Flush();
+  s_Data.BatchShader = nullptr;
+}
+
+float Renderer2D::GetTime() {
+  return std::chrono::duration<float>(std::chrono::steady_clock::now() - s_Data.StartTime).count();
 }
 
 void Renderer2D::StartBatch() {
@@ -261,7 +273,12 @@ void Renderer2D::Flush() {
     for (uint32_t i = 0; i < s_Data.TextureSlotIndex; i++)
       s_Data.TextureSlots[i]->Bind(i);
 
-    s_Data.Shaders.Get("QuadShader")->Bind();
+    if (s_Data.BatchShader) {
+      s_Data.BatchShader->Bind();
+      s_Data.BatchShader->SetFloat("u_Time", GetTime());
+    } else {
+      s_Data.Shaders.Get("QuadShader")->Bind();
+    }
     RenderCommand::DrawIndexed(s_Data.QuadVertexArray, s_Data.QuadIndexCount);
     s_Data.Stats.DrawCalls++;
   }
@@ -385,10 +402,25 @@ void Renderer2D::DrawQuad(const glm::vec3 &center, const glm::vec2 &size, const 
 }
 
 void Renderer2D::DrawSprite(const glm::mat4 &transform, SpriteRendererComponent &sprite, int entityID) {
-  DrawQuad(transform, ResolveSpriteFrame(sprite.Texture, sprite.Atlas, sprite.AtlasRegion),
-           sprite.Color, sprite.TilingFactor, entityID);
+  const SpriteFrame frame = ResolveSpriteFrame(sprite.Texture, sprite.Atlas, sprite.AtlasRegion);
+  // A custom shader, once it has compiled (until then, or if it never does, the built-in one).
+  Ref<Shader> shader;
+  if (sprite.Shader && AssetManager::IsAssetHandleValid(sprite.Shader) &&
+      AssetManager::GetAssetType(sprite.Shader) == AssetType::Shader)
+    if (Ref<ShaderAsset> asset = AssetManager::GetAsset<ShaderAsset>(sprite.Shader))
+      shader = asset->GetProgram();
+  // Tiling a sub-rectangle would sample its neighbours, so atlas regions ignore it.
+  SubmitQuad(transform, frame.Texture, frame.UVMin, frame.UVMax, sprite.Color,
+             frame.FromAtlas ? 1.0f : sprite.TilingFactor, entityID, shader);
+}
 
-}void Renderer2D::SetLineThickness(float thickness) {
+void Renderer2D::DrawQuadWithShader(const glm::mat4 &transform, const Ref<Texture2D> &texture,
+                                    const glm::vec2 &uvMin, const glm::vec2 &uvMax, const glm::vec4 &color,
+                                    float tiling, const Ref<Shader> &shader, int entityID) {
+  SubmitQuad(transform, texture, uvMin, uvMax, color, tiling, entityID, shader);
+}
+
+void Renderer2D::SetLineThickness(float thickness) {
   s_Data.LineWidth = thickness;
   RenderCommand::SetLineThickness(thickness);
 }
@@ -415,10 +447,18 @@ float Renderer2D::AcquireTextureSlot(const Ref<Texture2D> &texture) {
 
 void Renderer2D::SubmitQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
                             const glm::vec2 &uvMin, const glm::vec2 &uvMax,
-                            const glm::vec4 &color, float tiling, int entityID) {
+                            const glm::vec4 &color, float tiling, int entityID,
+                            const Ref<Shader> &shader) {
   CE_PROFILE_FUNCTION();
   if (!m_SceneActive)
     CE_API_CHECK(false, "No begin scene!");
+
+  // 0. Another shader than the batch's: draw what's batched with its own shader first.
+  if (shader != s_Data.BatchShader) {
+    if (s_Data.QuadIndexCount)
+      NextBatch();
+    s_Data.BatchShader = shader;
+  }
 
   // 1. Capacity first: a flush resets the texture slots.
   if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)

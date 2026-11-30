@@ -10,6 +10,7 @@ namespace CatEngine {
 
 PanelManager::PanelManager() {
   s_Instance = this;
+  m_LayoutPath = Application::Get().GetMainPath() / "EditorLayout.yaml";
 }
 
 PanelManager::~PanelManager() { m_Panels.clear(); }
@@ -82,31 +83,33 @@ void PanelManager::Serialize() const {
     out << YAML::BeginMap;
     out << YAML::Key << "ID" << YAML::Value << panel.ID;
     out << YAML::Key << "IsOpen" << YAML::Value << panel.IsOpen;
+    out << YAML::Key << "State" << YAML::Value << YAML::BeginMap;
+    if (panel.Panel)
+      panel.Panel->SaveState(out);
+    out << YAML::EndMap;
     out << YAML::EndMap;
   }
   out << YAML::EndSeq;
 
   out << YAML::EndMap;
 
-  std::ofstream fout(Application::Get().GetMainPath() / "EditorLayout.yaml");
+  std::ofstream fout(m_LayoutPath);
   fout << out.c_str();
   fout.close();
 }
 
 void PanelManager::Deserialize() {
-  std::filesystem::path layoutPath =
-      Application::Get().GetMainPath() / "EditorLayout.yaml";
+  const std::filesystem::path &layoutPath = m_LayoutPath;
   if (!std::filesystem::exists(layoutPath))
     return;
 
-  std::ifstream strean(layoutPath);
-  if (!strean.is_open())
+  YAML::Node data;
+  try {
+    data = YAML::LoadFile(layoutPath.string());
+  } catch (const YAML::Exception &e) {
+    CE_API_ERROR("Failed to read EditorLayout.yaml: {}", e.what());
     return;
-
-  std::stringstream ss;
-  ss << strean.rdbuf();
-
-  YAML::Node data = YAML::Load(ss.str());
+  }
   if (!data["Panels"]) {
     CE_API_ERROR("Failed to load EditorLayout.yaml from {}!",
                  layoutPath.parent_path().string());
@@ -114,12 +117,27 @@ void PanelManager::Deserialize() {
   }
 
   for (auto panelNode : data["Panels"]) {
-    PanelData &panelData = GetPanelData(panelNode["ID"].as<std::string>());
-
-    if (panelData.ID == "NULL_PANEL")
+    const std::string id = panelNode["ID"].as<std::string>("");
+    if (id.empty())
       continue;
 
-    panelData.IsOpen = panelNode["IsOpen"].as<bool>();
+    PanelData *panelData = &GetPanelData(id);
+    if (panelData->ID == "NULL_PANEL") {
+      Ref<EditorPanel> made = m_Factory ? m_Factory(id) : nullptr;
+      if (!made)
+        continue; // a panel this editor doesn't have (any more)
+      m_Panels.push_back(PanelData{id, made, false});
+      panelData = &m_Panels.back();
+    }
+
+    panelData->IsOpen = panelNode["IsOpen"].as<bool>(panelData->IsOpen);
+    if (const YAML::Node state = panelNode["State"]; state && state.IsMap() && panelData->Panel) {
+      try {
+        panelData->Panel->LoadState(state);
+      } catch (const YAML::Exception &e) {
+        CE_API_WARN("Couldn't restore panel '{}': {}", id, e.what());
+      }
+    }
   }
 }
 

@@ -8,6 +8,8 @@ namespace CatEngine
     {
     public:
         OpenGLShader(const std::string& name, const std::filesystem::path& vertShaderPath, const std::filesystem::path& fragShaderPath);
+        struct FromSource {};
+        OpenGLShader(const std::string& name, const std::string& vertexSource, const std::string& fragmentSource, FromSource);
         ~OpenGLShader();
 
         virtual void Bind() const override;
@@ -27,7 +29,11 @@ namespace CatEngine
         virtual void SetFloat(const std::string& name, float value) override;
 
         virtual std::string GetName() const override { return m_Name; }
+        virtual bool IsValid() const override { return m_Valid; }
+        virtual const std::string& GetCompileLog() const override { return m_CompileLog; }
     private:
+        // Compiles and links; failures go to m_CompileLog (and the log, as critical, if `report`).
+        void Build(const std::string& vertexSource, const std::string& fragmentSource, bool report);
         uint32_t CacheUniformLocation(const std::string& name);
 
     private:
@@ -35,5 +41,7 @@ namespace CatEngine
         std::unordered_map<std::string, uint32_t> m_UniformCache;
 
         std::string m_Name;
+        bool m_Valid = false;
+        std::string m_CompileLog;
     };
 }

@@ -3,14 +3,17 @@
 #include "AssetBrowserPanel.h"
 
 #include "AtlasEditorPanel.h"
+#include "ShaderEditorPanel.h"
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/AssetTypeInfo.h"
 #include "CatEngine/AssetManager/Assets/Fonts/Fonts.h"
+#include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Editor/IconManager.h"
+#include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "CatEngine/Editor/ThumbnailCache.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
@@ -19,116 +22,366 @@
 #include "CatEngine/Renderer/Texture.h"
 
 #include <imgui.h>
+#include <yaml-cpp/yaml.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 namespace CatEngine {
 
+namespace {
+
+// Paths compare by their absolute, normalised, '/'-separated spelling (the current folder can
+// come from the project file in another form than the tree builds).
+std::string PathKey(const std::filesystem::path &p) {
+  std::error_code ec;
+  std::filesystem::path abs = std::filesystem::absolute(p, ec);
+  std::string key = (ec ? p : abs).lexically_normal().generic_string();
+  while (key.size() > 1 && key.back() == '/')
+    key.pop_back();
+  return key;
+}
+
+std::string Lower(std::string s) {
+  for (char &c : s)
+    c = (char)std::tolower((unsigned char)c);
+  return s;
+}
+
+bool IsHiddenEntry(const std::filesystem::path &path) {
+  const std::string name = path.filename().string();
+  if (name.empty() || name[0] == '.')
+    return true;
+  if (name == "compile_commands.json") // build tooling output, not an asset
+    return true;
+  const std::string ext = path.extension().string();
+  // Script headers sit next to their .cpp; raw save files sit next to their asset.
+  if (ext == ".h" || ext == ".catscene" || ext == ".catprefab" || ext == ".cattextureatlas")
+    return true;
+  // A shader's source once it's imported (until then it's shown, to be imported).
+  if (ext == ".catshader") {
+    std::error_code ec;
+    std::filesystem::path asset = path;
+    asset += "asset"; // Name.catshader -> Name.catshaderasset
+    return std::filesystem::exists(asset, ec);
+  }
+  return false;
+}
+
+// Sub-folders of `dir`, sorted by name.
+std::vector<std::filesystem::path> SubFolders(const std::filesystem::path &dir) {
+  std::vector<std::filesystem::path> out;
+  std::error_code ec;
+  for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
+       it.increment(ec))
+    if (it->is_directory(ec) && !IsHiddenEntry(it->path()))
+      out.push_back(it->path());
+  std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) {
+    return Lower(a.filename().string()) < Lower(b.filename().string());
+  });
+  return out;
+}
+
+bool HasSubFolders(const std::filesystem::path &dir) {
+  std::error_code ec;
+  for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
+       it.increment(ec))
+    if (it->is_directory(ec) && !IsHiddenEntry(it->path()))
+      return true;
+  return false;
+}
+
+} // namespace
+
 AssetBrowserPanel::AssetBrowserPanel() {}
+
+void AssetBrowserPanel::SaveState(YAML::Emitter &out) const {
+  out << YAML::Key << "IconSize" << YAML::Value << m_ThumbnailSize;
+}
+
+void AssetBrowserPanel::LoadState(const YAML::Node &state) {
+  m_ThumbnailSize = std::clamp(state["IconSize"].as<float>(m_ThumbnailSize), kListViewSize, kMaxThumbnailSize);
+}
 
 void AssetBrowserPanel::SetSceneContext(const Ref<Scene> &context) {
   m_SelectionContext = 0;
   m_SceneContext = context;
 }
 
+void AssetBrowserPanel::SetThumbnailSize(float size) {
+  m_ThumbnailSize = std::clamp(size, kListViewSize, kMaxThumbnailSize);
+}
+
+void AssetBrowserPanel::NavigateTo(const std::filesystem::path &dir) {
+  m_PendingDirectory = dir;
+}
+
+void AssetBrowserPanel::CreateFolder(const std::filesystem::path &parent) {
+  const std::filesystem::path folder = ResolveUniqueFilePath(parent, "New Folder");
+  std::error_code ec;
+  if (!std::filesystem::create_directory(folder, ec) || ec) {
+    CE_API_ERROR("Couldn't create folder '{}'", folder.generic_string());
+    return;
+  }
+  // Shown in the open folder, where it starts out being renamed.
+  NavigateTo(parent);
+  m_RenameRequestPath = (parent / folder.filename()).generic_string();
+  m_SelectedPath = PathKey(folder);
+}
+
 void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
   ThumbnailCache::Update(); // at most one new prefab preview per frame
-  if (ImGui::Begin("Assets", &isOpen)) {
-    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
-      // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
-      // a panel would close any combo open in it (the viewport now releases the mouse itself).
-      if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
-        ImGui::FocusWindow(ImGui::GetCurrentWindow());
-    }
-    std::filesystem::path assetRoot = Project::GetAssetDirectory();
-    std::filesystem::path relativePath =
-        std::filesystem::relative(m_CurrentDirectory, assetRoot);
 
-    // Root button (Asset Root)
-    if (ImGui::Button("Assets")) {
-      m_CurrentDirectory = assetRoot;
-      Project::GetConfig().LastLoadedAssetPath = assetRoot;
-    }
-    MoveAssetTarget(assetRoot);
-
-    // Render intermediate path segments as clickable buttons
-    std::filesystem::path accumulatedPath = assetRoot;
-    for (const auto &p : relativePath) {
-      if (p.empty() || p == ".")
-        continue;
-
-      ImGui::PushID(accumulatedPath.c_str());
-      accumulatedPath /= p;
-      ImGui::SameLine();
-      ImGui::Text("/");
-      ImGui::SameLine();
-
-      std::string segmentName = p.string();
-      if (ImGui::Button(segmentName.c_str())) {
-        m_CurrentDirectory = accumulatedPath;
-        Project::GetConfig().LastLoadedAssetPath = accumulatedPath;
-        ImGui::PopID();
-        break; // Stop iteration if user clicked an ancestor
-      }
-
-      MoveAssetTarget(accumulatedPath);
-
-      ImGui::PopID();
-    }
-
-    ImGui::Separator();
+  if (!m_PendingDirectory.empty()) {
+    m_CurrentDirectory = m_PendingDirectory;
+    Project::GetConfig().LastLoadedAssetPath = m_PendingDirectory;
+    m_PendingDirectory.clear();
+    m_ExpandTreeToCurrent = true;
+    m_SearchFilter.clear();
   }
 
-  bool itemHovered = false;
-  // ==========================================
-  // 2. CHILD WINDOW FOR GRID VIEW
-  // ==========================================
-  ImGui::BeginChild("AssetBrowserGrid", ImVec2(0, 0), false,
-                    ImGuiWindowFlags_None);
+  const bool visible = ImGui::Begin("Assets", &isOpen);
+  if (!visible) {
+    ImGui::End();
+    return;
+  }
+  if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
+    // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
+    // a panel would close any combo open in it (the viewport now releases the mouse itself).
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
+      ImGui::FocusWindow(ImGui::GetCurrentWindow());
+  }
+
+  // A folder deleted or renamed from outside: fall back to the nearest one that still exists.
   {
-    // A cell is one tile (thumbnail + its padding on both sides) plus a gap. It used to be
-    // thumbnail + 5, narrower than the tile itself, so tiles overflowed and sat off-centre.
+    const std::filesystem::path assetRoot = Project::GetAssetDirectory();
+    std::error_code ec;
+    while (!m_CurrentDirectory.empty() && !std::filesystem::is_directory(m_CurrentDirectory, ec) &&
+           PathKey(m_CurrentDirectory) != PathKey(assetRoot))
+      m_CurrentDirectory = m_CurrentDirectory.parent_path();
+    if (m_CurrentDirectory.empty() || !std::filesystem::is_directory(m_CurrentDirectory, ec))
+      m_CurrentDirectory = assetRoot;
+  }
+
+  // Two panes split by a draggable divider (the table remembers its width in imgui.ini).
+  const ImGuiTableFlags layoutFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV |
+                                      ImGuiTableFlags_NoPadOuterX;
+  if (ImGui::BeginTable("##AssetBrowserLayout", 2, layoutFlags, ImGui::GetContentRegionAvail())) {
+    ImGui::TableSetupColumn("Folders", ImGuiTableColumnFlags_WidthFixed, 200.0f);
+    ImGui::TableSetupColumn("Contents", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableNextRow();
+
+    // ---- Left: the folder tree ----
+    ImGui::TableSetColumnIndex(0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 6.0f));
+    if (ImGui::BeginChild("##FolderTree", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding)) {
+      ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 14.0f);
+      ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 3.0f));
+      DrawFolderTree(Project::GetAssetDirectory(), /*isRoot*/ true);
+      ImGui::PopStyleVar(2);
+      m_ExpandTreeToCurrent = false;
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+
+    // ---- Right: breadcrumbs + search, the contents, the footer ----
+    ImGui::TableSetColumnIndex(1);
+    DrawContents();
+
+    ImGui::EndTable();
+  }
+
+  DrawNewScriptPopup();
+
+  ImGui::End();
+}
+
+void AssetBrowserPanel::DrawFolderTree(const std::filesystem::path &dir, bool isRoot) {
+  const std::string key = PathKey(dir);
+  const std::string current = PathKey(m_CurrentDirectory);
+  const bool isCurrent = key == current;
+  const bool isAncestor = current.size() > key.size() && current.compare(0, key.size(), key) == 0 &&
+                          current[key.size()] == '/';
+
+  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                             ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding;
+  if (isRoot)
+    flags |= ImGuiTreeNodeFlags_DefaultOpen;
+  if (isCurrent)
+    flags |= ImGuiTreeNodeFlags_Selected;
+  if (!HasSubFolders(dir))
+    flags |= ImGuiTreeNodeFlags_Leaf;
+  if (isAncestor && m_ExpandTreeToCurrent)
+    ImGui::SetNextItemOpen(true);
+
+  // The folder icon is drawn over a gap left at the front of the label.
+  const float iconSize = ImGui::GetTextLineHeight();
+  const float spaceW = std::max(ImGui::CalcTextSize(" ").x, 1.0f);
+  const std::string gap((size_t)std::ceil((iconSize + 4.0f) / spaceW), ' ');
+  const std::string name = isRoot ? "Assets" : dir.filename().string();
+
+  ImGui::PushID(key.c_str());
+  if (isCurrent)
+    ImGui::PushStyleColor(ImGuiCol_Header, ImGui::IsWindowFocused() ? EditorTheme::Selection
+                                                                     : EditorTheme::SelectionDim);
+  const bool open = ImGui::TreeNodeEx("##Folder", flags, "%s%s", gap.c_str(), name.c_str());
+  if (isCurrent)
+    ImGui::PopStyleColor();
+
+  {
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const float h = ImGui::GetItemRectSize().y;
+    const ImVec2 p0(min.x + ImGui::GetTreeNodeToLabelSpacing(), min.y + std::floor((h - iconSize) * 0.5f));
+    if (Ref<Texture2D> icon = IconManager::GetIcon("DirectoryIcon"))
+      ImGui::GetWindowDrawList()->AddImage((ImTextureID)(uint64_t)icon->GetRendererID(), p0,
+                                           ImVec2(p0.x + iconSize, p0.y + iconSize), {0, 1}, {1, 0});
+  }
+
+  if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen())
+    NavigateTo(dir);
+  MoveAssetTarget(dir);
+
+  if (ImGui::BeginPopupContextItem("FolderContextMenu")) {
+    if (ImGui::MenuItem("Open"))
+      NavigateTo(dir);
+    if (ImGui::MenuItem("Create Folder"))
+      CreateFolder(dir);
+    if (!isRoot) {
+      ImGui::Separator();
+      if (ImGui::MenuItem("Delete")) {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        Project::GetActive()->GetEditorAssetManager()->RebuildAssetRegistry();
+        if (isCurrent || isAncestor)
+          NavigateTo(dir.parent_path());
+      }
+    }
+    ImGui::EndPopup();
+  }
+
+  if (open) {
+    for (const auto &sub : SubFolders(dir))
+      DrawFolderTree(sub, false);
+    ImGui::TreePop();
+  }
+  ImGui::PopID();
+}
+
+void AssetBrowserPanel::DrawBreadcrumbs() {
+  const std::filesystem::path assetRoot = Project::GetAssetDirectory();
+  const std::filesystem::path relativePath = std::filesystem::relative(m_CurrentDirectory, assetRoot);
+
+  // Flat, text-like buttons: Assets > Scenes > Levels
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::IconHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::IconActive);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 3.0f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, ImGui::GetStyle().ItemSpacing.y));
+
+  // The search box takes the right end; the path gets what's left.
+  const float searchW = std::min(200.0f, ImGui::GetContentRegionAvail().x * 0.4f);
+  const float pathEnd = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - searchW - 16.0f;
+
+  if (ImGui::Button("Assets"))
+    NavigateTo(assetRoot);
+  MoveAssetTarget(assetRoot);
+
+  std::filesystem::path accumulatedPath = assetRoot;
+  for (const auto &p : relativePath) {
+    if (p.empty() || p == ".")
+      continue;
+    accumulatedPath /= p;
+    ImGui::PushID(PathKey(accumulatedPath).c_str());
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled(">");
+    ImGui::SameLine();
+    const std::string segment = p.string();
+    if (ImGui::GetCursorPosX() + ImGui::CalcTextSize(segment.c_str()).x > pathEnd) {
+      ImGui::TextDisabled("..."); // out of room: the rest is in the tree
+      ImGui::PopID();
+      break;
+    }
+    if (ImGui::Button(segment.c_str()))
+      NavigateTo(accumulatedPath);
+    MoveAssetTarget(accumulatedPath);
+    ImGui::PopID();
+  }
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(3);
+
+  // (SameLine(x) would add the table column's offset a second time.)
+  ImGui::SameLine();
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), pathEnd + 8.0f));
+  ImGui::SetNextItemWidth(searchW);
+  ImGui::InputTextWithHint("##AssetSearch", "Search this folder", &m_SearchFilter);
+}
+
+void AssetBrowserPanel::DrawContents() {
+  ImGui::Dummy(ImVec2(0.0f, 2.0f));
+  ImGui::Indent(6.0f);
+  DrawBreadcrumbs();
+  ImGui::Unindent(6.0f);
+  ImGui::Separator();
+
+  // The open folder's entries, folders first, then by name; filtered by the search box.
+  std::vector<std::filesystem::directory_entry> entries;
+  {
+    const std::string filter = Lower(m_SearchFilter);
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator(m_CurrentDirectory, ec);
+         !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+      if (IsHiddenEntry(it->path()))
+        continue;
+      if (!filter.empty() && Lower(it->path().filename().string()).find(filter) == std::string::npos)
+        continue;
+      entries.push_back(*it);
+    }
+    std::sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) {
+      const bool da = a.is_directory(), db = b.is_directory();
+      if (da != db)
+        return da;
+      return Lower(a.path().filename().string()) < Lower(b.path().filename().string());
+    });
+  }
+
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float footerH = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f + 1.0f;
+
+  bool itemHovered = false;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
+  // Ctrl+wheel resizes the icons instead of scrolling.
+  const ImGuiWindowFlags gridFlags = ImGui::GetIO().KeyCtrl ? ImGuiWindowFlags_NoScrollWithMouse : 0;
+  ImGui::BeginChild("AssetBrowserGrid", ImVec2(0, -footerH), ImGuiChildFlags_AlwaysUseWindowPadding, gridFlags);
+  ImGui::PopStyleVar();
+  {
+    if (ImGui::IsWindowHovered() && ImGui::GetIO().KeyCtrl && ImGui::GetIO().MouseWheel != 0.0f)
+      SetThumbnailSize(m_ThumbnailSize + ImGui::GetIO().MouseWheel * 8.0f);
+
+    // A cell is one tile (thumbnail + its padding on both sides) plus a gap. In the list view
+    // every entry is one full-width row.
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(kTilePadding, kTilePadding));
     const float cellSize = TileWidth() + kTileGap;
-
-    float panelWidth = ImGui::GetContentRegionAvail().x;
-    int columnCount = (int)(panelWidth / cellSize);
+    int columnCount = ListView() ? 1 : (int)(ImGui::GetContentRegionAvail().x / cellSize);
     if (columnCount < 1)
       columnCount = 1;
 
-    // 1. Begin columns layout for the grid
     ImGui::Columns(columnCount, "AssetColumns", false);
 
-    for (auto &directoryEntry :
-         std::filesystem::directory_iterator(m_CurrentDirectory)) {
+    for (const auto &directoryEntry : entries) {
       const auto &path = directoryEntry.path();
-      std::string filenameString = path.filename().string();
-
-      if (directoryEntry.path().extension() == ".h")
-        continue;
-
-      // Build tooling output, not assets.
-      if (filenameString == "compile_commands.json")
-        continue;
-
-      if (strncmp(filenameString.c_str(), ".", 1) == 0)
-        continue;
-
-      // Hide raw save files
-      if (path.extension() == ".catscene" || path.extension() == ".catprefab" ||
-        path.extension() == ".cattextureatlas")
-        continue;
+      const std::string filenameString = path.filename().string();
 
       ImGui::PushID(filenameString.c_str());
-      CenterTile();
+      if (!ListView())
+        CenterTile();
       if (AssetTypes::IsAssetExtension(path.extension().string())) {
         std::filesystem::path fullPath = std::filesystem::absolute(path);
         uint32_t fileHash = Hash::GenerateFNVHash(fullPath.generic_string());
         AssetHandle handle = Project::GetActive()->GetAssetManager()->GetAssetHandle(fileHash);
-        DrawAsset(handle);
+        DrawAsset(handle, path);
         itemHovered |= ImGui::IsItemHovered();
 
-        if (m_ExpandedAtlases.contains(handle)) {
+        if (!ListView() && m_ExpandedAtlases.contains(handle)) {
           ImGui::NextColumn();          // leave the atlas's cell
           DrawAtlasRegions(handle);     // each region ends with its own NextColumn()
           ImGui::PopID();
@@ -138,12 +391,18 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
         DrawRegularFile(directoryEntry.is_directory(), path.filename().generic_string());
         itemHovered |= ImGui::IsItemHovered();
       }
-      // Advance to the next grid column
       ImGui::NextColumn();
       ImGui::PopID();
     }
     ImGui::Columns(1);
     ImGui::PopStyleVar();
+
+    if (entries.empty())
+      ImGui::TextDisabled(m_SearchFilter.empty() ? "This folder is empty" : "No matches");
+
+    // A click on empty space clears the highlight.
+    if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+      m_SelectedPath.clear();
   }
   ImGui::EndChild();
 
@@ -158,48 +417,98 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
     ImGui::EndDragDropTarget();
   }
 
-  if (!itemHovered) {
-    if (ImGui::BeginPopupContextItem()) {
-      ImGui::Separator();
+  if (!itemHovered)
+    DrawBackgroundContextMenu();
 
-      if (ImGui::MenuItem("Create SampleScene2D")) {
-        Application::Get().CreateNewSampleScene(m_CurrentDirectory);
-      }
-      if (ImGui::MenuItem("Create EmptyScene2D")) {
-        Application::Get().CreateNewEmptyScene(m_CurrentDirectory);
-      }
+  DrawFooter(entries.size());
+}
 
-      ImGui::Separator();
-
-      if (ImGui::MenuItem("Create Prefab")) {
-        PrefabManager::Get().CreateNewPrefab(m_CurrentDirectory);
-      }
-
-      if (ImGui::MenuItem("Create Script")) {
-        m_OpenNewScriptPopup = true;
-        m_NewScriptName = "NewScript";
-        m_NewScriptError.clear();
-      }
-
-      ImGui::Separator();
-
-      if (ImGui::MenuItem("Create Texture2D")) {
-        TextureSpecification spec;
-        spec.Width = 1;
-        spec.Height = 1;
-      }
-
-      if (ImGui::MenuItem("Create Texture Atlas")) {
-        CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
-      }
-
-      ImGui::EndPopup();
-    }
+void AssetBrowserPanel::DrawFooter(size_t itemCount) {
+  ImGui::Separator();
+  const float footerRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+  ImGui::Indent(8.0f);
+  ImGui::AlignTextToFramePadding();
+  if (!m_SelectedPath.empty()) {
+    // The highlighted item, relative to the project's Assets folder.
+    std::error_code ec;
+    const std::filesystem::path rel =
+        std::filesystem::relative(m_SelectedPath, Project::GetAssetDirectory(), ec);
+    ImGui::TextDisabled("Assets/%s", (ec ? std::filesystem::path(m_SelectedPath) : rel).generic_string().c_str());
+  } else {
+    ImGui::TextDisabled("%zu item%s", itemCount, itemCount == 1 ? "" : "s");
   }
+  ImGui::Unindent(8.0f);
 
-  DrawNewScriptPopup();
+  // Bottom right, as in Unity: icon size, all the way left for the list view.
+  const float sliderW = 120.0f;
+  const float rightEdge = footerRight;
+  ImGui::SameLine();
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightEdge - sliderW - 10.0f));
+  ImGui::SetNextItemWidth(sliderW);
+  float size = m_ThumbnailSize;
+  ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 8.0f);
+  if (ImGui::SliderFloat("##IconSize", &size, kListViewSize, kMaxThumbnailSize, ListView() ? "List" : "", ImGuiSliderFlags_NoInput))
+    SetThumbnailSize(size);
+  ImGui::PopStyleVar();
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Icon size (Ctrl+Scroll over the assets)\nAll the way left shows a list");
+}
 
-  ImGui::End();
+void AssetBrowserPanel::DrawBackgroundContextMenu() {
+  if (ImGui::BeginPopupContextItem("AssetBackgroundMenu")) {
+    if (ImGui::MenuItem("Create Folder"))
+      CreateFolder(m_CurrentDirectory);
+
+    ImGui::Separator();
+
+    if (ImGui::MenuItem("Create SampleScene2D")) {
+      Application::Get().CreateNewSampleScene(m_CurrentDirectory);
+    }
+    if (ImGui::MenuItem("Create EmptyScene2D")) {
+      Application::Get().CreateNewEmptyScene(m_CurrentDirectory);
+    }
+
+    ImGui::Separator();
+
+    if (ImGui::MenuItem("Create Prefab")) {
+      PrefabManager::Get().CreateNewPrefab(m_CurrentDirectory);
+    }
+
+    if (ImGui::MenuItem("Create Script")) {
+      m_OpenNewScriptPopup = true;
+      m_NewScriptName = "NewScript";
+      m_NewScriptError.clear();
+    }
+
+    ImGui::Separator();
+
+    if (ImGui::MenuItem("Create Texture Atlas")) {
+      CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
+    }
+
+    if (ImGui::MenuItem("Create Shader")) {
+      if (AssetHandle shader = CreateNewShader(m_CurrentDirectory, "NewShader"))
+        ShaderEditorPanel::Open(shader);
+    }
+
+    ImGui::EndPopup();
+  }
+}
+
+bool AssetBrowserPanel::ListRow(const char *id, ImTextureID icon, const std::string &name, bool selected,
+                                bool renaming) {
+  const float lineH = ImGui::GetTextLineHeight();
+  const float rowH = lineH + 6.0f;
+  const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_AllowDoubleClick |
+                                                           ImGuiSelectableFlags_AllowOverlap,
+                                         ImVec2(0.0f, rowH));
+  const ImVec2 min = ImGui::GetItemRectMin();
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  const ImVec2 i0(min.x + 2.0f, min.y + std::floor((rowH - lineH) * 0.5f));
+  dl->AddImage(icon, i0, ImVec2(i0.x + lineH, i0.y + lineH), {0, 1}, {1, 0});
+  if (!renaming)
+    dl->AddText(ImVec2(i0.x + lineH + 6.0f, i0.y), ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+  return clicked;
 }
 
 namespace {
@@ -319,14 +628,14 @@ void AssetBrowserPanel::DrawNewScriptPopup() {
   ImGui::EndPopup();
 }
 
-void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
+void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesystem::path &entryPath) {
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   auto asset = assetManager->GetAsset(handle);
   auto metaData = assetManager->GetMetaData(handle);
   if (!asset)
     return;
 
-  Ref<Texture2D> icon = IconManager::GetIcon("ScriptFileIcon");
+  Ref<Texture2D> icon = IconManager::GetIcon("ScriptIcon");
   Ref<TextureAtlas> atlas;
   if (asset->GetType() == AssetType::Texture2D) {
     icon = (const Ref<Texture2D> &)asset;
@@ -351,6 +660,10 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     }
   }
 
+  if (asset->GetType() == AssetType::Scene) {
+    icon = IconManager::GetIcon("SceneIcon");
+  }
+
   // Per-asset inline rename state keyed by handle
   static AssetHandle s_RenamingHandle = 0;
   static char s_RenameBuffer[256] = {};
@@ -360,10 +673,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
   bool atlasCreated = false;
   bool triggerRename = false;
 
-  ImGuiChildFlags flags =
-      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
+  const std::string pathKey = PathKey(entryPath);
+  const bool selected = m_SelectedPath == pathKey;
+  const bool listView = ListView();
+
+  ImGuiChildFlags flags = listView ? ImGuiChildFlags_AutoResizeY
+                                   : ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
   if (ImGui::BeginChild(handle, ImVec2(0, 0), flags)) {
-    const bool hasRegions = atlas && atlas->GetRegionCount() > 0;
+    const bool hasRegions = !listView && atlas && atlas->GetRegionCount() > 0;
     const float expandW = hasRegions ? 22.0f : 0.0f;      // width of the expand strip
     const float iconSide = m_ThumbnailSize - expandW;     // atlas icon is a smaller square
     const ImVec2 iconSize = hasRegions ? ImVec2(iconSide, iconSide)
@@ -374,6 +691,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     if (hasRegions)
       ImGui::SetCursorPosY(tileStart.y + expandW * 0.5f);
 
+    ImVec2 rowMin{0, 0};
+    if (listView) {
+      ListRow("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(), metaData.AssetName, selected,
+              s_RenamingHandle == handle);
+      rowMin = ImGui::GetItemRectMin();
+    } else {
+    if (selected)
+      ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Selection);
     if (fitIcon) {
       // A plain button the size an ImageButton would be, with the image letterboxed inside it.
       const ImVec2 pad = ImGui::GetStyle().FramePadding;
@@ -392,9 +717,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
       ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
                      iconSize, {0, 1}, {1, 0});
     }
+    if (selected)
+      ImGui::PopStyleColor();
+    }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
+      m_SelectedPath = pathKey;
 
     // Badge: the region count only, since there's little room left.
-    if (atlas) {
+    if (atlas && !listView) {
       const ImVec2 min = ImGui::GetItemRectMin();
       const std::string label = std::to_string(atlas->GetRegionCount());
       const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
@@ -412,6 +742,8 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
       if (asset->GetType() == AssetType::Scene ||
           asset->GetType() == AssetType::Prefab) {
         Application::Get().OpenSceneFromHandle(handle);
+      } else if (asset->GetType() == AssetType::Shader) {
+        ShaderEditorPanel::Open(handle);
       }
     }
 
@@ -436,6 +768,12 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
           asset->GetType() == AssetType::Prefab) {
         if (ImGui::MenuItem("Open")) {
           Application::Get().OpenSceneFromHandle(handle);
+          ImGui::CloseCurrentPopup();
+        }
+      }
+      if (asset->GetType() == AssetType::Shader) {
+        if (ImGui::MenuItem("Open in Shader Editor")) {
+          ShaderEditorPanel::Open(handle);
           ImGui::CloseCurrentPopup();
         }
       }
@@ -496,7 +834,13 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     }
 
     if (s_RenamingHandle == handle) {
-      ImGui::SetNextItemWidth(m_ThumbnailSize);
+      if (listView) {
+        // Over the name, on the row.
+        ImGui::SetCursorScreenPos(ImVec2(rowMin.x + ImGui::GetTextLineHeight() + 6.0f, rowMin.y + 1.0f));
+        ImGui::SetNextItemWidth(std::min(240.0f, ImGui::GetContentRegionAvail().x));
+      } else {
+        ImGui::SetNextItemWidth(m_ThumbnailSize);
+      }
       if (s_FocusRenameInput) {
         ImGui::SetKeyboardFocusHere();
         s_FocusRenameInput = false;
@@ -553,7 +897,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
         }
         s_RenamingHandle = 0;
       }
-    } else {
+    } else if (!listView) {
       TileLabel(metaData.AssetName);
     }
 
@@ -578,7 +922,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
 void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
                                         const std::filesystem::path &fileName) {
   Ref<Texture2D> icon = isDirectory ? IconManager::GetIcon("DirectoryIcon")
-                                    : IconManager::GetIcon("ScriptFileIcon");
+                                    : IconManager::GetIcon("ScriptIcon");
 
   std::string ext = fileName.extension().string();
   for (char &ch : ext) {
@@ -586,6 +930,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   }
 
   const bool isFont = !isDirectory && (ext == ".ttf" || ext == ".otf");
+  const bool isShaderSource = !isDirectory && ext == ".catshader";
   const bool isSupportedImage =
       !isDirectory && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
                        ext == ".tga" || ext == ".bmp" || ext == ".psd");
@@ -600,24 +945,39 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   bool triggerRename = false;
   bool deleteEntry = false;
   bool createTexture2D = false;
-  bool createFont = false;
+  bool importSource = false; // a font or shader source: import it as a new asset
 
-  ImGuiChildFlags flags =
-      ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
+  const std::string pathKey = PathKey(fullPath);
+  const bool selected = m_SelectedPath == pathKey;
+  const bool listView = ListView();
+
+  // A folder made from a context menu opens in rename mode.
+  if (!m_RenameRequestPath.empty() && m_RenameRequestPath == entryKey) {
+    triggerRename = true;
+    m_RenameRequestPath.clear();
+  }
+
+  ImGuiChildFlags flags = listView ? ImGuiChildFlags_AutoResizeY
+                                   : ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
   if (ImGui::BeginChild(fileName.c_str(), ImVec2(0, 0), flags)) {
-    ImGui::ImageButton(
-        "##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
-        {m_ThumbnailSize, ImGui::GetTextLineHeight() * 0 + m_ThumbnailSize},
-        {0, 1}, {1, 0});
-
-    if (ImGui::IsItemHovered()) {
-      if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        if (isDirectory) {
-          m_CurrentDirectory /= fileName;
-          Project::GetConfig().LastLoadedAssetPath = m_CurrentDirectory;
-        }
-      }
+    ImVec2 rowMin{0, 0};
+    if (listView) {
+      ListRow("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(), fileName.generic_string(), selected,
+              s_RenamingEntryPath == entryKey);
+      rowMin = ImGui::GetItemRectMin();
+    } else {
+      if (selected)
+        ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Selection);
+      ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
+                         {m_ThumbnailSize, m_ThumbnailSize}, {0, 1}, {1, 0});
+      if (selected)
+        ImGui::PopStyleColor();
     }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
+      m_SelectedPath = pathKey;
+
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && isDirectory)
+      NavigateTo(fullPath);
 
     if (isDirectory) {
       MoveAssetTarget(fullPath);
@@ -634,8 +994,11 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
     if (ImGui::BeginPopupContextItem("RegularFileContextMenu")) {
       if (isDirectory) {
         if (ImGui::MenuItem("Open")) {
-          m_CurrentDirectory /= fileName;
-          Project::GetConfig().LastLoadedAssetPath = m_CurrentDirectory;
+          NavigateTo(fullPath);
+          ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::MenuItem("Create Folder")) {
+          CreateFolder(fullPath);
           ImGui::CloseCurrentPopup();
         }
         ImGui::Separator();
@@ -657,7 +1020,15 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
       if (isFont) {
         ImGui::Separator();
         if (ImGui::MenuItem("Create Font")) {
-          createFont = true;
+          importSource = true;
+          ImGui::CloseCurrentPopup();
+        }
+      }
+
+      if (isShaderSource) {
+        ImGui::Separator();
+        if (ImGui::MenuItem("Import Shader")) {
+          importSource = true;
           ImGui::CloseCurrentPopup();
         }
       }
@@ -684,7 +1055,12 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
     }
 
     if (s_RenamingEntryPath == entryKey) {
-      ImGui::SetNextItemWidth(m_ThumbnailSize);
+      if (listView) {
+        ImGui::SetCursorScreenPos(ImVec2(rowMin.x + ImGui::GetTextLineHeight() + 6.0f, rowMin.y + 1.0f));
+        ImGui::SetNextItemWidth(std::min(240.0f, ImGui::GetContentRegionAvail().x));
+      } else {
+        ImGui::SetNextItemWidth(m_ThumbnailSize);
+      }
       if (s_FocusRenameInput) {
         ImGui::SetKeyboardFocusHere();
         s_FocusRenameInput = false;
@@ -723,7 +1099,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
         }
         s_RenamingEntryPath.clear();
       }
-    } else {
+    } else if (!listView) {
       TileLabel(fileName);
     }
 
@@ -732,11 +1108,11 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
       Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(absPath);
     }
 
-    if (createFont) {
+    if (importSource) {
       const std::filesystem::path absPath = std::filesystem::absolute(fullPath);
       AssetHandle handle = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(absPath);
       if (!handle)
-        CE_API_ERROR("Failed to create a Font from '{}'", fullPath.generic_string());
+        CE_API_ERROR("Failed to import an asset from '{}'", fullPath.generic_string());
     }
 
     if (deleteEntry) {
@@ -783,7 +1159,7 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
         uv1 = ImVec2(uv.Max.x, uv.Min.y);
         aspect = (float)r.Size.x / (float)r.Size.y;
       } else {
-        shown = IconManager::GetIcon("ScriptFileIcon"); // texture missing: show the file icon
+        shown = IconManager::GetIcon("ScriptIcon"); // texture missing: show the file icon
       }
 
       const ImVec2 size = aspect >= 1.0f ? ImVec2(m_ThumbnailSize, m_ThumbnailSize / aspect)
@@ -920,6 +1296,7 @@ void AssetBrowserPanel::MoveAssetTarget(
 
         switch (metaData.Type) {
         case AssetType::Prefab:
+        case AssetType::Shader:
         case AssetType::Scene: {
           if (!metaData.SourceFilePath.empty()) {
             std::filesystem::path currentSourcePath =

@@ -6,6 +6,7 @@
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Scene/Components/2D/CircleRenderer.h"
 #include "CatEngine/Scene/Components/2D/SpriteRenderer.h"
+#include "Shader.h"
 #include "Texture.h"
 
 #include <glm/glm.hpp>
@@ -55,6 +56,15 @@ public:
   static void DrawQuad(const glm::vec3 &center, const glm::vec2 &size, const SpriteFrame &frame,
                      const glm::vec4 &color = glm::vec4(1.0f), int entityID = -1);
 
+  // A quad drawn with a custom sprite shader (a ShaderAsset's program; null = the built-in one).
+  // Quads batch while the shader stays the same.
+  static void DrawQuadWithShader(const glm::mat4 &transform, const Ref<Texture2D> &texture,
+                                 const glm::vec2 &uvMin, const glm::vec2 &uvMax, const glm::vec4 &color,
+                                 float tiling, const Ref<Shader> &shader, int entityID = -1);
+
+  // Seconds since start-up: what custom shaders see as IN.Time.
+  static float GetTime();
+
   struct Statistics {
     uint32_t DrawCalls = 0;
     uint32_t QuadCount = 0;
@@ -69,7 +79,8 @@ private:
   static float AcquireTextureSlot(const Ref<Texture2D> &texture);
   static void SubmitQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
                          const glm::vec2 &uvMin, const glm::vec2 &uvMax,
-                         const glm::vec4 &color, float tiling, int entityID);
+                         const glm::vec4 &color, float tiling, int entityID,
+                         const Ref<Shader> &shader = nullptr);
 
 private:
   static inline bool m_SceneActive = false;
