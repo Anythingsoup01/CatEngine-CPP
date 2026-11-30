@@ -1,10 +1,9 @@
 #include "EnemyController.h"
 
-namespace CatRuntime {
+void EnemyController::Start() {
 
-EnemyController::EnemyController() {}
-EnemyController::~EnemyController() {}
-void EnemyController::Start() {}
-void EnemyController::Update(float ts) {}
+}
 
-} // namespace CatRuntime
+void EnemyController::Update(float ts) {
+
+}

@@ -1,14 +1,12 @@
 #pragma once
 
-#include "CatScriptCore/Scene/Component/Object.h"
+#include <CatScriptCore/ScriptInclude.h>
 
-namespace CatRuntime {
+using namespace CatRuntime;
+
 
 class CollectableItem : public Object {
 public:
-  CollectableItem();
-  ~CollectableItem();
-
   void Start();
 
   void OnTriggerEnter(Object other);
@@ -16,5 +14,3 @@ public:
 public:
   float m_HealthModification = 100.0f;
 };
-
-}

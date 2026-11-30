@@ -1,41 +1,38 @@
 #pragma once
 
+#include "CatScriptCore/InternalCalls/InternalCalls.h"
+#include "CatScriptCore/Scene/Component/Property.h"
+
 #include <cstdint>
 
-#include "CatScriptCore/Scene/Component/ComponentHelper.h"
+namespace CatEngine {
 
-namespace CatRuntime {
-
+// A circle-shaped 2D physics collider.
 struct CircleCollider2D {
-protected:
-  uint64_t m_EntityID;
+public:
+  CircleCollider2D() = default;
+  CircleCollider2D(uint64_t entityID) : m_EntityID(entityID) {}
+
+  Property<Vector2> offset() const { return {m_EntityID, CircleCollider2D_GetOffset, CircleCollider2D_SetOffset}; }
+  Property<float> radius() const { return {m_EntityID, CircleCollider2D_GetRadius, CircleCollider2D_SetRadius}; }
+  Property<float> density() const { return {m_EntityID, CircleCollider2D_GetDensity, CircleCollider2D_SetDensity}; }
+  Property<float> friction() const { return {m_EntityID, CircleCollider2D_GetFriction, CircleCollider2D_SetFriction}; }
+  Property<float> restitution() const { return {m_EntityID, CircleCollider2D_GetRestitution, CircleCollider2D_SetRestitution}; }
+  Property<float> restitution_threshold() const { return {m_EntityID, CircleCollider2D_GetRestitutionThreshold, CircleCollider2D_SetRestitutionThreshold}; }
+  static constexpr const char *TypeName = "CircleCollider2D";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  // Every field as (name, value), for printing (see Core/Formatter.h).
+  template <typename F> void ForEachField(F &&field) const {
+    field("offset", offset());
+    field("radius", radius());
+    field("density", density());
+    field("friction", friction());
+    field("restitution", restitution());
+    field("restitution_threshold", restitution_threshold());
+  }
 
 private:
-  enum Field {
-    OFFSET,
-    RADIUS, DENSITY, FRICTION,
-    RESTITUTION, RESTITUTION_THRESHOLD
-  };
-
-  Vector2IndexProxyDefinition();
-
-  Vector2ProxyDefinition();
-
-  FloatProxyDefinition();
-
-public:
-  CircleCollider2D(const uint64_t &entityID)
-    : m_EntityID(entityID) {}
-
-  Vector2Proxy offset() { return Vector2Proxy(m_EntityID, OFFSET); }
-
-  FloatProxy radius() { return FloatProxy(m_EntityID, RADIUS); }
-  FloatProxy density()  { return FloatProxy(m_EntityID, DENSITY);  }
-  FloatProxy friction() { return FloatProxy(m_EntityID, FRICTION); }
-
-  FloatProxy restitution()            { return FloatProxy(m_EntityID, RESTITUTION);           }
-  FloatProxy restitution_threshold()  { return FloatProxy(m_EntityID, RESTITUTION_THRESHOLD); }
+  uint64_t m_EntityID = 0;
 };
 
-}
-
+} // namespace CatEngine

@@ -15,11 +15,15 @@
 #include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Scene/SceneSnapshot.h"
+#include "CatEngine/Core/Hash.h"
+#include "CatEngine/Scripting/ScriptEngine.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Texture.h"
+#include "CatEngine/Editor/IconManager.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 namespace CatEngine {
 
@@ -133,16 +137,42 @@ void AddComponentWithDependencies(Entity e) {
   EnsureComponent<T>(e);
 }
 
-InspectorPanel::InspectorPanel(const Ref<Scene> &context)
-    : m_Context(context) {}
+InspectorPanel::InspectorPanel() { s_Inspectors.push_back(this); }
+
+InspectorPanel::InspectorPanel(const Ref<Scene> &context) : m_Context(context) { s_Inspectors.push_back(this); }
+
+InspectorPanel::~InspectorPanel() {
+  s_Inspectors.erase(std::remove(s_Inspectors.begin(), s_Inspectors.end(), this), s_Inspectors.end());
+}
+
+void InspectorPanel::SetWindowName(const std::string &name, bool closable) {
+  m_WindowName = name;
+  m_Closable = closable;
+}
 
 void InspectorPanel::SetSceneContext(const Ref<Scene> &context) {
   m_EntitySelection = {};
   m_Context = context;
+  // A locked inspector looks for its entity in the new scene (shown as missing if it isn't there).
+  if (m_ViewLocked && m_LockedEntity && m_Context)
+    m_EntitySelection = m_Context->GetEntityByUUID(m_LockedEntity);
 }
 
 void InspectorPanel::OnImGuiRender(bool &isOpen) {
-  ImGui::Begin("Inspector");
+  const bool visible = ImGui::Begin(m_WindowName.c_str(), m_Closable ? &isOpen : nullptr);
+  if (!visible) {
+    ImGui::End();
+    return;
+  }
+  DrawHeaderButtons();
+  // Locked on an entity: by ID every frame, so a deleted one shows as gone instead of crashing.
+  if (m_ViewLocked && m_LockedEntity) {
+    m_EntitySelection = m_Context ? m_Context->GetEntityByUUID(m_LockedEntity) : Entity{};
+    if (!m_EntitySelection) {
+      ImGui::TextDisabled("The locked entity isn't in this scene (deleted, or another scene is open).");
+      ImGui::TextDisabled("Unlock to follow the selection again.");
+    }
+  }
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
     // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
     // a panel would close any combo open in it (the viewport now releases the mouse itself).
@@ -167,7 +197,7 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
       // Several selected: edit the primary, and copy each changed field to the others that
       // have the same component (other fields are left as they are), like Unity.
       std::vector<UUID> others;
-      if (auto hierarchy = PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel"))
+      if (auto hierarchy = m_ViewLocked ? nullptr : PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel"))
         for (UUID id : hierarchy->GetSelection())
           if (id != m_EntitySelection.GetUUID())
             others.push_back(id);
@@ -185,6 +215,9 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
       if (!others.empty() && m_Context->GetEntityByUUID(m_EntitySelection.GetUUID()))
         SceneSnapshot::PropagateEdits(m_Context, before, SceneSnapshot::Capture(m_EntitySelection), others);
 
+      if (m_DebugView)
+        DrawDebugInfo(m_EntitySelection);
+
 
       const bool isUI = m_EntitySelection.HasComponent<RectTransformComponent>();
       const bool hasWorld2D =
@@ -201,41 +234,15 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
       float buttonSize = contentRegionAvailable.x / 2.f;
       ImGui::SetCursorPosX(buttonSize - (buttonSize / 2.f));
       if (ImGui::Button("Add Component",
-                        ImVec2{contentRegionAvailable.x / 2.f, lineHeight}))
+                        ImVec2{contentRegionAvailable.x / 2.f, lineHeight})) {
         ImGui::OpenPopup("AddComponent");
+        m_AddComponentSearch.clear();
+        m_AddComponentFocus = true;
+      }
 
+      ImGui::SetNextWindowSize(ImVec2(std::max(contentRegionAvailable.x / 2.f, 260.0f), 0.0f));
       if (ImGui::BeginPopup("AddComponent")) {
-        if (!isUI) {
-          DisplayAddComponentEntry<CameraComponent>("Camera Component");
-
-          if (ImGui::TreeNodeEx("2D Components", treeNodeFlags)) {
-            DisplayAddComponentEntries<SpriteRendererComponent,
-              CircleRendererComponent>(
-                "Sprite Renderer Component", "Circle Renderer Component");
-            DisplayAddComponentEntry<Rigidbody2DComponent>("Rigidbody 2D");
-            DisplayAddComponentEntries<BoxCollider2DComponent,
-              CircleCollider2DComponent>(
-                "Box Collider 2D", "Circle Collider 2D");
-            ImGui::TreePop();
-          }
-        }
-
-        if (!hasWorld2D) {
-          if (ImGui::TreeNodeEx("UI", treeNodeFlags)) {
-            DisplayAddComponentEntry<CanvasComponent>("Canvas");
-            DisplayAddComponentEntry<CanvasGroupComponent>("Canvas Group");
-            DisplayAddComponentEntry<PanelComponent>("Panel");
-            DisplayAddComponentEntry<TextComponent>("Text");
-            DisplayAddComponentEntry<SliderComponent>("Slider");
-            DisplayAddComponentEntry<DropdownComponent>("Dropdown");
-            DisplayAddComponentEntry<ButtonVisualComponent>("Button");
-            DisplayAddComponentEntry<SelectableComponent>("Selectable");
-            DisplayAddComponentEntry<EventSystemComponent>("Event System");
-            ImGui::TreePop();
-          }
-        }
-
-        DisplayAddScriptComponent("Script");
+        DrawAddComponentPopup(isUI, hasWorld2D);
         ImGui::EndPopup();
       }
 
@@ -258,14 +265,166 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
 }
 
 void InspectorPanel::UpdateEntitySelection() {
+  for (InspectorPanel *inspector : s_Inspectors)
+    if (!inspector->m_ViewLocked)
+      inspector->ShowSelection();
+}
+
+void InspectorPanel::ShowSelection() {
   auto sceneHierarchy = PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
   m_EntitySelection = sceneHierarchy->GetSelectedEntity();
   m_AssetSelection = 0;
 }
 
 void InspectorPanel::SetAssetSelectionContext(AssetHandle handle) {
+  for (InspectorPanel *inspector : s_Inspectors)
+    if (!inspector->m_ViewLocked)
+      inspector->ShowAsset(handle);
+}
+
+void InspectorPanel::ShowAsset(AssetHandle handle) {
   m_EntitySelection = {};
   m_AssetSelection = handle;
+}
+
+void InspectorPanel::DrawHeaderButtons() {
+  // Top right, over the window's first line: [D] [lock].
+  const float size = ImGui::GetFrameHeight();
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  const ImVec2 backup = ImGui::GetCursorPos();
+  ImGui::SetCursorPos(ImVec2(ImGui::GetWindowContentRegionMax().x - size * 2.0f - spacing, backup.y));
+
+  ImGui::PushStyleColor(ImGuiCol_Button, m_DebugView ? EditorTheme::Selection : ImVec4(0, 0, 0, 0));
+  if (ImGui::Button("D", ImVec2(size, size)))
+    m_DebugView = !m_DebugView;
+  ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Debug");
+
+  ImGui::SameLine(0.0f, spacing);
+  Ref<Texture2D> icon = IconManager::GetIcon(m_ViewLocked ? "AssetLock-Locked" : "AssetLock-Unlocked");
+  bool toggled = false;
+  if (icon)
+    toggled = ImGuiDraw::IconButton("##InspectorLock", (ImTextureID)(uint64_t)icon->GetRendererID(), size, {0, 1}, {1, 0},
+                                    m_ViewLocked ? EditorTheme::Text : EditorTheme::TextLabel);
+  else
+    toggled = ImGui::Button(m_ViewLocked ? "L##Lock" : "U##Lock", ImVec2(size, size));
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip(m_ViewLocked ? "Locked: keeps showing this whatever is selected (click to unlock)"
+                                   : "Lock this inspector to what it shows");
+  if (toggled) {
+    m_ViewLocked = !m_ViewLocked;
+    m_LockedEntity = m_ViewLocked && m_EntitySelection ? m_EntitySelection.GetUUID() : UUID(0);
+    if (!m_ViewLocked)
+      ShowSelection(); // back to following the selection
+  }
+  ImGui::SetCursorPos(backup);
+  ImGui::Dummy(ImVec2(0.0f, size)); // the row the buttons sit on
+}
+
+// A field's value as text, from its bytes (for read-only display).
+static std::string FormatFieldValue(DataType type, const void *data, uint64_t size, const std::string &typeName) {
+  if (!data)
+    return "(unavailable)";
+  char buf[160];
+  switch (type) {
+  case DataType::Bool: return *(const bool *)data ? "true" : "false";
+  case DataType::Short: return std::to_string(*(const int16_t *)data);
+  case DataType::UShort: return std::to_string(*(const uint16_t *)data);
+  case DataType::Int: return std::to_string(*(const int32_t *)data);
+  case DataType::UInt: return std::to_string(*(const uint32_t *)data);
+  case DataType::Long: return std::to_string(*(const int64_t *)data);
+  case DataType::Float: std::snprintf(buf, sizeof(buf), "%g", *(const float *)data); return buf;
+  case DataType::Double: std::snprintf(buf, sizeof(buf), "%g", *(const double *)data); return buf;
+  case DataType::Vector2: { const float *v = (const float *)data; std::snprintf(buf, sizeof(buf), "(%g, %g)", v[0], v[1]); return buf; }
+  case DataType::Vector3: { const float *v = (const float *)data; std::snprintf(buf, sizeof(buf), "(%g, %g, %g)", v[0], v[1], v[2]); return buf; }
+  case DataType::Vector4: { const float *v = (const float *)data; std::snprintf(buf, sizeof(buf), "(%g, %g, %g, %g)", v[0], v[1], v[2], v[3]); return buf; }
+  case DataType::String: return "\"" + *(const std::string *)data + "\"";
+  case DataType::ScriptComponent: {
+    if (size == sizeof(void *)) { std::snprintf(buf, sizeof(buf), "%p (%s)", *(void *const *)data, typeName.c_str()); return buf; }
+    break;
+  }
+  default:
+    if (size == 8) // IDs: ULong, Entity, Texture, Prefab, component references
+      return std::to_string(*(const uint64_t *)data);
+    break;
+  }
+  std::snprintf(buf, sizeof(buf), "(%s, %llu bytes)", typeName.c_str(), (unsigned long long)size);
+  return buf;
+}
+
+void InspectorPanel::DrawDebugInfo(Entity entity) {
+  if (!entity)
+    return;
+  ImGui::Spacing();
+  ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::TextLabel);
+  ImGui::SeparatorText("Debug");
+  ImGui::PopStyleColor();
+
+  if (ImGui::TreeNodeEx("Entity##DebugEntity", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+    ImGuiDraw::StaticString("ID", std::to_string((uint64_t)entity.GetUUID()));
+    ImGuiDraw::StaticString("Handle", std::to_string((uint32_t)(entt::entity)entity));
+    const auto &rc = entity.GetComponent<RelationshipComponent>();
+    ImGuiDraw::StaticString("Parent", std::to_string((uint64_t)rc.Parent));
+    ImGuiDraw::StaticString("Children", std::to_string(rc.Children.size()));
+    if (entity.HasComponent<ObjectStateComponent>()) {
+      const auto &osc = entity.GetComponent<ObjectStateComponent>();
+      ImGuiDraw::StaticString("Active (self / hierarchy)", std::string(osc.SelfActive ? "yes" : "no") + " / " + (osc.HierarchyActive ? "yes" : "no"));
+      ImGuiDraw::StaticString("Locked (self / hierarchy)", std::string(osc.SelfLocked ? "yes" : "no") + " / " + (osc.HierarchyLocked ? "yes" : "no"));
+      ImGuiDraw::StaticString("Prefab Added", osc.PrefabAdded ? "yes" : "no");
+      std::string order;
+      for (const auto &name : osc.ComponentOrder)
+        order += (order.empty() ? "" : ", ") + name;
+      ImGuiDraw::StaticString("Component Order", order.empty() ? "(default)" : order);
+      std::string deleted;
+      for (const auto &name : osc.DeletedComponents)
+        deleted += (deleted.empty() ? "" : ", ") + name;
+      ImGuiDraw::StaticString("Deleted Components", deleted.empty() ? "(none)" : deleted);
+    }
+    ImGui::TreePop();
+  }
+
+  if (entity.HasComponent<PrefabLinkComponent>() &&
+      ImGui::TreeNodeEx("Prefab Link##DebugPrefab", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+    const auto &link = entity.GetComponent<PrefabLinkComponent>();
+    std::string prefabName;
+    if (Project::GetActive() && Project::GetActive()->GetEditorAssetManager() && link.PrefabID)
+      prefabName = Project::GetActive()->GetEditorAssetManager()->GetMetaData(link.PrefabID).AssetName;
+    ImGuiDraw::StaticString("Prefab ID", std::to_string((uint64_t)link.PrefabID) + (prefabName.empty() ? "" : " (" + prefabName + ")"));
+    ImGuiDraw::StaticString("Last Known Version", std::to_string(link.LastKnownVersion));
+    ImGuiDraw::StaticString("Prefab Dirty", link.PrefabDirty ? "yes" : "no");
+    std::string deleted;
+    for (const auto &name : link.DeletedEntities)
+      deleted += (deleted.empty() ? "" : ", ") + name;
+    ImGuiDraw::StaticString("Deleted Entities", deleted.empty() ? "(none)" : deleted);
+    ImGui::TreePop();
+  }
+
+  // Scripts: their private/protected fields, as they are now (the running object in play mode,
+  // the edit-mode one otherwise).
+  if (!entity.HasComponent<ScriptComponentContainer>())
+    return;
+  ScriptEngine &engine = ScriptEngine::GetMutable();
+  const bool running = m_Context && m_Context->IsRunning();
+  for (const ScriptComponent &sc : entity.GetComponent<ScriptComponentContainer>().Scripts) {
+    Ref<ScriptClass> scriptClass = sc.ClassName.empty() ? nullptr : engine.GetScriptClass(sc.ClassName.c_str());
+    if (!scriptClass)
+      continue;
+    const std::string label = sc.ClassName + " (private)##Debug" + std::to_string((uint64_t)sc.ScriptID);
+    if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+      continue;
+    Ref<ScriptInstance> instance = running ? engine.GetEntityScriptInstance(entity.GetUUID(), sc.ScriptID)
+                                           : engine.GetEditorInstance(entity, sc);
+    ImGuiDraw::StaticString("Script ID", std::to_string((uint64_t)sc.ScriptID));
+    if (scriptClass->GetDebugFields().empty())
+      ImGui::TextDisabled("No private or protected fields");
+    for (const auto &field : scriptClass->GetDebugFields()) {
+      const void *data = instance ? instance->GetFieldPointer(field.Name) : nullptr;
+      ImGuiDraw::StaticString(field.Name + (field.Protected ? " (protected)" : ""),
+                              FormatFieldValue(field.Type, data, field.Size, field.TypeName));
+    }
+    ImGui::TreePop();
+  }
 }
 
 void DrawEntityOverrideTreeRecursive(Scene *scene, Entity current, bool isRoot, const std::unordered_map<UUID, std::vector<std::string>> &dirtyMap) {
@@ -1286,6 +1445,146 @@ void InspectorPanel::DisplayAddComponentEntries(
       AddComponentWithDependencies<O>(m_EntitySelection);
       ImGui::CloseCurrentPopup();
     }
+  }
+}
+
+void InspectorPanel::AddScriptByClass(const std::string &className) {
+  // The same bookkeeping as picking the class in the script's own combo.
+  ScriptComponent &sc = m_EntitySelection.AddScriptComponent();
+  sc.ClassName = className;
+  sc.ScriptID = Hash::GenerateFNVHash(className);
+  auto &container = m_EntitySelection.GetComponent<ScriptComponentContainer>();
+  container.LoadedScriptNames.push_back(className);
+  container.EditDirty = true;
+  m_Context->MarkDirty();
+}
+
+void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
+  struct Entry {
+    std::string Name;
+    const char *Category;
+    std::function<void()> Add;
+  };
+  std::vector<Entry> entries;
+  Entity e = m_EntitySelection;
+
+  // A component is offered when the entity lacks it (and the extra rule allows it).
+  auto component = [&](auto tag, const char *name, const char *category, bool allowed = true) {
+    using T = typename decltype(tag)::type;
+    if (allowed && !e.HasComponent<T>())
+      entries.push_back({name, category, [this] { AddComponentWithDependencies<T>(m_EntitySelection); }});
+  };
+  if (!isUI) {
+    const bool noRenderer = !e.HasComponent<SpriteRendererComponent>() && !e.HasComponent<CircleRendererComponent>();
+    const bool noCollider = !e.HasComponent<BoxCollider2DComponent>() && !e.HasComponent<CircleCollider2DComponent>();
+    component(std::type_identity<CameraComponent>{}, "Camera", "General");
+    component(std::type_identity<SpriteRendererComponent>{}, "Sprite Renderer", "2D", noRenderer);
+    component(std::type_identity<CircleRendererComponent>{}, "Circle Renderer", "2D", noRenderer);
+    component(std::type_identity<Rigidbody2DComponent>{}, "Rigidbody 2D", "2D");
+    component(std::type_identity<BoxCollider2DComponent>{}, "Box Collider 2D", "2D", noCollider);
+    component(std::type_identity<CircleCollider2DComponent>{}, "Circle Collider 2D", "2D", noCollider);
+  }
+  if (!hasWorld2D) {
+    component(std::type_identity<CanvasComponent>{}, "Canvas", "UI");
+    component(std::type_identity<CanvasGroupComponent>{}, "Canvas Group", "UI");
+    component(std::type_identity<PanelComponent>{}, "Panel", "UI");
+    component(std::type_identity<TextComponent>{}, "Text", "UI");
+    component(std::type_identity<SliderComponent>{}, "Slider", "UI");
+    component(std::type_identity<DropdownComponent>{}, "Dropdown", "UI");
+    component(std::type_identity<ButtonVisualComponent>{}, "Button", "UI");
+    component(std::type_identity<SelectableComponent>{}, "Selectable", "UI");
+    component(std::type_identity<EventSystemComponent>{}, "Event System", "UI");
+  }
+
+  // Script classes not already on the entity, by name.
+  std::vector<std::string> loaded;
+  if (e.HasComponent<ScriptComponentContainer>())
+    loaded = e.GetComponent<ScriptComponentContainer>().LoadedScriptNames;
+  std::vector<std::string> scripts;
+  for (auto &[_, cls] : ScriptEngine::GetMutable().GetScriptClasses()) {
+    const std::string name = cls->GetClassName();
+    if (std::find(loaded.begin(), loaded.end(), name) == loaded.end())
+      scripts.push_back(name);
+  }
+  std::sort(scripts.begin(), scripts.end());
+  for (const std::string &name : scripts)
+    entries.push_back({name, "Scripts", [this, name] { AddScriptByClass(name); }});
+  entries.push_back({"New Empty Script", "Scripts", [this] { m_EntitySelection.AddScriptComponent(); }});
+
+  // Search box
+  if (m_AddComponentFocus) {
+    ImGui::SetKeyboardFocusHere();
+    m_AddComponentFocus = false;
+  }
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  const bool enter = ImGui::InputTextWithHint("##Search", "Search components and scripts",
+                                              &m_AddComponentSearch, ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::Separator();
+
+  auto lower = [](std::string t) {
+    std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return t;
+  };
+  const std::string query = lower(m_AddComponentSearch);
+
+  // Searching: the matches, best first (name starts with it, then contains it, then its category).
+  std::vector<const Entry *> shown;
+  if (!query.empty()) {
+    std::vector<std::pair<int, const Entry *>> ranked;
+    for (const Entry &entry : entries) {
+      const std::string name = lower(entry.Name);
+      const size_t at = name.find(query);
+      const int rank = at == 0 ? 0 : at != std::string::npos ? 1 : lower(entry.Category).find(query) == 0 ? 2 : -1;
+      if (rank >= 0)
+        ranked.push_back({rank, &entry});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](auto &a, auto &b) { return a.first < b.first; });
+    for (auto &[_, entry] : ranked)
+      shown.push_back(entry);
+  } else {
+    for (const Entry &entry : entries)
+      shown.push_back(&entry);
+  }
+
+  const Entry *chosen = nullptr;
+  if (enter && !query.empty() && !shown.empty())
+    chosen = shown.front();
+
+  const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+  const float listHeight = std::min(rowHeight * (float)(shown.size() + 4) + 8.0f, 360.0f);
+  if (ImGui::BeginChild("##AddComponentList", ImVec2(0.0f, listHeight))) {
+    if (shown.empty())
+      ImGui::TextDisabled("No components or scripts match \"%s\"", m_AddComponentSearch.c_str());
+    const char *category = nullptr;
+    for (size_t i = 0; i < shown.size(); ++i) {
+      const Entry &entry = *shown[i];
+      if (query.empty() && (!category || std::strcmp(category, entry.Category) != 0)) {
+        category = entry.Category; // grouped under headings while browsing
+        ImGui::SeparatorText(category);
+      }
+      ImGui::PushID((int)i);
+      // Entries sit indented under their heading (by more than two spaces' width).
+      const float indent = query.empty() ? ImGui::GetFontSize() : 0.0f;
+      if (indent > 0.0f)
+        ImGui::Indent(indent);
+      // While searching, the top match is highlighted: it's what Enter adds.
+      if (ImGui::Selectable(entry.Name.c_str(), !query.empty() && i == 0))
+        chosen = &entry;
+      if (indent > 0.0f)
+        ImGui::Unindent(indent);
+      if (!query.empty()) {
+        const float w = ImGui::CalcTextSize(entry.Category).x;
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - w);
+        ImGui::TextDisabled("%s", entry.Category);
+      }
+      ImGui::PopID();
+    }
+  }
+  ImGui::EndChild();
+
+  if (chosen) {
+    chosen->Add();
+    ImGui::CloseCurrentPopup();
   }
 }
 

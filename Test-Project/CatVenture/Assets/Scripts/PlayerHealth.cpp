@@ -1,11 +1,4 @@
 #include "PlayerHealth.h"
-#include "CatScriptCore/Scene/Editor/Console.h"
-
-namespace CatRuntime {
-
-PlayerHealth::PlayerHealth() {
-}
-PlayerHealth::~PlayerHealth() {}
 
 void PlayerHealth::Start() {}
 void PlayerHealth::Update(float ts) {}
@@ -24,5 +17,3 @@ void PlayerHealth::HealPlayer(const float &heal) {
     m_Health = m_MaxHealth;
   }
 }
-
-} // namespace CatRuntime

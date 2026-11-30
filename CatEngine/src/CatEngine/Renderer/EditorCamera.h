@@ -18,6 +18,8 @@ struct EditorCameraState {
 };
 
 class EditorCamera : public Camera {
+  friend class EditorLayer;
+
 public:
   EditorCamera() = default;
   EditorCamera(float fov, float aspectRatio, float nearClip, float farClip);
@@ -104,8 +106,6 @@ private:
   float m_Pitch = 0.f, m_Yaw = 0.f;
 
   float m_ViewportWidth = 1280, m_ViewportHeight = 720;
-
-  friend class EditorLayer;
 };
 
 } // namespace CatEngine

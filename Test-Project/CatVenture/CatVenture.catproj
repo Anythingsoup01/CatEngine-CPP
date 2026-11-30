@@ -9,10 +9,17 @@ Project:
     - AssetHandle: 2688644230827143704
     - AssetHandle: 9561738718146454690
     - AssetHandle: 7495987576117382183
+  ShowAllGizmos: false
   SceneCameras:
     - AssetHandle: 7495987576117382183
-      FocalPoint: [-2.20764232, 0.250740528, -0.0104942322]
-      Distance: 33.1101151
-      Pitch: 0.207290456
-      Yaw: -0.613825202
-      View3D: true
+      FocalPoint: [2.25705791, 0.212985024, -0.0104942322]
+      Distance: 36.5951195
+      Pitch: 0
+      Yaw: 0
+      View3D: false
+    - AssetHandle: 439787924185645325
+      FocalPoint: [0.265562296, 4.22628498, 0]
+      Distance: 54.7111282
+      Pitch: 0
+      Yaw: 0
+      View3D: false

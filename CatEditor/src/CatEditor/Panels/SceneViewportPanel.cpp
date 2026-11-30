@@ -20,6 +20,7 @@ struct SavedSize {
   int Mode = 0;
   float Width = 16.0f, Height = 9.0f;
   std::string LegacyPreset;
+  int FocusOnPlay = 1; // the game view: shown when Play is pressed
 };
 std::unordered_map<std::string, SavedSize> s_SavedSizes;
 
@@ -42,12 +43,13 @@ void RegisterSettingsHandler() {
     if (std::sscanf(line, "Mode=%d", &i) == 1) saved.Mode = i;
     else if (std::sscanf(line, "Width=%f", &f) == 1) saved.Width = f;
     else if (std::sscanf(line, "Height=%f", &f) == 1) saved.Height = f;
+    else if (std::sscanf(line, "FocusOnPlay=%d", &i) == 1) saved.FocusOnPlay = i;
     else if (std::strncmp(line, "Preset=", 7) == 0) saved.LegacyPreset = line + 7;
   };
   handler.WriteAllFn = [](ImGuiContext *, ImGuiSettingsHandler *h, ImGuiTextBuffer *buf) {
     for (const auto &[key, saved] : s_SavedSizes)
-      buf->appendf("[%s][%s]\nMode=%d\nWidth=%g\nHeight=%g\n\n", h->TypeName, key.c_str(), saved.Mode,
-                   saved.Width, saved.Height);
+      buf->appendf("[%s][%s]\nMode=%d\nWidth=%g\nHeight=%g\nFocusOnPlay=%d\n\n", h->TypeName, key.c_str(),
+                   saved.Mode, saved.Width, saved.Height, saved.FocusOnPlay);
   };
   ImGui::AddSettingsHandler(&handler);
 }
@@ -85,6 +87,12 @@ void SceneViewportPanel::EnableSizePresets(const std::string &settingsKey) {
   m_SizePresetsEnabled = true;
   m_SettingsKey = settingsKey;
   RegisterSettingsHandler(); // before imgui.ini is read on the first frame
+}
+
+bool SceneViewportPanel::FocusOnPlay() const {
+  // Read from the saved settings, so it's right before the panel has ever been drawn.
+  auto it = s_SavedSizes.find(m_SettingsKey);
+  return it == s_SavedSizes.end() || it->second.FocusOnPlay != 0;
 }
 
 void SceneViewportPanel::SaveSizeSettings() {
@@ -203,6 +211,21 @@ void SceneViewportPanel::DrawSizePresetToolbar() {
   ImGui::AlignTextToFramePadding();
   if (m_PanelWidth > 0 && m_PanelHeight > 0)
     ImGui::TextDisabled("%ux%u   Scale %.2fx", m_PanelWidth, m_PanelHeight, m_DisplayScale);
+
+  // Right-aligned: bring this view to the front when Play is pressed.
+  {
+    SavedSize &saved = s_SavedSizes[m_SettingsKey];
+    bool focus = saved.FocusOnPlay != 0;
+    const char *label = "Focus on Play";
+    const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label).x;
+    ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - width));
+    if (ImGui::Checkbox(label, &focus)) {
+      saved.FocusOnPlay = focus ? 1 : 0;
+      ImGui::MarkIniSettingsDirty();
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Pressing Play brings this view to the front (and opens it if it's closed)");
+  }
   ImGui::PopStyleVar();
 }
 

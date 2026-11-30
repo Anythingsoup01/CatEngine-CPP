@@ -1,12 +1,12 @@
 #include "Layer.h"
 
-std::ostream &operator<<(std::ostream &os, const CatRuntime::Layer &proxy) {
+std::ostream &operator<<(std::ostream &os, const CatEngine::Layer &proxy) {
   std::string layerStr((std::string)proxy);
   os << layerStr;
   return os;
 }
 
-namespace CatRuntime {
+namespace CatEngine {
 
 Layer::operator const char *() const {
   if (m_EntityID == 0)
@@ -43,4 +43,4 @@ Layer &Layer::operator=(const std::string &other) {
   return *this;
 }
 
-} // namespace CatRuntime
+} // namespace CatEngine

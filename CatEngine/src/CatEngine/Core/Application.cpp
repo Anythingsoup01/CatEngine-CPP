@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Application.h"
+#include "CatEngine/Core/LoadingScreen.h"
 
 #include "CatEngine/Renderer/RenderAPI.h"
 #include "CatEngine/Renderer/Renderer.h"
@@ -74,6 +75,11 @@ void Application::OnEvent(Event &e) {
       BIND_EVENT_FN(Application::OnWindowClose));
   dispatcher.Dispatch<WindowResizeEvent>(
       BIND_EVENT_FN(Application::OnWindowResize));
+
+  // The loading screen keeps polling events so the window stays responsive; none of them may
+  // reach the editor half-way through a load.
+  if (LoadingScreen::IsActive())
+    return;
 
   for (auto it = m_LayerStack.rbegin(); it != m_LayerStack.rend(); ++it) {
     if (e.Handled)

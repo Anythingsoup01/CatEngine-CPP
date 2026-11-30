@@ -4,9 +4,11 @@
 #include "Tag.h"
 #include "Transform.h"
 
+#include "CatScriptCore/InternalCalls/InternalCalls.h"
+
 #include <cstdint>
 
-namespace CatRuntime {
+namespace CatEngine {
 
 class Object {
 protected:
@@ -26,6 +28,20 @@ public:
 
   template <typename T> bool HasComponent();
   template <typename T> T GetComponent();
+
+  // Active in the scene: its own toggle and every parent's. SetActive changes its own toggle.
+  bool IsActive() const { return m_EntityID != 0 && Object_IsActive(m_EntityID); }
+  bool IsActiveSelf() const { return m_EntityID != 0 && Object_IsActiveSelf(m_EntityID); }
+  void SetActive(bool active) {
+    if (m_EntityID != 0)
+      Object_SetActive(m_EntityID, active);
+  }
+
+  std::string GetName() const { return m_EntityID != 0 ? std::string(Object_GetName(m_EntityID)) : std::string(); }
+  void SetName(const std::string &name) {
+    if (m_EntityID != 0)
+      Object_SetName(m_EntityID, name.c_str());
+  }
 
   operator uint64_t () { return m_EntityID; }
   operator uint64_t() const { return m_EntityID; }
@@ -56,4 +72,4 @@ public:
     return reinterpret_cast<T *>(rawMemory);
   }
 };
-} // namespace CatRuntime
+} // namespace CatEngine

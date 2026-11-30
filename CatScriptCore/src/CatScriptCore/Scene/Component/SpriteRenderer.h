@@ -1,45 +1,30 @@
 #pragma once
 
 #include "CatScriptCore/InternalCalls/InternalCalls.h"
-
-#include "CatScriptCore/Asset/Texture.h"
+#include "CatScriptCore/Scene/Component/Property.h"
 
 #include <cstdint>
 
-namespace CatRuntime {
+namespace CatEngine {
+
+// Draws a tinted (optionally textured) quad.
 struct SpriteRenderer {
-protected:
-  uint64_t m_EntityID = 0;
-
-private:
-  struct TextureProxy {
-  public:
-    TextureProxy(const uint64_t &entityID) : m_EntityID(entityID) {}
-
-    operator Texture() const;
-
-    TextureProxy &operator=(const Texture &t);
-
-  private:
-    uint64_t m_EntityID;
-  };
-
-  struct ColorProxy {
-  public:
-    ColorProxy(const uint64_t &entityID) : m_EntityID(entityID) {}
-
-    operator Vector4() const;
-
-    ColorProxy &operator=(const Vector4 &v);
-
-  private:
-    uint64_t m_EntityID;
-  };
-
 public:
+  SpriteRenderer() = default;
   SpriteRenderer(uint64_t entityID) : m_EntityID(entityID) {}
 
-  TextureProxy texture() { return TextureProxy(m_EntityID); }
-  ColorProxy color() { return ColorProxy(m_EntityID); }
+  TextureProperty texture() const { return {m_EntityID, SpriteRenderer_GetTextureID, SpriteRenderer_SetTextureID}; }
+  Property<Vector4> color() const { return {m_EntityID, SpriteRenderer_GetColor, SpriteRenderer_SetColor}; }
+  static constexpr const char *TypeName = "SpriteRenderer";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  // Every field as (name, value), for printing (see Core/Formatter.h).
+  template <typename F> void ForEachField(F &&field) const {
+    field("texture", texture());
+    field("color", color());
+  }
+
+private:
+  uint64_t m_EntityID = 0;
 };
-} // namespace CatRuntime
+
+} // namespace CatEngine

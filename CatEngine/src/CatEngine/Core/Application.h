@@ -12,13 +12,15 @@
 namespace CatEngine {
 
 struct ApplicationCommandLineArgs {
-  int Count = 0;
-  char **Args = nullptr;
-
+public:
   const char *operator[](int index) const {
     CE_API_ASSERT(index < Count, "");
     return Args[index];
   }
+
+public:
+  int Count = 0;
+  char **Args = nullptr;
 };
 
 struct ApplicationSpecification {
@@ -28,6 +30,8 @@ struct ApplicationSpecification {
 };
 
 class Application {
+  friend class ScriptEngine;
+
 public:
   Application(const ApplicationSpecification &spec);
   ~Application();
@@ -86,9 +90,6 @@ private:
   static inline Application *s_Instance = nullptr;
 
   std::filesystem::path m_CatEngineFilesPath;
-
-private:
-  friend class ScriptEngine;
 };
 
 Application *CreateApplication(const ApplicationCommandLineArgs &args);

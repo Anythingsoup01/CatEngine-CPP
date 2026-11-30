@@ -1,14 +1,11 @@
 #pragma once
 
-#include "CatScriptCore/ScriptInclude.h"
+#include <CatScriptCore/ScriptInclude.h>
 
-namespace CatRuntime {
+using namespace CatEngine;
 
-class __attribute__((visibility("default"))) PlayerHealth : public Object {
+class PlayerHealth : public Object {
 public:
-  PlayerHealth();
-  ~PlayerHealth();
-
   void Start();
   void Update(float ts);
 
@@ -24,4 +21,3 @@ private:
   friend class PlayerController;
 };
 
-}

@@ -31,6 +31,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
     out << YAML::EndMap;
   }
   out << YAML::EndSeq;
+  out << YAML::Key << "ShowAllGizmos" << YAML::Value << config.ShowAllGizmos;
   out << YAML::Key << "SceneCameras" << YAML::Value << YAML::BeginSeq;
   for (const auto &[sceneHandle, cam] : config.SceneCameras) {
     out << YAML::BeginMap;
@@ -67,6 +68,10 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   if (!projectNode)
     return false;
 
+  // Start from nothing: the project object is reused across loads, and its open scenes (and
+  // anything else this file doesn't set) used to carry over from the project open before.
+  config = ProjectConfig{};
+
   config.Name = projectNode["Name"].as<std::string>();
   config.AssetDirectory = projectNode["AssetDirectory"].as<std::string>();
   config.LastLoadedAssetPath = projectNode["LastLoadedAssetPath"].as<std::string>(config.AssetDirectory.generic_string());
@@ -79,6 +84,7 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
     }
   }
 
+  config.ShowAllGizmos = projectNode["ShowAllGizmos"].as<bool>(false);
   config.SceneCameras.clear();
   if (auto cameras = projectNode["SceneCameras"]; cameras && cameras.IsSequence()) {
     for (auto cam : cameras) {

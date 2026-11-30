@@ -16,5 +16,6 @@ Project = {
 		"-fPIC",
 		"-gdwarf-4",
 		"-rdynamic",
+		"-fno-gnu-unique",
 	},
 }

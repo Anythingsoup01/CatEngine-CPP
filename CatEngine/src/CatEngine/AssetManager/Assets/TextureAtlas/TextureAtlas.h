@@ -55,9 +55,6 @@ struct AtlasGridSlice {
 
 class TextureAtlas : public Asset {
 public:
-  static constexpr int kInvalidIndex = -1;
-  static constexpr size_t kMaxRegions = 65536;
-
   // Match your Asset pattern here (static type, virtual GetType).
   static AssetType GetStaticType() { return AssetType::TextureAtlas; }
   AssetType GetType() const override { return GetStaticType(); }
@@ -115,6 +112,10 @@ private:
   void RebuildLookup();
   void ClampToTexture(AtlasRegion &region) const;
   std::string MakeUniqueName(std::string base, int ignoreIndex = kInvalidIndex) const;
+
+public:
+  static constexpr int kInvalidIndex = -1;
+  static constexpr size_t kMaxRegions = 65536;
 
 private:
   AssetHandle m_Texture = 0;

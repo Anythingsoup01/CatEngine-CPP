@@ -3,6 +3,7 @@
 #include "Project.h"
 
 #include "ProjectSerializer.h"
+#include "CatEngine/Core/LoadingScreen.h"
 
 #include "CatEngine/AssetManager/AssetTypeInfo.h"
 
@@ -23,6 +24,7 @@ Ref<Project> Project::Load(const std::filesystem::path &filePath) {
     s_ActiveProject->m_ProjectFilePath = filePath;
     std::shared_ptr<EditorAssetManager> editorAssetManager = std::make_shared<EditorAssetManager>();
     s_ActiveProject->m_AssetManager = editorAssetManager;
+    LoadingScreen::Status("Reading the asset registry");
     editorAssetManager->Init();
     editorAssetManager->DeserializeAssetRegistry();
     return s_ActiveProject;

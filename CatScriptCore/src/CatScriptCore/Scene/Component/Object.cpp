@@ -9,7 +9,7 @@
   Object_HasComponent(entityID, #Type)
 
 
-namespace CatRuntime {
+namespace CatEngine {
 
 // HAS COMPONENT OVERLOADS
 
@@ -43,4 +43,4 @@ Object Object::FindObjectByName(const std::string &name) {
   return Object_FindObjectByName(name.c_str());
 }
 
-} // namespace CatRuntime
+} // namespace CatEngine

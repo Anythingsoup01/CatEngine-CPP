@@ -6,12 +6,10 @@
 
 #include "PlayerHealth.h"
 
-namespace CatRuntime {
-class __attribute__((visibility("default"))) PlayerController : public Object {
-public:
-  PlayerController();
-  ~PlayerController();
+using namespace CatEngine;
 
+class PlayerController : public Object {
+public:
   void OnStart();
   void OnFixedUpdate(float ts);
 
@@ -31,4 +29,3 @@ public:
   bool m_Grounded = false;
   bool m_CanJump = false;
 };
-} // namespace CatRuntime

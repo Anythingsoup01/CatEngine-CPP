@@ -9,6 +9,25 @@ namespace CatEngine {
 class ScriptClass;
 class ScriptInstance;
 
+// Script fields typed as an engine component (`Text scoreLabel;`) reference an entity that has
+// that component: stored, serialized and assigned as its entity ID, like Object fields. One
+// list, so the enum, the names and the component checks can't disagree.
+//   X(script type name / DataType, engine component)
+#define CE_SCRIPT_COMPONENT_TYPES(X)                                                               \
+  X(RectTransform, RectTransformComponent)                                                         \
+  X(Canvas, CanvasComponent)                                                                       \
+  X(CanvasGroup, CanvasGroupComponent)                                                             \
+  X(Panel, PanelComponent)                                                                         \
+  X(Text, TextComponent)                                                                           \
+  X(Slider, SliderComponent)                                                                       \
+  X(Dropdown, DropdownComponent)                                                                   \
+  X(Button, ButtonVisualComponent)                                                                 \
+  X(Selectable, SelectableComponent)                                                               \
+  X(EventSystem, EventSystemComponent)
+
+#define CE_SCRIPT_COMPONENT_ENUM(Name, Component) Name,
+#define CE_SCRIPT_COMPONENT_CASE(Name, Component) case DataType::Name:
+
 enum class DataType {
   Short,
   UShort,
@@ -34,7 +53,22 @@ enum class DataType {
   Prefab,
 
   ScriptComponent,
+
+  String, // std::string: kept as text (ScriptFieldInstance::StringData)
+
+  // Engine components (see CE_SCRIPT_COMPONENT_TYPES)
+  CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_ENUM)
 };
+
+// True for the engine-component field types: an entity ID that must have that component.
+inline bool IsComponentDataType(DataType type) {
+  switch (type) {
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
+    return true;
+  default:
+    return false;
+  }
+}
 
 static std::string DataTypeToString(const DataType &type) {
   switch (type) {
@@ -70,6 +104,13 @@ static std::string DataTypeToString(const DataType &type) {
     return "Texture";
   case DataType::Prefab:
     return "Prefab";
+  case DataType::String:
+    return "String";
+#define CE_SCRIPT_COMPONENT_TO_STRING(Name, Component)                                             \
+  case DataType::Name:                                                                             \
+    return #Name;
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_TO_STRING)
+#undef CE_SCRIPT_COMPONENT_TO_STRING
 
   default:
     return "";
@@ -109,10 +150,30 @@ static DataType StringToDataType(const std::string &typeStr) {
     return DataType::Texture2D;
   if (typeStr == "Prefab")
     return DataType::Prefab;
+  if (typeStr == "String")
+    return DataType::String;
+#define CE_SCRIPT_COMPONENT_FROM_STRING(Name, Component)                                           \
+  if (typeStr == #Name)                                                                            \
+    return DataType::Name;
+  CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_FROM_STRING)
+#undef CE_SCRIPT_COMPONENT_FROM_STRING
 
   return DataType::ScriptComponent;
 }
 
+
+// How a field shows in the inspector, from the script's CE_FIELD(...) (see Editor.h).
+struct ScriptFieldSettings {
+  int TextAreaLines = 0;          // > 0: a multi-line text box
+  bool HasRange = false;          // a slider between RangeMin and RangeMax
+  float RangeMin = 0.0f, RangeMax = 0.0f;
+  std::string Tooltip;
+  std::string Header;             // a heading above the field
+  float SpaceAbove = 0.0f;
+  bool ReadOnly = false;
+  bool Hidden = false;
+  std::string DisplayName;        // instead of the variable name
+};
 
 struct ScriptField {
   std::string Name;
@@ -126,13 +187,18 @@ struct ScriptField {
   uint64_t ElementSize;
   uint64_t ElementCount;
 
-  std::vector<uint8_t> DefaultValue;
+  std::vector<uint8_t> DefaultValue; // for String: the default text
+
+  ScriptFieldSettings Settings;
+
+  std::string DefaultString() const { return std::string(DefaultValue.begin(), DefaultValue.end()); }
 };
 
 struct ScriptFieldInstance {
   ScriptField Field;
   Buffer TrivialData;
   VectorBuffer VectorData;
+  std::string StringData; // DataType::String
 
   ScriptFieldInstance() = default;
 

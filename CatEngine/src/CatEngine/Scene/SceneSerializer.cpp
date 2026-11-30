@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/Core/LoadingScreen.h"
 #include "SceneSerializer.h"
 
 #include "Entity.h"
@@ -61,6 +62,7 @@ void SceneSerializer::SerializeEntityScriptVector(YAML::Emitter &out,
     out << *reinterpret_cast<const glm::vec4 *>(elementPtr);
     break;
   case DataType::Entity:
+  CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
   case DataType::Texture2D:
   case DataType::Prefab:
   case DataType::ScriptComponent:
@@ -581,6 +583,9 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
             case DataType::Bool:
               out << YAML::Value << field.GetValue<bool>();
               break;
+            case DataType::String:
+              out << YAML::Value << field.StringData;
+              break;
             case DataType::Vector2:
               out << YAML::Value << field.GetValue<glm::vec2>();
               break;
@@ -591,6 +596,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
               out << YAML::Value << field.GetValue<glm::vec4>();
               break;
             case DataType::Entity:
+            CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
             case DataType::Texture2D:
             case DataType::Prefab:
             case DataType::ScriptComponent:
@@ -735,6 +741,7 @@ void SceneSerializer::DeserializeEntityScriptVector(
       break;
     }
     case DataType::Entity:
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
     case DataType::Texture2D:
     case DataType::Prefab:
     case DataType::ScriptComponent: {
@@ -748,6 +755,18 @@ void SceneSerializer::DeserializeEntityScriptVector(
   }
 }
 
+// Loading-screen progress for Deserialize: entities done / in the file.
+static size_t s_EntitiesLoaded = 0, s_EntitiesTotal = 0;
+
+static size_t CountEntities(const YAML::Node &entity) {
+  size_t count = 1;
+  if (auto rel = entity["RelationshipComponent"])
+    for (const auto &child : rel["Children"])
+      if (child.IsMap())
+        count += CountEntities(child);
+  return count;
+}
+
 void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Scene> scene) {
   uint64_t uuid = entity["Entity"].as<uint64_t>();
 
@@ -756,6 +775,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
   if (nameComponent) {
     name = nameComponent["Name"].as<std::string>();
   }
+  if (s_EntitiesTotal > 0)
+    LoadingScreen::Progress(++s_EntitiesLoaded, s_EntitiesTotal, "Loading " + (name.empty() ? std::string("entity") : name));
 
   Entity deserializedEntity = scene->CreateEntityWithUUID(uuid, name, parent);
 
@@ -1158,6 +1179,9 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
               case DataType::Bool:
                 sfi.SetValue(field["Value"].as<bool>());
                 break;
+              case DataType::String:
+                sfi.StringData = field["Value"].as<std::string>("");
+                break;
               case DataType::Short:
                 sfi.SetValue(field["Value"].as<int16_t>());
                 break;
@@ -1186,6 +1210,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
                 sfi.SetValue(field["Value"].as<glm::vec4>());
                 break;
               case DataType::Entity:
+              CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
               case DataType::Texture2D:
               case DataType::Prefab:
               case DataType::ScriptComponent:
@@ -1225,10 +1250,16 @@ bool SceneSerializer::Deserialize(const std::filesystem::path &filepath, Ref<Sce
 
   auto entities = data["Entities"];
   if (entities) {
+    s_EntitiesLoaded = 0;
+    s_EntitiesTotal = 0;
+    for (const auto &entity : entities)
+      s_EntitiesTotal += CountEntities(entity);
     for (auto entity : entities) {
       DeserializeEntity(entity, UUID(0), scene);
     }
+    s_EntitiesTotal = 0;
   }
+  LoadingScreen::Status("Linking the hierarchy");
   scene->RegisterParents();
   return true;
 }

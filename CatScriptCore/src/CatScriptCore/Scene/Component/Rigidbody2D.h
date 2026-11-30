@@ -4,11 +4,15 @@
 
 #include "CatScriptCore/InternalCalls/InternalCalls.h"
 
-namespace CatRuntime {
+namespace CatEngine {
 struct Rigidbody2D {
 public:
   Rigidbody2D() = default;
   Rigidbody2D(uint64_t entityID) : m_EntityID(entityID) {}
+  static constexpr const char *TypeName = "Rigidbody2D";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  // Every field as (name, value), for printing (see Core/Formatter.h).
+  template <typename F> void ForEachField(F &&) const {}
 
   void ApplyForce(const Vector2 &impulse, const Vector2 &point,
                   bool wake = true) {
@@ -34,4 +38,4 @@ public:
 private:
   uint64_t m_EntityID = 0;
 };
-} // namespace CatRuntime
+} // namespace CatEngine

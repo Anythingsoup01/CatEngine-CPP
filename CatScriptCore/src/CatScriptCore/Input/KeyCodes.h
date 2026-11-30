@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace CatRuntime
+namespace CatEngine
 {
     enum class KeyCode : uint16_t
 	{

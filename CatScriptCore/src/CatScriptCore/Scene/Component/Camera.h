@@ -1,34 +1,45 @@
 #pragma once
 
-#include "CatScriptCore/Scene/Component/ComponentHelper.h"
-#include <cstdint>
-namespace CatRuntime {
+#include "CatScriptCore/InternalCalls/InternalCalls.h"
+#include "CatScriptCore/Scene/Component/Property.h"
 
+#include <cstdint>
+
+namespace CatEngine {
+
+// A camera: orthographic size or perspective field of view, clip planes and aspect ratio.
 struct Camera {
-protected:
-  uint64_t m_EntityID;
+public:
+  Camera() = default;
+  Camera(uint64_t entityID) : m_EntityID(entityID) {}
+
+  Property<float> size() const { return {m_EntityID, Camera_GetSize, Camera_SetSize}; }
+  Property<float> fov() const { return {m_EntityID, Camera_GetFOV, Camera_SetFOV}; }
+  Property<float> near() const { return {m_EntityID, Camera_GetNear, Camera_SetNear}; }
+  Property<float> far() const { return {m_EntityID, Camera_GetFar, Camera_SetFar}; }
+  Property<float> aspect_ratio() const { return {m_EntityID, Camera_GetAspect, Camera_SetAspect}; }
+
+  void SetOrthographic() {
+    if (m_EntityID != 0)
+      Camera_SetOrthographic(m_EntityID);
+  }
+  void SetPerspective() {
+    if (m_EntityID != 0)
+      Camera_SetPerspective(m_EntityID);
+  }
+  static constexpr const char *TypeName = "Camera";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  // Every field as (name, value), for printing (see Core/Formatter.h).
+  template <typename F> void ForEachField(F &&field) const {
+    field("size", size());
+    field("fov", fov());
+    field("near", near());
+    field("far", far());
+    field("aspect_ratio", aspect_ratio());
+  }
 
 private:
-  enum Field {
-    SIZE, FOV,
-    NEAR, FAR,
-    ASPECT
-  };
-
-  FloatProxyDefinition();
-
-public:
-  Camera(const uint64_t &entityID)
-    : m_EntityID(entityID) {}
-
-  void SetOrthographic();
-  void SetPerspective();
-
-  FloatProxy size()           { return FloatProxy(m_EntityID, SIZE);     }
-  FloatProxy fov()            { return FloatProxy(m_EntityID, FOV);      }
-  FloatProxy near()           { return FloatProxy(m_EntityID, NEAR);     }
-  FloatProxy far()            { return FloatProxy(m_EntityID, FAR);      }
-  FloatProxy aspect_ratio()   { return FloatProxy(m_EntityID, ASPECT);   }
+  uint64_t m_EntityID = 0;
 };
 
-}
+} // namespace CatEngine

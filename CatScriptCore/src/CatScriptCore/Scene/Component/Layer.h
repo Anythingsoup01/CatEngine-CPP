@@ -3,7 +3,7 @@
 #include "CatScriptCore/InternalCalls/InternalCalls.h"
 #include <cstdint>
 
-namespace CatRuntime {
+namespace CatEngine {
 struct Layer {
 protected:
   uint64_t m_EntityID;
@@ -19,6 +19,6 @@ public:
 
   Layer &operator=(const std::string &other);
 };
-} // namespace CatRuntime
+} // namespace CatEngine
 
-std::ostream &operator<<(std::ostream &os, const CatRuntime::Layer &proxy);
+std::ostream &operator<<(std::ostream &os, const CatEngine::Layer &proxy);

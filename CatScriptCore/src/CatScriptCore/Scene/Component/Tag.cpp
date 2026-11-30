@@ -1,17 +1,17 @@
 #include "Tag.h"
 
-std::ostream& operator<<(std::ostream& os, const CatRuntime::Tag& proxy)
+std::ostream& operator<<(std::ostream& os, const CatEngine::Tag& proxy)
 {
     std::string tagStr((std::string)proxy);
     os << tagStr;
     return os;
 }
-CatRuntime::Tag::operator const char *() const {
+CatEngine::Tag::operator const char *() const {
   if (m_EntityID == 0)
     return "\0";
   return Object_GetTag(m_EntityID);
 }
-bool CatRuntime::Tag::operator==(const std::string &other) const {
+bool CatEngine::Tag::operator==(const std::string &other) const {
   if (m_EntityID == 0)
     return false;
   std::string thisStr = Object_GetTag(m_EntityID);
@@ -21,7 +21,7 @@ bool CatRuntime::Tag::operator==(const std::string &other) const {
 
   return false;
 }
-bool CatRuntime::Tag::operator==(const char *other) const {
+bool CatEngine::Tag::operator==(const char *other) const {
   if (m_EntityID == 0)
     return false;
   std::string thisStr = Object_GetTag(m_EntityID);
@@ -31,7 +31,7 @@ bool CatRuntime::Tag::operator==(const char *other) const {
 
   return false;
 }
-CatRuntime::Tag &CatRuntime::Tag::operator=(const std::string &other) {
+CatEngine::Tag &CatEngine::Tag::operator=(const std::string &other) {
   if (m_EntityID == 0)
     return *this;
   Object_SetTag(m_EntityID, other.c_str());

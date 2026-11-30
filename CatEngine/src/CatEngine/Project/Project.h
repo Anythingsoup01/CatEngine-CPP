@@ -14,6 +14,8 @@ struct ProjectConfig {
   std::filesystem::path LastLoadedAssetPath; // Relative to the asset directory
   // Where the editor camera was in each scene (prefabs aren't stored; they're framed on open).
   std::unordered_map<AssetHandle, EditorCameraState> SceneCameras;
+  // Scene view: draw every object's OnDrawGizmosSelected, not just the selected ones'.
+  bool ShowAllGizmos = false;
 };
 
 class Project {

@@ -1,5 +1,5 @@
 #include "Prefab.h"
 
-namespace CatRuntime {
+namespace CatEngine {
 
-} // namespace CatRuntime
+} // namespace CatEngine

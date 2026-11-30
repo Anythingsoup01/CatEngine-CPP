@@ -2,13 +2,10 @@
 
 #include <CatScriptCore/ScriptInclude.h>
 
-namespace CatRuntime {
-class __attribute__((visibility("default"))) EnemyController : public Object {
-public:
-  EnemyController();
-  ~EnemyController();
+using namespace CatRuntime;
 
+class EnemyController : public Object {
+public:
   void Start();
   void Update(float ts);
 };
-} // namespace CatRuntime

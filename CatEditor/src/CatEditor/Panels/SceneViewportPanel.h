@@ -9,6 +9,8 @@ namespace CatEngine {
 // resolution (rendered at that size and shown scaled down to fit, never up).
 struct ViewportSizePreset {
   enum class Kind { Free, Aspect, Resolution };
+
+public:
   const char *Name;
   Kind Type;
   float Width = 0.0f, Height = 0.0f; // the ratio for Aspect, pixels for Resolution
@@ -33,6 +35,8 @@ public:
   bool FramebufferResized();
 
   void SetActive(bool active) { m_IsActive = active; }
+  // "Focus on Play" (the camera view's toolbar): pressing Play brings this panel to the front.
+  bool FocusOnPlay() const;
   const bool IsActive() const { return m_IsActive; }
 
   const bool IsFocused() const { return m_PanelFocused; }
@@ -60,15 +64,16 @@ public:
   static const std::vector<ViewportSizePreset> &GetSizePresets();
 
 private:
+  void DrawSizePresetToolbar();
+
+  void SaveSizeSettings();
+
+private:
   Ref<Framebuffer> m_Framebuffer;
   Ref<Scene> m_Scene;
 
-  void DrawSizePresetToolbar();
-
   bool m_IsActive = true;
   bool m_MouseCaptured = false;
-
-  void SaveSizeSettings();
 
   bool m_SizePresetsEnabled = false;
   std::string m_SettingsKey;

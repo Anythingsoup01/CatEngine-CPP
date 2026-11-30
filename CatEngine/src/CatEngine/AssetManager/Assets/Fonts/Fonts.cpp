@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/Core/LoadingScreen.h"
 #include "Fonts.h"
 
 
@@ -42,6 +43,7 @@ FontBakeSettings Font::SettingsFromMeta(const MetaData &meta) {
 }
 
 Ref<Font> Font::Create(const std::filesystem::path &sourcePath, const FontBakeSettings &settings) {
+  LoadingScreen::Status("Rebaking " + sourcePath.stem().string());
   const FontBakeResult bake = FontBaker::BakeFile(sourcePath, settings);
   if (!bake.Success) {
     CE_API_ERROR("Failed to bake font '{}': {}", sourcePath.string(), bake.Error);

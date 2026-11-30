@@ -2,6 +2,10 @@
 
 CE_INITIALIZE_INTERNAL_CALL(Input_IsKeyPressed);
 CE_INITIALIZE_INTERNAL_CALL(Input_IsKeyReleased);
+CE_INITIALIZE_INTERNAL_CALL(Input_IsMouseButtonPressed);
+CE_INITIALIZE_INTERNAL_CALL(Input_IsMouseButtonReleased);
+CE_INITIALIZE_INTERNAL_CALL(Input_GetMousePosition);
+CE_INITIALIZE_INTERNAL_CALL(Input_GetMouseDelta);
 
 CE_INITIALIZE_INTERNAL_CALL(Object_HasComponent);
 CE_INITIALIZE_INTERNAL_CALL(Object_HasScript);
@@ -99,4 +103,5 @@ CE_INITIALIZE_INTERNAL_CALL(Editor_ConsoleLog);
 // Scene Commands
 CE_INITIALIZE_INTERNAL_CALL(Scene_InstantiatePrefab);
 CE_INITIALIZE_INTERNAL_CALL(Scene_DestroyObject);
+CE_INITIALIZE_INTERNAL_CALL(Scene_FindObjectsWithScript);
 

@@ -3,9 +3,11 @@
 #include "ScriptEngine.h"
 
 #include "ScriptGlue.h"
+#include "EditorScripting.h"
 
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Core/Hash.h"
+#include "CatEngine/Core/LoadingScreen.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
 #include "CatEngine/Project/Project.h"
@@ -46,6 +48,13 @@ static std::unordered_map<std::string, DataType> s_DataTypeLookup = {
 
     {"Texture", DataType::Texture2D},
     {"Prefab", DataType::Prefab},
+
+    {"string", DataType::String},
+    {"std::string", DataType::String},
+
+#define CE_SCRIPT_COMPONENT_LOOKUP(Name, Component) {#Name, DataType::Name},
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_LOOKUP)
+#undef CE_SCRIPT_COMPONENT_LOOKUP
 };
 
 struct ScriptEngineData {
@@ -54,6 +63,10 @@ struct ScriptEngineData {
   std::unordered_map<UUID, Ref<ScriptClass>> EntityClasses;
   std::unordered_map<UUID, EntityScriptInstanceMap> EntityInstances;
   std::unordered_map<UUID, ScriptFieldMap> EntityScriptFields;
+
+  // Edit mode: script objects for the editor's script API, by entity then script.
+  std::unordered_map<UUID, std::unordered_map<uint64_t, Ref<ScriptInstance>>> EditorInstances;
+  std::unordered_map<std::string, std::vector<ScriptEngine::ContextMenuAction>> ContextMenus; // by class
 
   Ref<Scene> SceneContext = nullptr;
 };
@@ -100,11 +113,70 @@ void ScriptEngine::OnRuntimeStop() {
   s_ScriptData->SceneContext = nullptr;
 }
 
+// ---- Script compile errors in the console ------------------------------------------------
+// Capybara reports each compiler/linker message as it compiles; they're collected here and
+// written to the console on the main thread as  File.cpp:LINE (message).
+namespace {
+std::mutex s_DiagnosticMutex;
+std::vector<Capybara::CompileDiagnostic> s_PendingDiagnostics;
+bool s_LastCompileFailed = false;
+
+void CollectDiagnostic(const Capybara::CompileDiagnostic &d) {
+  std::scoped_lock lock(s_DiagnosticMutex);
+  s_PendingDiagnostics.push_back(d);
+}
+
+std::string FormatDiagnostic(const Capybara::CompileDiagnostic &d) {
+  std::string where = d.File.empty() ? std::string("Linker") : d.File.filename().string();
+  if (d.Line > 0)
+    where += ":" + std::to_string(d.Line);
+  return where + " (" + d.Message + ")";
+}
+
+// Writes what's been collected; with `finished`, also how the compile went.
+void FlushDiagnostics(bool finished, bool succeeded) {
+  std::vector<Capybara::CompileDiagnostic> diagnostics;
+  {
+    std::scoped_lock lock(s_DiagnosticMutex);
+    diagnostics.swap(s_PendingDiagnostics);
+  }
+  int errors = 0;
+  for (const auto &d : diagnostics)
+    errors += d.Level == Capybara::CompileDiagnostic::Severity::Error;
+  if (diagnostics.empty() && !(finished && s_LastCompileFailed && succeeded))
+    return;
+
+  Application::Get().SubmitToMainThread([diagnostics, errors, finished, succeeded]() {
+    auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
+    if (!console)
+      return;
+    for (const auto &d : diagnostics) {
+      if (d.Level == Capybara::CompileDiagnostic::Severity::Error)
+        console->WriteError(FormatDiagnostic(d));
+      else
+        console->WriteWarning(FormatDiagnostic(d));
+    }
+    if (!finished)
+      return;
+    if (errors > 0) {
+      console->WriteError("Script compilation failed with " + std::to_string(errors) + " error" +
+                          (errors == 1 ? "" : "s") + "; the last working scripts are still loaded");
+      s_LastCompileFailed = true;
+    } else if (succeeded && s_LastCompileFailed) {
+      console->WriteLog("Scripts compiled successfully");
+      s_LastCompileFailed = false;
+    }
+  });
+}
+} // namespace
+
 void ScriptEngine::PollJIT() {
   if (!s_ScriptData->SceneContext || s_ScriptData->SceneContext->IsRunning())
     return;
 
-  if (!Capybara::Jit::Poll())
+  const bool reloaded = Capybara::Jit::Poll();
+  FlushDiagnostics(/*finished*/ true, reloaded);
+  if (!reloaded)
     return;
 
   Application::Get().SubmitToMainThread([this]() {
@@ -162,7 +234,7 @@ bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
   return consumed;
 }
 
-// The full demangled name of a method ("CatRuntime::PlayerController::ApplyHealth(float const&)").
+// The full demangled name of a method ("CatEngine::PlayerController::ApplyHealth(float const&)").
 // Capybara keeps only the bare name, but every method keeps its resolved address, and dladdr
 // maps that back to the mangled symbol.
 static std::string DemangledSymbol(void *symbol) {
@@ -466,7 +538,11 @@ void ScriptEngine::LoadEnityFieldInstances(Entity enitity) {
               continue;
             }
           }
-          if (fieldInstance.Field.Type != DataType::ScriptComponent) {
+          if (fieldInstance.Field.Type == DataType::String) {
+            // A std::string object: assigned, not byte-copied.
+            if (std::string *text = instance->GetStringField(fieldInstance.Field.Name))
+              *text = fieldInstance.StringData;
+          } else if (fieldInstance.Field.Type != DataType::ScriptComponent) {
             instance->SetFieldDataInternal(
               fieldInstance.Field.Name,
               (void *)fieldInstance.TrivialData.Data,
@@ -764,6 +840,8 @@ void ScriptEngine::CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID) {
 
 void ScriptEngine::CapyInit() {
   Capybara::Capybara::Init();
+  Capybara::Jit::SetDiagnosticCallback(CollectDiagnostic);
+  Capybara::Jit::SetProgressCallback([](const std::string &step) { LoadingScreen::Status(step); });
 
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(
@@ -773,11 +851,16 @@ void ScriptEngine::CapyInit() {
   Capybara::Jit::Init(Project::GetAssetDirectory());
   Capybara::Capybara::LoadLibrary(Project::GetAssetDirectory() /
                                   ".capy/CapyRuntimeLib.so");
+  FlushDiagnostics(/*finished*/ true, /*succeeded*/ true); // from the initial compile, if it ran
 }
 
 void ScriptEngine::CapyShutdown() { Capybara::Capybara::Shutdown(); }
 
 void ScriptEngine::LoadBinaryClasses() {
+  // Everything that points into the old library goes first.
+  ClearEditorInstances();
+  EditorScripting::OnScriptsUnloading();
+  s_ScriptData->ContextMenus.clear();
   s_ScriptData->EntityClasses.clear();
   Capybara::Capybara::ReloadLibrary(Project::GetAssetDirectory() /
                                     ".capy/CapyRuntimeLib.so");
@@ -794,7 +877,8 @@ void ScriptEngine::LoadBinaryClasses() {
       continue;
     // CatScriptCore's own types (components, Object, the *Proxy helpers) come through the
     // script library's reflection too, but they can't be attached as scripts.
-    if (IsEngineScriptType(className))
+    // Templates can't be attached as scripts either (there's no one type to create).
+    if (IsEngineScriptType(className) || className.find('<') != std::string::npos)
       continue;
     Ref<ScriptClass> scriptClass = CreateRef<ScriptClass>(className);
     uint32_t scriptHash = Hash::GenerateFNVHash(className);
@@ -805,8 +889,14 @@ void ScriptEngine::LoadBinaryClasses() {
          ++it) {
       auto field = *it;
       if (field.Visibility == Capybara::MemberVisibility::Private ||
-          field.Visibility == Capybara::MemberVisibility::Protected)
+          field.Visibility == Capybara::MemberVisibility::Protected) {
+        // Not editable or saved; listed for the inspector's debug view.
+        auto lookup = s_DataTypeLookup.find(field.TypeName);
+        scriptClass->m_DebugFields.push_back(
+            {field.Name, field.TypeName, lookup != s_DataTypeLookup.end() ? lookup->second : DataType::ScriptComponent,
+             field.SizeInBytes, field.Visibility == Capybara::MemberVisibility::Protected});
         continue;
+      }
       // Assume any data that isn't apart of the listed components is a script
       // class name
       DataType type = DataType::ScriptComponent;
@@ -863,6 +953,44 @@ void ScriptEngine::LoadBinaryClasses() {
 
     s_ScriptData->EntityClasses.emplace(scriptHash, scriptClass);
   }
+
+  // CE_FIELD settings and CE_CONTEXT_MENU labels: generated member functions that report them
+  // when called (on a scratch object of the class).
+  for (auto &[hash, scriptClass] : s_ScriptData->EntityClasses) {
+    auto classObject = scriptClass->m_ClassObject;
+    std::vector<std::string> settings, menus;
+    for (const auto &method : classObject->Methods) {
+      if (method.Name.rfind("CE_FieldSettings_", 0) == 0)
+        settings.push_back(method.Name);
+      else if (method.Name.rfind("CE_ContextMenu_", 0) == 0)
+        menus.push_back(method.Name);
+    }
+    if (settings.empty() && menus.empty())
+      continue;
+    auto scratch = scriptClass->Instantiate(0);
+    if (!scratch)
+      continue;
+    for (const std::string &method : settings) {
+      const std::string fieldName = method.substr(std::strlen("CE_FieldSettings_"));
+      for (auto &[fieldHash, field] : scriptClass->m_Fields) {
+        if (field.Name != fieldName)
+          continue;
+        EditorScripting::BeginFieldSettings(&field.Settings);
+        scriptClass->InvokeMethod<void>(method, scratch);
+        EditorScripting::EndFieldSettings();
+      }
+    }
+    for (const std::string &method : menus) {
+      std::string label;
+      EditorScripting::BeginContextQuery(&label);
+      scriptClass->InvokeMethod<void>(method, scratch);
+      EditorScripting::EndContextQuery();
+      s_ScriptData->ContextMenus[scriptClass->GetClassName()].push_back(
+          {label.empty() ? method.substr(std::strlen("CE_ContextMenu_")) : label, method});
+    }
+    scriptClass->Destroy(scratch);
+  }
+
   // 2. Clean up and synchronize entity field instances across all entities
   for (auto entityIt = s_ScriptData->EntityScriptFields.begin();
        entityIt != s_ScriptData->EntityScriptFields.end();) {
@@ -921,6 +1049,115 @@ void ScriptEngine::LoadBinaryClasses() {
 ////////////////////////////////////////////////////////////////////////////
 // Script Class ////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////
+
+// ---------------------------------------------------------------------------- edit mode
+
+bool ScriptEngine::ClassHasMethod(const std::string &className, const std::string &method) {
+  auto it = s_ScriptData->EntityClasses.find(Hash::GenerateFNVHash(className));
+  return it != s_ScriptData->EntityClasses.end() && it->second && it->second->m_Methods.contains(method);
+}
+
+const std::vector<ScriptEngine::ContextMenuAction> &ScriptEngine::GetContextMenuActions(const std::string &className) {
+  static const std::vector<ContextMenuAction> kNone;
+  auto it = s_ScriptData->ContextMenus.find(className);
+  return it != s_ScriptData->ContextMenus.end() ? it->second : kNone;
+}
+
+void ScriptEngine::ClearEditorInstances() { s_ScriptData->EditorInstances.clear(); }
+
+// The value a field shows in the inspector: what was set there, or the class default.
+static const void *StoredFieldBytes(const ScriptField &field, const FieldMap *fields, uint64_t fieldHash) {
+  if (fields) {
+    auto it = fields->find(fieldHash);
+    if (it != fields->end() && it->second.TrivialData.Data && it->second.TrivialData.Size >= field.Size)
+      return it->second.TrivialData.Data;
+  }
+  return field.DefaultValue.size() >= field.Size ? field.DefaultValue.data() : nullptr;
+}
+
+static bool IsPlainField(const ScriptField &field) {
+  // References to other scripts are runtime pointers, and vectors own heap memory: neither is
+  // mirrored into edit-mode objects.
+  return !field.IsVector && field.Type != DataType::ScriptComponent && field.Type != DataType::String;
+}
+
+Ref<ScriptInstance> ScriptEngine::GetEditorInstance(Entity entity, const ScriptComponent &script) {
+  if (!entity || script.ClassName.empty())
+    return nullptr;
+  auto classIt = s_ScriptData->EntityClasses.find(Hash::GenerateFNVHash(script.ClassName));
+  if (classIt == s_ScriptData->EntityClasses.end() || !classIt->second)
+    return nullptr;
+  const Ref<ScriptClass> &scriptClass = classIt->second;
+
+  Ref<ScriptInstance> &instance = s_ScriptData->EditorInstances[entity.GetUUID()][script.ScriptID];
+  if (!instance || instance->GetScriptClass() != scriptClass)
+    instance = CreateRef<ScriptInstance>(scriptClass, entity);
+
+  // Push the inspector's values in, so the script sees what the inspector shows.
+  const FieldMap *fields = nullptr;
+  if (auto e = s_ScriptData->EntityScriptFields.find(entity.GetUUID()); e != s_ScriptData->EntityScriptFields.end())
+    if (auto f = e->second.find(script.ScriptID); f != e->second.end())
+      fields = &f->second;
+  for (const auto &[fieldHash, field] : scriptClass->m_Fields) {
+    if (field.Type == DataType::String) {
+      std::string *text = instance->GetStringField(field.Name);
+      if (!text)
+        continue;
+      auto stored = fields ? fields->find(fieldHash) : FieldMap::const_iterator{};
+      *text = fields && stored != fields->end() ? stored->second.StringData : field.DefaultString();
+    } else if (IsPlainField(field)) {
+      if (const void *bytes = StoredFieldBytes(field, fields, fieldHash))
+        if (void *target = instance->GetFieldPointer(field.Name))
+          std::memcpy(target, bytes, field.Size);
+    }
+  }
+  return instance;
+}
+
+bool ScriptEngine::PullEditorFields(Entity entity, const ScriptComponent &script, const Ref<ScriptInstance> &instance) {
+  if (!entity || !instance)
+    return false;
+  const Ref<ScriptClass> &scriptClass = instance->GetScriptClass();
+  FieldMap &fields = s_ScriptData->EntityScriptFields[entity.GetUUID()][script.ScriptID];
+  bool changed = false;
+  for (const auto &[fieldHash, field] : scriptClass->m_Fields) {
+    auto getOrCreate = [&]() -> ScriptFieldInstance & {
+      ScriptFieldInstance &sfi = fields[fieldHash];
+      if (sfi.Field.Name.empty()) {
+        sfi.Field = field;
+        if (field.Type == DataType::String) {
+          sfi.StringData = field.DefaultString();
+        } else if (!field.IsVector) {
+          sfi.TrivialData.Allocate(field.Size);
+          if (field.DefaultValue.size() >= field.Size)
+            sfi.TrivialData.Write(field.DefaultValue.data(), field.Size);
+        }
+      }
+      return sfi;
+    };
+    if (field.Type == DataType::String) {
+      const std::string *text = instance->GetStringField(field.Name);
+      if (!text)
+        continue;
+      auto stored = fields.find(fieldHash);
+      const std::string current = stored != fields.end() && !stored->second.Field.Name.empty()
+                                      ? stored->second.StringData
+                                      : field.DefaultString();
+      if (*text != current) {
+        getOrCreate().StringData = *text;
+        changed = true;
+      }
+    } else if (IsPlainField(field)) {
+      const void *now = instance->GetFieldPointer(field.Name);
+      const void *stored = StoredFieldBytes(field, &fields, fieldHash);
+      if (!now || (stored && std::memcmp(now, stored, field.Size) == 0))
+        continue;
+      getOrCreate().TrivialData.Write(now, field.Size);
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 ScriptClass::ScriptClass(const std::string &className)
     : m_ClassName(className) {

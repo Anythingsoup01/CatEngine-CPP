@@ -16,12 +16,42 @@
 
 namespace CatEngine {
 
+// Does `entity` fit a script field of this type? Object fields take any entity; component-typed
+// fields (Text, Slider...) only entities that have that component.
+static bool EntityFitsField(Entity entity, DataType type) {
+  if (!entity)
+    return false;
+  switch (type) {
+#define CE_SCRIPT_COMPONENT_FITS(Name, Component)                                                  \
+  case DataType::Name:                                                                             \
+    return entity.HasComponent<Component>();
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_FITS)
+#undef CE_SCRIPT_COMPONENT_FITS
+  default:
+    return true;
+  }
+}
+
+// A Hierarchy drag accepted only if the entity fits: anything else isn't even highlighted.
+static const ImGuiPayload *AcceptEntityPayload(const Ref<Scene> &context, DataType type) {
+  const ImGuiPayload *peek = ImGui::GetDragDropPayload();
+  if (!peek || !peek->IsDataType("SCENE_HIERARCHY_ITEM") || !context)
+    return nullptr;
+  if (!EntityFitsField(context->GetEntityByUUID(*(UUID *)peek->Data), type))
+    return nullptr;
+  return ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM");
+}
+
 struct ComponentHeaderResult {
   bool Open = false;
   bool Reset = false;
   bool Remove = false;
   bool Revert = false; // "Revert to Prefab"
+  int Extra = -1;      // index into s_HeaderExtraItems that was chosen
 };
+
+// Extra entries for the next DrawComponentHeader's menu (scripts' CE_CONTEXT_MENU actions).
+static const std::vector<std::string> *s_HeaderExtraItems = nullptr;
 
 // ---- Component reordering ----
 // DrawComponentsHelper sets the key of the component being drawn; its header becomes a drag
@@ -144,6 +174,12 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
       result.Revert = true;
     if (MenuRow("Reset"))
       result.Reset = true;
+    if (s_HeaderExtraItems && !s_HeaderExtraItems->empty()) {
+      ImGui::Separator();
+      for (size_t i = 0; i < s_HeaderExtraItems->size(); ++i)
+        if (MenuRow((*s_HeaderExtraItems)[i].c_str()))
+          result.Extra = (int)i;
+    }
     if (s_DrawingComponentKey) {
       ImGui::Separator();
       if (MenuRow("Move Up", s_DrawingCanMoveUp))
@@ -156,7 +192,7 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
       if (MenuRow("Remove Component", true, true))
         result.Remove = true;
     }
-    if (result.Revert || result.Reset || result.Remove || !s_Reorder.Moving.empty())
+    if (result.Revert || result.Reset || result.Remove || result.Extra >= 0 || !s_Reorder.Moving.empty())
       ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
   }
@@ -1782,7 +1818,8 @@ void DrawRuntimeScriptVector(const ScriptField &field, const int &index,
       ImGuiDraw::Vec4("[" + std::to_string(index) + "]", val);
       break;
     }
-    case DataType::Entity: {
+    case DataType::Entity:
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE) {
       uint64_t entityID = *reinterpret_cast<uint64_t *>(elementPtr);
       std::string labelName = (entityID != 0 && context)
         ? context->GetEntityByUUID(entityID).GetName()
@@ -1921,6 +1958,19 @@ bool DrawRuntimeScriptComponents(const ScriptField &field,
       }
       break;
     }
+    case DataType::String: {
+      std::string *text = scriptInstance->GetStringField(field.Name);
+      if (!text)
+        break;
+      const ScriptFieldSettings &settings = field.Settings;
+      if (settings.Hidden)
+        break;
+      return settings.TextAreaLines > 0
+                 ? ImGuiDraw::MultiLineTextEdit(field.Name, *text,
+                                                ImGui::GetTextLineHeight() * settings.TextAreaLines +
+                                                    ImGui::GetStyle().FramePadding.y * 2.0f)
+                 : ImGuiDraw::TextEdit(field.Name, *text);
+    }
     case DataType::Bool: {
       bool data = scriptInstance->GetFieldData<bool>(field.Name);
       if (ImGuiDraw::CheckBox(field.Name, data)) {
@@ -1974,11 +2024,12 @@ bool DrawRuntimeScriptComponents(const ScriptField &field,
       }
       break;
     }
-    case DataType::Entity: {
+    case DataType::Entity:
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE) {
       uint64_t data = scriptInstance->GetFieldData<uint64_t>(field.Name);
       std::string labelName = context->GetEntityByUUID(data).GetName();
       labelName = labelName.empty() ? "(empty)" : labelName;
-      labelName.append(" (Entity)");
+      labelName.append(" (" + (IsComponentDataType(field.Type) ? DataTypeToString(field.Type) : std::string("Entity")) + ")");
       ImGuiDraw::DataField(field.Name, labelName);
       break;
     }
@@ -2133,7 +2184,8 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
       }
       break;
     }
-    case DataType::Entity: {
+    case DataType::Entity:
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE) {
       uint64_t *entityIDPtr = reinterpret_cast<uint64_t *>(elementPtr);
       uint64_t entityID = *entityIDPtr;
 
@@ -2145,7 +2197,7 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
       ImGuiDraw::DataField("[" + std::to_string(index) + "]", labelName);
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload =
-          ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
+          AcceptEntityPayload(context, field.ElementType)) {
           UUID droppedEntityID = *(UUID *)payload->Data;
           *entityIDPtr = droppedEntityID.uuid();
           interaction = true;
@@ -2331,16 +2383,22 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
   return interaction;
 }
 
-bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
+static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &field,
                                   Ref<Scene> context, Entity selection,
                                   FieldMap &fieldMap) {
   bool hasInstance = (fieldMap.find(fieldID) != fieldMap.end());
+
+  // The name shown: CE_FIELD's DisplayName, else the variable's.
+  const std::string fieldLabel = field.Settings.DisplayName.empty() ? field.Name : field.Settings.DisplayName;
+  const ScriptFieldSettings &settings = field.Settings;
 
   auto getOrCreateInstance = [&]() -> ScriptFieldInstance & {
     if (!hasInstance) {
       ScriptFieldInstance &sfi = fieldMap[fieldID];
       sfi.Field = field;
-      if (field.IsVector) {
+      if (field.Type == DataType::String) {
+        sfi.StringData = field.DefaultString();
+      } else if (field.IsVector) {
         sfi.VectorData = VectorBuffer(field.DefaultValue);
       } else {
         sfi.TrivialData.Allocate(field.Size);
@@ -2359,7 +2417,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(int16_t *)field.DefaultValue.data()
         : 0);
-      if (ImGuiDraw::Int1(field.Name, (int &)data)) {
+      if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2370,7 +2428,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(uint16_t *)field.DefaultValue.data()
         : 0);
-      if (ImGuiDraw::Int1(field.Name, (int &)data)) {
+      if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2381,7 +2439,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(int32_t *)field.DefaultValue.data()
         : 0);
-      if (ImGuiDraw::Int1(field.Name, (int &)data)) {
+      if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2392,7 +2450,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(uint32_t *)field.DefaultValue.data()
         : 0);
-      if (ImGuiDraw::Int1(field.Name, (int &)data)) {
+      if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2403,7 +2461,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(int64_t *)field.DefaultValue.data()
         : 0);
-      if (ImGuiDraw::Int1(field.Name, (int &)data)) {
+      if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2414,7 +2472,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(uint64_t *)field.DefaultValue.data()
         : 0);
-      if (ImGuiDraw::Int1(field.Name, (int &)data)) {
+      if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2425,7 +2483,16 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(float *)field.DefaultValue.data()
         : 0.0f);
-      if (ImGuiDraw::Vec1(field.Name, data)) {
+      bool changed;
+      if (settings.HasRange) { // CE_FIELD(..., Editor::Range(min, max))
+        ImGui::PushID(fieldLabel.c_str());
+        ImGuiDraw::PropertyLabel(fieldLabel);
+        changed = ImGui::SliderFloat("##v", &data, settings.RangeMin, settings.RangeMax);
+        ImGui::PopID();
+      } else {
+        changed = ImGuiDraw::Vec1(fieldLabel, data);
+      }
+      if (changed) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2436,8 +2503,21 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(double *)field.DefaultValue.data()
         : 0.0);
-      if (ImGuiDraw::Vec1(field.Name, (float &)data)) {
+      if (ImGuiDraw::Vec1(fieldLabel, (float &)data)) {
         getOrCreateInstance().SetValue(data);
+        return true;
+      }
+      break;
+    }
+    case DataType::String: {
+      std::string text = hasInstance ? fieldMap[fieldID].StringData : field.DefaultString();
+      const bool changed = settings.TextAreaLines > 0 // CE_FIELD(..., Editor::TextArea(lines))
+                               ? ImGuiDraw::MultiLineTextEdit(fieldLabel, text,
+                                                              ImGui::GetTextLineHeight() * settings.TextAreaLines +
+                                                                  ImGui::GetStyle().FramePadding.y * 2.0f)
+                               : ImGuiDraw::TextEdit(fieldLabel, text);
+      if (changed) {
+        getOrCreateInstance().StringData = text;
         return true;
       }
       break;
@@ -2447,7 +2527,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(bool *)field.DefaultValue.data()
         : false);
-      if (ImGuiDraw::CheckBox(field.Name, data)) {
+      if (ImGuiDraw::CheckBox(fieldLabel, data)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2459,7 +2539,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(glm::vec2 *)field.DefaultValue.data()
         : glm::vec2(0.0f));
-      if (ImGuiDraw::Vec2(field.Name, data)) {
+      if (ImGuiDraw::Vec2(fieldLabel, data)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2471,7 +2551,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(glm::vec3 *)field.DefaultValue.data()
         : glm::vec3(0.0f));
-      if (ImGuiDraw::Vec3(field.Name, data)) {
+      if (ImGuiDraw::Vec3(fieldLabel, data)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2483,7 +2563,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
         : (!field.DefaultValue.empty()
         ? *(glm::vec4 *)field.DefaultValue.data()
         : glm::vec4(0.0f));
-      if (ImGuiDraw::Vec4(field.Name, data)) {
+      if (ImGuiDraw::Vec4(fieldLabel, data)) {
         getOrCreateInstance().SetValue(data);
         return true;
       }
@@ -2498,7 +2578,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       uint64_t count = data.GetCount();
       bool interacted = false;
       if (count != 0) {
-        std::string label = field.Name;
+        std::string label = fieldLabel;
         if (ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth)) {
           for (size_t i = 0; i < count; ++i) {
             void *elementPtr = data.GetElementPointer(i, field.ElementSize);
@@ -2513,7 +2593,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
           ImGui::TreePop();
         }
       } else {
-        ImGuiDraw::StaticString(field.Name, "(empty)");
+        ImGuiDraw::StaticString(fieldLabel, "(empty)");
       }
 
       float buttonWidth = 20.0f;
@@ -2540,7 +2620,8 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       return interacted;
       break;
     }
-    case DataType::Entity: {
+    case DataType::Entity:
+    CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE) {
       uint64_t entityID = hasInstance
         ? fieldMap[fieldID].GetValue<uint64_t>()
         : (!field.DefaultValue.empty()
@@ -2552,11 +2633,11 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       labelName = labelName.empty() ? "(empty)" : labelName;
       labelName.append(" (" + field.TypeName + ")");
 
-      ImGuiDraw::DataField(field.Name, labelName);
+      ImGuiDraw::DataField(fieldLabel, labelName);
       bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload =
-          ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
+          AcceptEntityPayload(context, field.Type)) {
           UUID droppedEntityID = *(UUID *)payload->Data;
           getOrCreateInstance().SetValue(droppedEntityID.uuid());
           interacted = true;
@@ -2583,7 +2664,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       label = label.empty() ? "(empty)" : label;
       label.append(" (" + field.TypeName + ")");
 
-      ImGuiDraw::DataField(field.Name, label);
+      ImGuiDraw::DataField(fieldLabel, label);
       bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload =
@@ -2634,7 +2715,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
       label = label.empty() ? "(empty)" : label;
       label.append(" (" + field.TypeName + ")");
 
-      ImGuiDraw::DataField(field.Name, label);
+      ImGuiDraw::DataField(fieldLabel, label);
       bool interacted = false;
       if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
@@ -2711,7 +2792,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
                               EditorTheme::DropValid);
       }
 
-      ImGuiDraw::DataField(field.Name, label);
+      ImGuiDraw::DataField(fieldLabel, label);
 
       if (isValidDragTarget) {
         ImGui::PopStyleColor();
@@ -2751,6 +2832,25 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
   return false;
 }
 
+// One script field in the inspector, with its CE_FIELD settings (see the script core's Editor.h)
+// applied around it.
+bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field, Ref<Scene> context,
+                                  Entity selection, FieldMap &fieldMap) {
+  const ScriptFieldSettings &settings = field.Settings;
+  if (settings.Hidden)
+    return false;
+  if (settings.SpaceAbove > 0.0f)
+    ImGui::Dummy(ImVec2(0.0f, settings.SpaceAbove));
+  if (!settings.Header.empty())
+    ImGui::SeparatorText(settings.Header.c_str());
+  ImGui::BeginDisabled(settings.ReadOnly);
+  const bool changed = DrawEditTimeScriptField(fieldID, field, context, selection, fieldMap);
+  ImGui::EndDisabled();
+  if (!settings.Tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", settings.Tooltip.c_str());
+  return changed;
+}
+
 bool DrawScriptComponent(Entity selection) {
   if (!selection.HasComponent<ScriptComponentContainer>()) {
     return false;
@@ -2788,9 +2888,17 @@ bool DrawScriptComponent(Entity selection) {
         std::any_of(scriptSource.GetComponent<ScriptComponentContainer>().Scripts.begin(),
                     scriptSource.GetComponent<ScriptComponentContainer>().Scripts.end(),
                     [&](const ScriptComponent &p) { return p.ScriptID == sc.ScriptID; });
+    // The script's CE_CONTEXT_MENU actions go in its header menu.
+    const auto &contextActions = scriptEngine.GetContextMenuActions(sc.ClassName);
+    std::vector<std::string> contextLabels;
+    for (const auto &action : contextActions)
+      contextLabels.push_back(action.Label);
+    s_HeaderExtraItems = &contextLabels;
     auto header = DrawComponentHeader("Script", typeid(ScriptComponentContainer).hash_code(),
                                       sc.PrefabDirty, sc.EditDirty, PrefabManager::TracksOverrides(selection),
                                       true, canRevertScript);
+    s_HeaderExtraItems = nullptr;
+    const std::string chosenAction = header.Extra >= 0 ? contextActions[header.Extra].Method : std::string();
     if (header.Revert) {
       // This script's settings and field values back to the prefab's.
       for (const ScriptComponent &p : scriptSource.GetComponent<ScriptComponentContainer>().Scripts)
@@ -2880,6 +2988,13 @@ bool DrawScriptComponent(Entity selection) {
           if (DrawRuntimeScriptComponents(field, scriptInstance, context))
             interacted = true;
         }
+        if (!chosenAction.empty())
+          scriptInstance->Invoke(chosenAction);
+        if (scriptInstance->HasMethod("OnInspectorGUI")) {
+          ImGui::PushID("OnInspectorGUI");
+          scriptInstance->Invoke("OnInspectorGUI");
+          ImGui::PopID();
+        }
         ImGui::TreePop();
         ImGui::PopID();
         continue;
@@ -2901,6 +3016,24 @@ bool DrawScriptComponent(Entity selection) {
       for (const auto &[fieldID, field] : fields) {
         if (DrawEditTimeScriptComponents(fieldID, field, context, selection, fieldInstanceMap))
           edited = true;
+      }
+
+      // Script code (OnInspectorGUI, a component menu action) runs on an edit-mode object holding
+      // the values above; whatever it changes is written back like an inspector edit.
+      const bool hasInspectorGUI = scriptEngine.ClassHasMethod(sc.ClassName, "OnInspectorGUI");
+      if (hasInspectorGUI || !chosenAction.empty()) {
+        if (Ref<ScriptInstance> editorInstance = scriptEngine.GetEditorInstance(selection, sc)) {
+          if (!chosenAction.empty())
+            editorInstance->GetScriptClass()->InvokeMethod<void>(chosenAction, editorInstance->GetManagedObject());
+          if (hasInspectorGUI) {
+            ImGui::Spacing();
+            ImGui::PushID("OnInspectorGUI");
+            editorInstance->Invoke("OnInspectorGUI");
+            ImGui::PopID();
+          }
+          if (scriptEngine.PullEditorFields(selection, sc, editorInstance))
+            edited = true;
+        }
       }
       ImGui::TreePop();
       if (edited) {

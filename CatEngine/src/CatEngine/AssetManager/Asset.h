@@ -140,13 +140,11 @@ static ImageFormat StringToImageFormat(const std::string &param) {
 
 class Asset {
 public:
-  const AssetHandle &GetAssetHandle() const { return m_Handle; }
-
-  // NOT FOR EXTERNAL USE!
-  // USED BY PREFABS TO COORDINATE THEIR CHILD SCENE'S ID!
-  void SetAssetHandle(AssetHandle handle) { m_Handle = handle; }
-
   struct MetaData {
+  public:
+    operator bool() const { return Type != AssetType::None; }
+
+  public:
     std::string AssetName;
     AssetType Type = AssetType::None;
     std::filesystem::path SourceFilePath;
@@ -167,9 +165,16 @@ public:
     int FontOversample = 2;
     int FontPadding = 2;
     int FontCharset = 0; // FontCharset enum
-
-    operator bool() const { return Type != AssetType::None; }
   };
+
+  friend class EditorAssetManager;
+
+public:
+  const AssetHandle &GetAssetHandle() const { return m_Handle; }
+
+  // NOT FOR EXTERNAL USE!
+  // USED BY PREFABS TO COORDINATE THEIR CHILD SCENE'S ID!
+  void SetAssetHandle(AssetHandle handle) { m_Handle = handle; }
 
   uint32_t GetVersion() const { return m_Version; }
   virtual AssetType GetType() const = 0;
@@ -182,7 +187,5 @@ protected:
   AssetHandle m_Handle;
   uint32_t m_Version = 1;
   bool m_AssetDirty = false;
-
-  friend class EditorAssetManager;
 };
 } // namespace CatEngine

@@ -1,0 +1,9 @@
+#include "{{ClassName}}.h"
+
+void {{ClassName}}::OnStart() {
+
+}
+
+void {{ClassName}}::OnUpdate(float ts) {
+
+}

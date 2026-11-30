@@ -18,7 +18,9 @@
 
 #include "Script.h"
 
-namespace CatRuntime {
+#include "UIComponents.h"
+
+namespace CatEngine {
 
 #define ENGINE_COMPONENT_LIST(X) \
     X(Tag)                       \
@@ -31,6 +33,16 @@ namespace CatRuntime {
     X(BoxCollider2D)             \
     X(CircleCollider2D)          \
     X(Rigidbody2D)               \
-    X(Script)
+    X(Script)                    \
+    X(RectTransform)             \
+    X(Canvas)                    \
+    X(CanvasGroup)               \
+    X(Panel)                     \
+    X(Text)                      \
+    X(Slider)                    \
+    X(Dropdown)                  \
+    X(Button)                    \
+    X(Selectable)                \
+    X(EventSystem)
 
 }

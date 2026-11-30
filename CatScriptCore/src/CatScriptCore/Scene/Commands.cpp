@@ -1,7 +1,7 @@
 #include "Commands.h"
 #include "CatScriptCore/Scene/Editor/Console.h"
 
-namespace CatRuntime {
+namespace CatEngine {
 
 Object Scene::Instantiate(const Prefab &prefab) {
   if (prefab.GetAssetID() == 0) {

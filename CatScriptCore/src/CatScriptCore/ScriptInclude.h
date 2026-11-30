@@ -23,8 +23,21 @@
 #include "CatScriptCore/Scene/Component/Tag.h"
 #include "CatScriptCore/Scene/Component/Layer.h"
 #include "CatScriptCore/Scene/Component/CircleRenderer.h"
+#include "CatScriptCore/Scene/Component/UIComponents.h"
 
+#include "CatScriptCore/Scene/Commands.h"
+#include "CatScriptCore/Scene/Editor/Console.h"
 
 #include "CatScriptCore/Input/Input.h"
 
+#include "CatScriptCore/Editor/Editor.h"
 
+
+
+// Scripts written before the script core moved from CatRuntime to CatEngine keep compiling:
+// `using namespace CatRuntime;` and `namespace CatRuntime { class X : public Object {...}; }`
+// both still find everything. (A namespace alias would not allow the second.) New scripts
+// should use CatEngine.
+namespace CatRuntime {
+using namespace ::CatEngine;
+}

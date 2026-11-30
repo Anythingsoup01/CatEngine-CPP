@@ -39,6 +39,11 @@ public:
   // is active, a gizmo or UI drag is under way.
   void Update(bool interacting);
   void NotePossibleChange() { m_CheckFrames = 3; } // keyboard shortcuts, menu actions
+  // The next recorded step's name instead of the automatic one (e.g. a script's Undo::Record).
+  void SetNextLabel(const std::string &label) {
+    m_NextLabel = label;
+    NotePossibleChange();
+  }
 
   bool CanUndo() const { return !m_Undo.empty(); }
   bool CanRedo() const { return !m_Redo.empty(); }
@@ -70,6 +75,7 @@ private:
   std::vector<HistoryStep> m_Undo, m_Redo; // back = next to undo / redo
   bool m_WasInteracting = false;
   int m_CheckFrames = 0;
+  std::string m_NextLabel; // see SetNextLabel
 };
 
 } // namespace CatEngine

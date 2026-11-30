@@ -5,7 +5,7 @@
 #include "CatScriptCore/InternalCalls/InternalCalls.h"
 #include "CatScriptCore/Core/Formatter.h"
 
-namespace CatRuntime {
+namespace CatEngine {
 
 class Console {
 public:

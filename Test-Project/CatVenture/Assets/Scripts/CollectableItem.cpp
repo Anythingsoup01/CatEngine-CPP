@@ -1,12 +1,10 @@
 #include "CollectableItem.h"
+
 #include "PlayerController.h"
 
 #include <CatScriptCore/Scene/Commands.h>
 
-namespace CatRuntime {
 
-CollectableItem::CollectableItem() {}
-CollectableItem::~CollectableItem() {}
 
 void CollectableItem::Start() {}
 
@@ -22,5 +20,3 @@ void CollectableItem::OnTriggerEnter(Object other) {
 void CollectableItem::OnTriggerExit(Object other) {
 
 }
-
-} // namespace CatRuntime

@@ -58,6 +58,16 @@ public:
     return m_Fields;
   }
 
+  // Private / protected fields (inherited ones included): never saved or edited, only shown by
+  // the inspector's debug view.
+  struct DebugField {
+    std::string Name, TypeName;
+    DataType Type = DataType::ScriptComponent;
+    uint64_t Size = 0;
+    bool Protected = false;
+  };
+  const std::vector<DebugField> &GetDebugFields() const { return m_DebugFields; }
+
 private:
   const std::string m_ClassName;
 
@@ -65,6 +75,7 @@ private:
   uint32_t m_UIHandlerBits = 0;
 
   std::unordered_map<UUID, ScriptField> m_Fields;
+  std::vector<DebugField> m_DebugFields;
   Ref<Capybara::CapyObject> m_ClassObject;
 
   friend class ScriptEngine;
@@ -119,6 +130,13 @@ public:
   }
 
   Ref<Capybara::CapyObject::Instance> GetManagedObject() { return m_Instance; }
+
+  // A field's memory inside the object (null if there's no such field). std::string fields can be
+  // edited through it directly: the engine and scripts share the C++ runtime.
+  void *GetFieldPointer(const std::string &name) {
+    return m_Instance ? m_Instance->GetFieldPtr(name, m_ScriptClass->m_ClassObject.get()) : nullptr;
+  }
+  std::string *GetStringField(const std::string &name) { return static_cast<std::string *>(GetFieldPointer(name)); }
 
 private:
   template <typename T>
@@ -209,7 +227,11 @@ public:
 
   // Types declared by CatScriptCore (components, Object, the *Proxy helpers...). They are
   // reflected out of the script library like any class, but they aren't scripts.
-  bool IsEngineScriptType(const std::string &name) const { return m_EngineTypeNames.contains(name); }
+  // CatScriptCore's own types (components, Object, proxies, formatters...), template
+  // instantiations of them included (Property<Vector3> is Property's).
+  bool IsEngineScriptType(const std::string &name) const {
+    return m_EngineTypeNames.contains(name.substr(0, name.find('<')));
+  }
   bool HasUIHandler(Entity e, uint32_t eventBits);
 
   // Call a public method on one named script. Returns whether it was called.
@@ -269,6 +291,22 @@ public:
   void CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID);
 
   static ScriptEngine &GetMutable() { return *s_Instance; }
+
+  // ---- Edit mode (the editor's script API: OnInspectorGUI, gizmos, OnEditorUpdate...) ----
+  // An object of an entity's script while editing, with the inspector's current values pushed in.
+  // Null if the class isn't loaded. Dropped when scripts reload or the scene changes.
+  Ref<ScriptInstance> GetEditorInstance(Entity entity, const ScriptComponent &script);
+  // Copies field values the script changed back to the inspector's values. True if any changed.
+  bool PullEditorFields(Entity entity, const ScriptComponent &script, const Ref<ScriptInstance> &instance);
+  void ClearEditorInstances();
+  // Does the script's class define this method (e.g. "OnDrawGizmos")?
+  bool ClassHasMethod(const std::string &className, const std::string &method);
+
+  struct ContextMenuAction {
+    std::string Label;  // shown in the component menu
+    std::string Method; // CE_ContextMenu_<name>
+  };
+  const std::vector<ContextMenuAction> &GetContextMenuActions(const std::string &className);
 
 private:
   void CapyInit();

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace CatRuntime {
+namespace CatEngine {
 
 struct Prefab {
 protected:

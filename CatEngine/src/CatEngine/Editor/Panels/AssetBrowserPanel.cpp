@@ -20,6 +20,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 namespace CatEngine {
 
@@ -174,6 +175,12 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
         PrefabManager::Get().CreateNewPrefab(m_CurrentDirectory);
       }
 
+      if (ImGui::MenuItem("Create Script")) {
+        m_OpenNewScriptPopup = true;
+        m_NewScriptName = "NewScript";
+        m_NewScriptError.clear();
+      }
+
       ImGui::Separator();
 
       if (ImGui::MenuItem("Create Texture2D")) {
@@ -190,7 +197,126 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
     }
   }
 
+  DrawNewScriptPopup();
+
   ImGui::End();
+}
+
+namespace {
+
+// The template files, or the same template built in if they're missing.
+std::string LoadScriptTemplate(const char *file, const char *fallback) {
+  const std::filesystem::path path = Application::Get().GetMainPath() / "Resources/Templates" / file;
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    return fallback;
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+constexpr const char *kScriptHeaderFallback = R"(#pragma once
+
+#include <CatScriptCore/ScriptInclude.h>
+
+using namespace CatEngine;
+
+class {{ClassName}} : public Object {
+public:
+  // Fires once per runtime
+  void OnStart();
+
+  // Fires every frame
+  void OnUpdate(float ts);
+};
+)";
+
+constexpr const char *kScriptSourceFallback = R"(#include "{{ClassName}}.h"
+
+void {{ClassName}}::OnStart() {
+
+}
+
+void {{ClassName}}::OnUpdate(float ts) {
+
+}
+)";
+
+std::string ReplaceAll(std::string text, const std::string &from, const std::string &to) {
+  for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
+    text.replace(at, from.size(), to);
+  return text;
+}
+
+bool IsValidClassName(const std::string &name) {
+  if (name.empty() || std::isdigit((unsigned char)name[0]))
+    return false;
+  for (char c : name)
+    if (!std::isalnum((unsigned char)c) && c != '_')
+      return false;
+  return true;
+}
+
+} // namespace
+
+bool AssetBrowserPanel::CreateScript(const std::string &className, std::string &error) {
+  if (!IsValidClassName(className)) {
+    error = "Use letters, digits and _ only, not starting with a digit.";
+    return false;
+  }
+  const std::filesystem::path header = m_CurrentDirectory / (className + ".h");
+  const std::filesystem::path source = m_CurrentDirectory / (className + ".cpp");
+  if (std::filesystem::exists(header) || std::filesystem::exists(source)) {
+    error = className + " already exists in this folder.";
+    return false;
+  }
+
+  // The header first: the .cpp's creation is what triggers the compile, and the compiler
+  // reads the header then (to add the constructor and destructor).
+  for (const auto &[path, text] :
+       {std::pair{header, LoadScriptTemplate("Script.h.template", kScriptHeaderFallback)},
+        std::pair{source, LoadScriptTemplate("Script.cpp.template", kScriptSourceFallback)}}) {
+    std::ofstream out(path, std::ios::binary);
+    out << ReplaceAll(text, "{{ClassName}}", className);
+    if (!out) {
+      error = "Couldn't write " + path.filename().string();
+      return false;
+    }
+  }
+  return true;
+}
+
+void AssetBrowserPanel::DrawNewScriptPopup() {
+  if (m_OpenNewScriptPopup) {
+    ImGui::OpenPopup("New Script");
+    m_OpenNewScriptPopup = false;
+  }
+  ImGui::SetNextWindowSize(ImVec2(340.0f, 0.0f), ImGuiCond_Appearing);
+  if (!ImGui::BeginPopupModal("New Script", nullptr, ImGuiWindowFlags_NoResize))
+    return;
+
+  ImGui::TextUnformatted("Class name");
+  if (ImGui::IsWindowAppearing())
+    ImGui::SetKeyboardFocusHere();
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  const bool enter = ImGui::InputText("##ScriptName", &m_NewScriptName, ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::TextDisabled("Creates %s.h and %s.cpp here", m_NewScriptName.c_str(), m_NewScriptName.c_str());
+  if (!m_NewScriptError.empty()) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.36f, 0.36f, 1.0f));
+    ImGui::TextWrapped("%s", m_NewScriptError.c_str());
+    ImGui::PopStyleColor();
+  }
+  ImGui::Spacing();
+
+  const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+  if (ImGui::Button("Create", ImVec2(width, 0.0f)) || enter) {
+    if (CreateScript(m_NewScriptName, m_NewScriptError))
+      ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", ImVec2(width, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
 }
 
 void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {

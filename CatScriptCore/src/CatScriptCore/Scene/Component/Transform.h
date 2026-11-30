@@ -1,31 +1,39 @@
 #pragma once
 
-#include "CatScriptCore/Scene/Component/ComponentHelper.h"
+#include "CatScriptCore/InternalCalls/InternalCalls.h"
+#include "CatScriptCore/Scene/Component/Property.h"
+
 #include <cstdint>
 
-namespace CatRuntime {
+namespace CatEngine {
+
+// An object's position, rotation and scale: world-space, and local (relative to its parent).
 struct Transform {
-protected:
-  uint64_t m_EntityID;
+public:
+  Transform() = default;
+  Transform(uint64_t entityID) : m_EntityID(entityID) {}
+
+  Property<Vector3> position() const { return {m_EntityID, Transform_GetPosition, Transform_SetPosition}; }
+  Property<Vector3> rotation() const { return {m_EntityID, Transform_GetRotation, Transform_SetRotation}; }
+  Property<Vector3> scale() const { return {m_EntityID, Transform_GetScale, Transform_SetScale}; }
+
+  Property<Vector3> local_position() const { return {m_EntityID, Transform_GetLocalPosition, Transform_SetLocalPosition}; }
+  Property<Vector3> local_rotation() const { return {m_EntityID, Transform_GetLocalRotation, Transform_SetLocalRotation}; }
+  Property<Vector3> local_scale() const { return {m_EntityID, Transform_GetLocalScale, Transform_SetLocalScale}; }
+  static constexpr const char *TypeName = "Transform";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  // Every field as (name, value), for printing (see Core/Formatter.h).
+  template <typename F> void ForEachField(F &&field) const {
+    field("position", position());
+    field("rotation", rotation());
+    field("scale", scale());
+    field("local_position", local_position());
+    field("local_rotation", local_rotation());
+    field("local_scale", local_scale());
+  }
 
 private:
-  enum Field {
-    WORLD_POSITION, WORLD_ROTATION, WORLD_SCALE,
-    LOCAL_POSITION, LOCAL_ROTATION, LOCAL_SCALE
-  };
-
-  Vector3IndexProxyDefinition();
-  Vector3ProxyDefinition();
-public:
-  Transform(const uint64_t entityID) : m_EntityID(entityID) {}
-
-  Vector3Proxy position() { return Vector3Proxy(m_EntityID, WORLD_POSITION); }
-  Vector3Proxy rotation() { return Vector3Proxy(m_EntityID, WORLD_ROTATION); }
-  Vector3Proxy scale()    { return Vector3Proxy(m_EntityID, WORLD_SCALE); }
-
-  Vector3Proxy local_position() { return Vector3Proxy(m_EntityID, LOCAL_POSITION); }
-  Vector3Proxy local_rotation() { return Vector3Proxy(m_EntityID, LOCAL_ROTATION); }
-  Vector3Proxy local_scale()    { return Vector3Proxy(m_EntityID, LOCAL_SCALE); }
+  uint64_t m_EntityID = 0;
 };
 
-} // namespace CatRuntime
+} // namespace CatEngine

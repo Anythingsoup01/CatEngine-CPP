@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-namespace CatRuntime {
+namespace CatEngine {
 
 struct Texture {
 protected:

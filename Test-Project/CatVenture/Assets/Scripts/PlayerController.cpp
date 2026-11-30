@@ -1,17 +1,5 @@
 #include "PlayerController.h"
 
-#include "CatScriptCore/Scene/Commands.h"
-#include "CatScriptCore/Scene/Editor/Console.h"
-#include "CatScriptCore/Types/Vector.h"
-
-#include "PlayerHealth.h"
-
-
-namespace CatRuntime {
-
-PlayerController::PlayerController() {}
-
-PlayerController::~PlayerController() {}
 
 void PlayerController::OnStart() {
 }
@@ -37,7 +25,7 @@ void PlayerController::OnFixedUpdate(float ts) {
   }
   auto rb2d = GetComponent<Rigidbody2D>();
   rb2d.ApplyLinearImpulse(playerVelocity, {0, 0});
-  Console::Log("Player Velocity: X {} , Y {}", playerVelocity.X, playerVelocity.Y);
+  Console::Log("Player Velocity: {}", playerVelocity);
 }
 
 void PlayerController::OnCollisionEnter(Object other) {
@@ -63,4 +51,3 @@ void PlayerController::ApplyHealth(const float &health) {
     m_PlayerHealth = 0;
   }
 }
-} // namespace CatRuntime

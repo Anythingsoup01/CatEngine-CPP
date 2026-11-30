@@ -3,9 +3,7 @@
 
 namespace CatEngine {
 struct Buffer {
-  void *Data = nullptr;
-  uint64_t Size = 0;
-
+public:
   Buffer() = default;
   Buffer(uint64_t size) { Allocate(size); }
 
@@ -66,6 +64,10 @@ struct Buffer {
   template <typename T> T *As() { return (T *)Data; }
 
   operator bool() const { return (bool)Data; }
+
+public:
+  void *Data = nullptr;
+  uint64_t Size = 0;
 };
 
 struct ScopedBuffer : public Buffer {
@@ -82,8 +84,7 @@ private:
 };
 
 struct VectorBuffer {
-  std::vector<uint8_t> Data;
-
+public:
   VectorBuffer(): Data(sizeof(uint64_t)) {}
 
   // Initialize with a pre-existing raw byte blob [count][elements...]
@@ -96,7 +97,6 @@ struct VectorBuffer {
   VectorBuffer &operator=(VectorBuffer &&) noexcept = default;
 
   // --- Vector Metadata Helpers ---
-
   bool IsEmpty() const { return Data.size() < sizeof(size_t); }
 
   uint64_t GetCount() const {
@@ -113,7 +113,6 @@ struct VectorBuffer {
   }
 
   // --- Element Access ---
-
   void *GetElementPointer(uint64_t index, uint32_t elementSize) {
     if (IsEmpty())
       return nullptr;
@@ -133,7 +132,6 @@ struct VectorBuffer {
   }
 
   // --- Dynamic Modifications (for UI [+] / [-] buttons) ---
-
   void PushBackDefault(uint32_t elementSize) {
     size_t currentCount = GetCount();
     // Zero-initialize a new element block at the end
@@ -188,13 +186,15 @@ struct VectorBuffer {
   }
 
   // --- Utility Methods ---
-
   void Release() {
     Data.clear();
     Data.shrink_to_fit();
   }
 
   operator bool() const { return !IsEmpty() && GetCount() > 0; }
+
+public:
+  std::vector<uint8_t> Data;
 };
 
 } // namespace CatEngine

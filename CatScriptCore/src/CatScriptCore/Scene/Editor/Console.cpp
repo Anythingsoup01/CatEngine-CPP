@@ -1,6 +1,6 @@
 #include "Console.h"
 
-namespace CatRuntime {
+namespace CatEngine {
 
 
-} // namespace CatRuntime
+} // namespace CatEngine

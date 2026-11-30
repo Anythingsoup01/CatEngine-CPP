@@ -11,6 +11,7 @@
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scene/Scene.h"
 #include "ScriptEngine.h"
+#include "EditorScripting.h"
 
 #include "CatEngine/Physics/Physics2D.h"
 
@@ -40,6 +41,24 @@ static bool Input_IsKeyPressed(KeyCode keyCode) {
 
 static bool Input_IsKeyReleased(KeyCode keyCode) {
   return Input::IsKeyReleased(keyCode);
+}
+
+static bool Input_IsMouseButtonPressed(int32_t button) { return Input::IsMouseButtonPressed((MouseCode)button); }
+static bool Input_IsMouseButtonReleased(int32_t button) { return Input::IsMouseButtonReleased((MouseCode)button); }
+
+static void Input_GetMousePosition(glm::vec2 *out) {
+  const auto [x, y] = Input::GetMousePosition();
+  *out = {x, y};
+}
+
+static void Input_GetMouseDelta(glm::vec2 *out) {
+  // Polled once per frame: the change since the last call.
+  static glm::vec2 last{0.0f};
+  static bool first = true;
+  const auto [x, y] = Input::GetMousePosition();
+  *out = first ? glm::vec2(0.0f) : glm::vec2(x, y) - last;
+  last = {x, y};
+  first = false;
 }
 
 #pragma region Object
@@ -98,7 +117,12 @@ static void *Object_GetScript(UUID entityID, const char *scriptName) {
   std::string demangledClassName = GetCleanClassName(scriptName);
   for (auto &script : scc.Scripts) {
     if (script.ClassName == demangledClassName) {
-      auto scriptInstance = ScriptEngine::GetMutable().GetEntityScriptInstance(entityID, script.ScriptID);
+      // Play mode: the running object. Edit mode: the edit-mode one, holding the inspector's values
+      // (there's no running one), so editor tools can read other objects' scripts.
+      Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+      auto scriptInstance = scene && scene->IsRunning()
+                                ? ScriptEngine::GetMutable().GetEntityScriptInstance(entityID, script.ScriptID)
+                                : ScriptEngine::GetMutable().GetEditorInstance(entity, script);
 
       if (!scriptInstance || !scriptInstance->GetManagedObject())
         return nullptr;
@@ -790,8 +814,34 @@ static void Editor_ConsoleLog(int logLevel, const char *message) {
 #pragma region Scene
 
 static void Scene_InstantiatePrefab(AssetHandle assetID, UUID *outParent) {
+  *outParent = 0;
   auto scene = ScriptEngine::GetMutable().GetSceneContext();
-  *outParent = scene->InstantiatePrefab(assetID).GetUUID();
+  if (!scene)
+    return;
+  // An asset that isn't a loadable prefab gives no entity: report 0 instead of crashing.
+  if (Entity instance = scene->InstantiatePrefab(assetID))
+    *outParent = instance.GetUUID();
+}
+
+// Up to `capacity` objects that have the script (its typeid name), into `out`; returns how many
+// there are in all (so the caller can ask again with more room).
+static int32_t Scene_FindObjectsWithScript(const char *scriptName, uint64_t *out, int32_t capacity) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  if (!scene || !scriptName)
+    return 0;
+  const std::string className = GetCleanClassName(scriptName);
+  int32_t count = 0;
+  for (auto id : scene->GetAllComponentsWith<ScriptComponentContainer>()) {
+    Entity e{id, scene.get()};
+    for (const ScriptComponent &sc : e.GetComponent<ScriptComponentContainer>().Scripts)
+      if (sc.ClassName == className) {
+        if (out && count < capacity)
+          out[count] = e.GetUUID();
+        ++count;
+        break;
+      }
+  }
+  return count;
 }
 
 static void Scene_DestroyObject(UUID objectID) {
@@ -826,11 +876,17 @@ static void RegisterComponent(ComponentGroup<Component...>) {
 void ScriptGlue::RegisterComponents() {
   s_EntityHasComponentFuncs.clear();
   RegisterComponent(AllComponents{});
+  // Scripts call it Button (the engine's name is ButtonVisual).
+  s_EntityHasComponentFuncs["Button"] = [](Entity entity) { return entity.HasComponent<ButtonVisualComponent>(); };
 }
 
 void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Input_IsKeyPressed);
   CE_ADD_INTERNAL_CALL(Input_IsKeyReleased);
+  CE_ADD_INTERNAL_CALL(Input_IsMouseButtonPressed);
+  CE_ADD_INTERNAL_CALL(Input_IsMouseButtonReleased);
+  CE_ADD_INTERNAL_CALL(Input_GetMousePosition);
+  CE_ADD_INTERNAL_CALL(Input_GetMouseDelta);
 
 #pragma region Object
 
@@ -940,7 +996,11 @@ void ScriptGlue::RegisterFunctions() {
 #pragma region Editor Commands
   CE_ADD_INTERNAL_CALL(Scene_InstantiatePrefab);
   CE_ADD_INTERNAL_CALL(Scene_DestroyObject);
+  CE_ADD_INTERNAL_CALL(Scene_FindObjectsWithScript);
 #pragma endregion
+
+  RegisterUIFunctions(); // UI components, Object active state / name
+  EditorScripting::RegisterInternalCalls(); // CatEngine::Editor / Gizmos / Handles
 
 
 }

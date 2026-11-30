@@ -1541,9 +1541,12 @@ void Scene::SetRootOrder(const std::vector<UUID> &roots) {
   for (UUID id : roots)
     if (m_EntityMap.contains(id) && GetEntityByUUID(id).GetComponent<RelationshipComponent>().Parent == 0)
       ordered.push_back(id);
-  // Anything at the root that the list didn't mention keeps its place at the end.
+  // Anything at the root that the list didn't mention keeps its place at the end, if it really
+  // is a root. (Undo recreates entities as roots before relinking them; a child that slipped
+  // back in here was listed twice, once at the root, drawn at its local position.)
   for (UUID id : m_RootEntities)
-    if (std::find(ordered.begin(), ordered.end(), id) == ordered.end() && m_EntityMap.contains(id))
+    if (std::find(ordered.begin(), ordered.end(), id) == ordered.end() && m_EntityMap.contains(id) &&
+        GetEntityByUUID(id).GetComponent<RelationshipComponent>().Parent == 0)
       ordered.push_back(id);
   m_RootEntities = std::move(ordered);
 }

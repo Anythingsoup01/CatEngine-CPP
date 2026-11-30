@@ -16,7 +16,9 @@ src/CatEngine/Renderer/UniformBuffer.cpp
 src/CatEngine/Renderer/EditorCamera.cpp
 src/CatEngine/Renderer/Buffer.cpp
 src/CatEngine/Scripting/ScriptGlue.cpp
+src/CatEngine/Scripting/ScriptGlueUI.cpp
 src/CatEngine/Scripting/ScriptEngine.cpp
+src/CatEngine/Scripting/EditorScripting.cpp
 src/CatEngine/Editor/PanelManager.cpp
 src/CatEngine/Editor/EditorHistory.cpp
 src/CatEngine/Editor/IconManager.cpp
@@ -81,6 +83,7 @@ src/CatEngine/Core/TimeStep.cpp
 src/CatEngine/Core/Utils.cpp
 src/CatEngine/Core/UUID.cpp
 src/CatEngine/Core/Log.cpp
+src/CatEngine/Core/LoadingScreen.cpp
 src/CatEngine/Core/Application.cpp
 src/CatEngine/Prefab/PrefabSerializer.cpp
 src/CatEngine/Prefab/PrefabManager.cpp

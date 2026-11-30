@@ -72,6 +72,7 @@ public:
 private:
   Font() = default;
 
+private:
   Ref<Texture2D> m_Atlas;
   FontBakeSettings m_Settings;
   std::vector<FontGlyph> m_Glyphs; // sorted by codepoint

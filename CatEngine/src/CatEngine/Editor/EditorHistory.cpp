@@ -295,7 +295,8 @@ bool EditorHistory::Commit() {
   if (step.Changes.empty())
     return false;
 
-  step.Description = Describe(step.Changes);
+  step.Description = m_NextLabel.empty() ? Describe(step.Changes) : m_NextLabel;
+  m_NextLabel.clear();
   step.HashBefore = Hash(m_Baseline);
   step.HashAfter = Hash(now);
   m_Baseline = std::move(now);

@@ -1,7 +1,7 @@
 #include "GroundInteract.h"
+
 #include "PlayerController.h"
 
-namespace CatRuntime {
 
 void GroundInteract::Start() {
   // Code placed here runs immediately after pressing play
@@ -22,5 +22,3 @@ void GroundInteract::OnCollisionExit(Object other) {
   if (other.tag() == "Player") { // Player collided
   }
 }
-
-} // namespace CatRuntime

@@ -1,6 +1,6 @@
 #pragma once
 
-namespace CatRuntime {
+namespace CatEngine {
 
 struct Vector2 {
 public:
@@ -40,4 +40,4 @@ public:
   float A;
 };
 
-} // namespace CatRuntime
+} // namespace CatEngine

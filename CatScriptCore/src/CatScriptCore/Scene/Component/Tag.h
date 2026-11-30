@@ -2,7 +2,7 @@
 
 #include "CatScriptCore/InternalCalls/InternalCalls.h"
 #include <cstdint>
-namespace CatRuntime {
+namespace CatEngine {
 struct Tag {
 public:
   Tag(const uint64_t &entityID) : m_EntityID(entityID) {}
@@ -18,6 +18,6 @@ public:
 private:
   uint64_t m_EntityID;
 };
-} // namespace CatRuntime
+} // namespace CatEngine
 
-std::ostream &operator<<(std::ostream &os, const CatRuntime::Tag &proxy);
+std::ostream &operator<<(std::ostream &os, const CatEngine::Tag &proxy);

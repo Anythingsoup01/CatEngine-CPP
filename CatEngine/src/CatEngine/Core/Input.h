@@ -23,20 +23,19 @@ constexpr bool operator&(KeyMod a, KeyMod b) {
 // A key plus modifiers, e.g. KeyCombo(KeyMod::Ctrl | KeyMod::Shift, KeyCode::S).
 // exact = true: modifiers you did NOT list must be released (Ctrl+S won't fire on Ctrl+Shift+S).
 struct KeyCombo {
-  KeyMod Mods = KeyMod::None;
-  KeyCode Key{};
-  bool Exact = true;
-
+public:
   constexpr KeyCombo() = default;
   constexpr KeyCombo(KeyCode key) : Key(key) {} // implicit: a plain key is a combo with no modifiers
   constexpr KeyCombo(KeyMod mods, KeyCode key, bool exact = true)
       : Mods(mods), Key(key), Exact(exact) {}
+
+public:
+  KeyMod Mods = KeyMod::None;
+  KeyCode Key{};
+  bool Exact = true;
 };
 
 class Input {
-protected:
-  Input() = default;
-
 public:
   Input(const Input &) = delete;
   Input &operator=(const Input &) = delete;
@@ -64,6 +63,9 @@ public:
     m_MouseOffsetX = 0;
     m_MouseOffsetY = 0;
   }
+
+protected:
+  Input() = default;
 
 private:
   static inline std::unordered_map<uint32_t, bool> s_ComboState;
