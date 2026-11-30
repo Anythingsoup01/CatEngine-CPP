@@ -52,7 +52,10 @@ void SceneViewportPanel::OnImGuiRender() {
   // Leaving the viewport gives up focus straight away. Before, it kept focus (and with it the
   // mouse and shortcuts) until the next click elsewhere, and that click went to the viewport
   // first. Not while an interaction that started here is still held, or a popup is open.
-  if (m_PanelFocused && !m_PanelHovered && !m_MouseCaptured &&
+  // Never while any button is down either: the panel's tab belongs to the dock node, so
+  // dragging the tab reads as "focused but not hovered", and clearing focus mid-drag cancelled
+  // the tab drag (and with it moving/redocking the panel). Same for window moves and splitters.
+  if (m_PanelFocused && !m_PanelHovered && !m_MouseCaptured && !ImGui::IsAnyMouseDown() &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
     ImGui::SetWindowFocus(nullptr);
     m_PanelFocused = false;

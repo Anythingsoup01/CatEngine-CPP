@@ -752,6 +752,18 @@ void ScriptEngine::CopyScriptFields(Entity src, Entity dst) {
   }
 }
 
+void ScriptEngine::CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID) {
+  auto srcFields = s_ScriptData->EntityScriptFields.find(src.GetUUID());
+  if (srcFields == s_ScriptData->EntityScriptFields.end())
+    return;
+  auto field = srcFields->second.find(scriptID);
+  if (field == srcFields->second.end()) {
+    s_ScriptData->EntityScriptFields[dst.GetUUID()].erase(scriptID);
+    return;
+  }
+  s_ScriptData->EntityScriptFields[dst.GetUUID()][scriptID] = field->second; // overwrite, unlike emplace
+}
+
 void ScriptEngine::CapyInit() {
   Capybara::Capybara::Init();
 

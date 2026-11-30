@@ -9,6 +9,7 @@
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
+#include "CatEngine/Prefab/PrefabManager.h"
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -597,8 +598,7 @@ void EditorLayer::UpdateUIDrag() {
     return;
 
   rt.EditDirty = true;
-  if (e.GetComponent<RelationshipComponent>().Parent != 0 &&
-    e.GetRootParent().HasComponent<PrefabLinkComponent>())
+  if (PrefabManager::TracksOverride(e, /*placement*/ true)) // not for the instance root itself
     rt.PrefabDirty = true;
 
   m_CurrentScene->MarkDirty();

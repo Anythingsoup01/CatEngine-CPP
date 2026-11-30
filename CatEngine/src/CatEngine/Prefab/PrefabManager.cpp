@@ -100,6 +100,73 @@ static void RemoveIfMissing(ComponentGroup<Component...>, Entity dst, Entity src
 
 using namespace PrefabUtil;
 
+bool PrefabManager::TracksOverrides(Entity e) {
+  if (!e || !e.GetScene() || e.GetScene()->IsPrefabScene())
+    return false;
+  for (int guard = 0; e && guard < 256; ++guard) {
+    if (e.HasComponent<PrefabLinkComponent>())
+      return true;
+    const UUID parent = e.GetComponent<RelationshipComponent>().Parent;
+    if (parent == 0)
+      break;
+    e = e.GetScene()->GetEntityByUUID(parent);
+  }
+  return false;
+}
+
+Entity PrefabManager::FindPrefabCounterpart(Entity e) {
+  if (!e || !e.GetScene())
+    return {};
+  Scene *scene = e.GetScene();
+
+  // Up to the nearest instance root, remembering each step as (name, index among same-named siblings).
+  std::vector<std::pair<std::string, int>> path;
+  Entity cur = e;
+  for (int guard = 0; cur && !cur.HasComponent<PrefabLinkComponent>() && guard < 256; ++guard) {
+    Entity parent = scene->GetEntityByUUID(cur.GetComponent<RelationshipComponent>().Parent);
+    if (!parent)
+      return {};
+    int index = 0;
+    for (UUID sibling : parent.GetComponent<RelationshipComponent>().Children) {
+      if (sibling == cur.GetUUID())
+        break;
+      if (Entity s = scene->GetEntityByUUID(sibling); s && s.GetName() == cur.GetName())
+        ++index;
+    }
+    path.emplace_back(cur.GetName(), index);
+    cur = parent;
+  }
+  if (!cur || !cur.HasComponent<PrefabLinkComponent>())
+    return {};
+
+  Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(cur.GetComponent<PrefabLinkComponent>().PrefabID);
+  Ref<Scene> prefabScene = prefab ? prefab->GetScene() : nullptr;
+  if (!prefabScene || prefabScene->GetRootEntities().empty())
+    return {};
+
+  // And back down through the prefab.
+  Entity out = prefabScene->GetEntityByUUID(prefabScene->GetRootEntities()[0]);
+  for (auto it = path.rbegin(); out && it != path.rend(); ++it) {
+    Entity next;
+    int seen = 0;
+    for (UUID child : out.GetComponent<RelationshipComponent>().Children) {
+      Entity c = prefabScene->GetEntityByUUID(child);
+      if (c && c.GetName() == it->first && seen++ == it->second) {
+        next = c;
+        break;
+      }
+    }
+    out = next;
+  }
+  return out;
+}
+
+bool PrefabManager::TracksOverride(Entity e, bool isPlacementComponent) {
+  if (!TracksOverrides(e))
+    return false;
+  return !(isPlacementComponent && e.HasComponent<PrefabLinkComponent>());
+}
+
 void PrefabManager::CreateNewPrefab(const std::filesystem::path &targetDirectory) {
   std::filesystem::path prefabPath =  targetDirectory / "NewPrefab.catprefab";
 
@@ -279,11 +346,17 @@ void PrefabManager::CopyComponentsToPrefabEntity(Entity dstPrefabEntity, Entity 
     return;
 
   TransformComponent storedTC = dstPrefabEntity.GetComponent<TransformComponent>();
+  std::optional<RectTransformComponent> storedRT;
+  if (isRoot && dstPrefabEntity.HasComponent<RectTransformComponent>())
+    storedRT = dstPrefabEntity.GetComponent<RectTransformComponent>();
 
   CopyComponentIfExists(PrefabComponents{}, dstPrefabEntity, srcSceneEntity);
 
+  // The instance's placement (root Transform/RectTransform) isn't part of the prefab.
   if (isRoot) {
     dstPrefabEntity.GetComponent<TransformComponent>() = storedTC;
+    if (storedRT && dstPrefabEntity.HasComponent<RectTransformComponent>())
+      dstPrefabEntity.GetComponent<RectTransformComponent>() = *storedRT;
   }
 
   if (dstPrefabEntity.HasComponent<ScriptComponentContainer>()) {

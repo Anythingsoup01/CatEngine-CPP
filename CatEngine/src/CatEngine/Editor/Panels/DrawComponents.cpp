@@ -10,6 +10,7 @@
 #include "CatEngine/Renderer/Texture.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
 #include "CatEngine/Scene/UI/UIEventInvoker.h"
+#include "CatEngine/Prefab/PrefabManager.h"
 
 #include <imgui.h>
 
@@ -19,13 +20,15 @@ struct ComponentHeaderResult {
   bool Open = false;
   bool Reset = false;
   bool Remove = false;
+  bool Revert = false; // "Revert to Prefab"
 };
 
 // Same header style as the other drawers: framed tree node, dirty markers,
 // and a ":" settings popup with Reset / Remove.
 ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
                                           bool prefabDirty, bool editDirty,
-                                          bool isChild, bool removable = true) {
+                                          bool showPrefabDirty, bool removable = true,
+                                          bool canRevert = false) {
   const ImGuiTreeNodeFlags flags =
       ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed |
       ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowItemOverlap |
@@ -38,7 +41,7 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
 
   const float lineHeight = ImGui::GetFrameHeight();
   std::string label = name;
-  if (prefabDirty && isChild)
+  if (prefabDirty && showPrefabDirty)
     label += " P";
   if (editDirty)
     label += "*";
@@ -62,6 +65,10 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
   ImGui::PopStyleColor(3);
 
   if (ImGui::BeginPopup(popupID.c_str())) {
+    if (canRevert && ImGui::MenuItem("Revert to Prefab")) {
+      result.Revert = true;
+      ImGui::CloseCurrentPopup();
+    }
     if (ImGui::MenuItem("Reset")) {
       result.Reset = true;
       ImGui::CloseCurrentPopup();
@@ -78,12 +85,52 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
   return result;
 }
 
+// Whether the component differs from the prefab in a way "Revert to Prefab" can undo: it was
+// edited (PrefabDirty), or it was added on the instance and the prefab doesn't have it.
+template <typename T>
+bool CanRevertToPrefab(Entity selection, const T &component) {
+  constexpr bool placement = std::is_same_v<T, TransformComponent> || std::is_same_v<T, RectTransformComponent>;
+  if (!PrefabManager::TracksOverride(selection, placement))
+    return false;
+  // Nothing to go back to if the prefab (or this entity's place in it) can't be found.
+  Entity source = PrefabManager::FindPrefabCounterpart(selection);
+  return source && (component.PrefabDirty || !source.HasComponent<T>());
+}
+
+// Copies the prefab's version of the component back onto the instance entity, or removes it
+// if the prefab doesn't have one. Invalidates references to the component.
+template <typename T>
+void RevertComponentToPrefab(Entity selection) {
+  Entity source = PrefabManager::FindPrefabCounterpart(selection);
+  if (source && source.HasComponent<T>()) {
+    T &component = selection.AddOrReplaceComponent<T>(source.GetComponent<T>());
+    component.PrefabDirty = false;
+    component.EditDirty = true; // the scene changed and needs saving
+    if constexpr (std::is_same_v<T, ButtonVisualComponent>) {
+      // The prefab's event targets are its own entities; point them at this instance's.
+      Scene *scene = selection.GetScene();
+      Entity instanceRoot = selection;
+      while (instanceRoot && !instanceRoot.HasComponent<PrefabLinkComponent>())
+        instanceRoot = scene->GetEntityByUUID(instanceRoot.GetComponent<RelationshipComponent>().Parent);
+      Scene *prefabScene = source.GetScene();
+      if (instanceRoot && !prefabScene->GetRootEntities().empty()) {
+        std::unordered_map<UUID, UUID> remap;
+        UIEvents::BuildHierarchyMap(prefabScene->GetEntityByUUID(prefabScene->GetRootEntities()[0]), instanceRoot, remap);
+        UIEvents::RemapTargets(selection, remap);
+      }
+    }
+  } else if (source && selection.HasComponent<T>()) {
+    selection.RemoveComponent<T>(); // added on the instance only
+  }
+  selection.GetScene()->MarkDirty();
+}
+
 template <typename T>
 ComponentHeaderResult BeginComponent(Entity selection, const char *name, T &component,
                                      bool &edited, bool removable = true) {
-  const bool isChild = selection.GetComponent<RelationshipComponent>().Parent != 0;
   auto header = DrawComponentHeader(name, typeid(T).hash_code(), component.PrefabDirty,
-                                    component.EditDirty, isChild, removable);
+                                    component.EditDirty, PrefabManager::TracksOverrides(selection), removable,
+                                    CanRevertToPrefab(selection, component));
   if (header.Reset) {
     component = T();
     edited = true;
@@ -96,7 +143,11 @@ ComponentHeaderResult BeginComponent(Entity selection, const char *name, T &comp
 template <typename T>
 bool FinishComponent(Entity selection, T &component, bool edited,
                      const ComponentHeaderResult &header, const char *deletedName) {
-  const bool interacted = edited || header.Remove;
+  const bool interacted = edited || header.Remove || header.Revert;
+  if (header.Revert) {
+    RevertComponentToPrefab<T>(selection); // invalidates `component`; wins over this frame's edits
+    return true;
+  }
   if (edited)
     MarkComponentEdited(selection, component);
   if (header.Remove)
@@ -107,8 +158,8 @@ bool FinishComponent(Entity selection, T &component, bool edited,
 template <typename T>
 void MarkComponentEdited(Entity selection, T &component) {
   component.EditDirty = true;
-  auto &rc = selection.GetComponent<RelationshipComponent>();
-  if (rc.Parent != 0 && selection.GetRootParent().HasComponent<PrefabLinkComponent>())
+  constexpr bool placement = std::is_same_v<T, TransformComponent> || std::is_same_v<T, RectTransformComponent>;
+  if (PrefabManager::TracksOverride(selection, placement))
     component.PrefabDirty = true;
 }
 
@@ -2516,11 +2567,29 @@ bool DrawScriptComponent(Entity selection) {
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.24f, 0.25f, 0.29f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.24f, 0.28f, 1.0f));
 
-    float lineHeight = ImGui::GetFrameHeight();
 
-    const bool isChild = selection.GetComponent<RelationshipComponent>().Parent != 0;
+    Entity scriptSource = sc.PrefabDirty && PrefabManager::TracksOverrides(selection)
+                              ? PrefabManager::FindPrefabCounterpart(selection)
+                              : Entity{};
+    const bool canRevertScript =
+        scriptSource && scriptSource.HasComponent<ScriptComponentContainer>() &&
+        std::any_of(scriptSource.GetComponent<ScriptComponentContainer>().Scripts.begin(),
+                    scriptSource.GetComponent<ScriptComponentContainer>().Scripts.end(),
+                    [&](const ScriptComponent &p) { return p.ScriptID == sc.ScriptID; });
     auto header = DrawComponentHeader("Script", typeid(ScriptComponentContainer).hash_code(),
-                                      sc.PrefabDirty, sc.EditDirty, isChild);
+                                      sc.PrefabDirty, sc.EditDirty, PrefabManager::TracksOverrides(selection),
+                                      true, canRevertScript);
+    if (header.Revert) {
+      // This script's settings and field values back to the prefab's.
+      for (const ScriptComponent &p : scriptSource.GetComponent<ScriptComponentContainer>().Scripts)
+        if (p.ScriptID == sc.ScriptID)
+          sc = p;
+      sc.PrefabDirty = false;
+      sc.EditDirty = true;
+      ScriptEngine::GetMutable().CopyScriptFieldsFor(scriptSource, selection, sc.ScriptID);
+      selection.GetScene()->MarkDirty();
+      interacted = true;
+    }
     if (header.Reset) {
       sc = ScriptComponent();
       interacted = true;
@@ -2530,34 +2599,10 @@ bool DrawScriptComponent(Entity selection) {
       interacted = true;
     }
 
-    const bool open = header.Open;    ImGui::PopStyleColor(3);
+    const bool open = header.Open;
+    ImGui::PopStyleColor(3);
     ImGui::PopStyleVar();
 
-    const float buttonSize = lineHeight;
-    const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-    ImGui::SameLine(rightEdge - buttonSize);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.32f, 0.36f, 0.7f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.36f, 0.38f, 0.42f, 0.9f));
-    if (ImGui::Button(":##ScriptSettings", ImVec2(buttonSize, buttonSize))) {
-      ImGui::OpenPopup("ScriptSettingsPopup");
-    }
-    ImGui::PopStyleColor(3);
-
-    if (ImGui::BeginPopup("ScriptSettingsPopup")) {
-      if (ImGui::MenuItem("Reset")) {
-        sc = ScriptComponent();
-        interacted = true;
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::Separator();
-      if (ImGui::MenuItem("Remove Component")) {
-        scriptsToRemove.push_back(idx - 1);
-        interacted = true;
-        ImGui::CloseCurrentPopup();
-      }
-      ImGui::EndPopup();
-    }
 
     if (open) {
       ImGui::Spacing();
@@ -2641,14 +2686,10 @@ bool DrawScriptComponent(Entity selection) {
         interacted = true;
         component.EditDirty = true;
         sc.EditDirty = true;
-        auto &rc = selection.GetComponent<RelationshipComponent>();
-        Entity root = selection;
-        if (rc.Parent != 0) {
-          root = selection.GetRootParent();
+        if (PrefabManager::TracksOverrides(selection)) {
+          component.PrefabDirty = true; // the container: GetDirtyComponents only looks at scripts if it's set
+          sc.PrefabDirty = true;
         }
-
-        if (root.HasComponent<PrefabLinkComponent>() && rc.Parent != 0)
-          component.PrefabDirty = true;
       }
     }
     ImGui::PopID();

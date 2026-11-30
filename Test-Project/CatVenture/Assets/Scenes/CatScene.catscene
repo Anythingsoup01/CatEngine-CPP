@@ -182,12 +182,27 @@ Entities:
       PrefabAdded: false
     PrefabLinkComponent:
       PrefabID: 2805504806217325339
-      LastKnownVersion: 1
+      LastKnownVersion: 2
       PrefabDirty: false
     TransformComponent:
       LocalPosition: [-2.29999995, 1.31278419, 0]
       LocalRotation: [0, 0, 0]
       LocalScale: [1, 1, 1]
+      PrefabDirty: false
+    Rigidbody2DComponent:
+      BodyType: 2
+      FixedRotation: false
+      PrefabDirty: false
+    BoxCollider2DComponent:
+      Offset: [0, 0]
+      Size: [0.5, 0.5]
+      Rotation: 0
+      ShowColliderBounds: false
+      IsTrigger: false
+      Density: 1
+      Friction: 0.5
+      Restitution: 0
+      RestitutionThreshold: 0.5
       PrefabDirty: false
     ScriptComponentContainer:
       - ScriptComponent:
@@ -579,7 +594,7 @@ Entities:
             Active: true
             SelfActive: true
             HierarchyActive: true
-            PrefabDirty: false
+            PrefabDirty: true
             PrefabAdded: false
           TransformComponent:
             LocalPosition: [0, 0, 0]
@@ -591,25 +606,17 @@ Entities:
             AnchorMin: [0.5, 0.5]
             AnchorMax: [0.5, 0.5]
             Pivot: [0.5, 0.5]
-            Position: [52.0421677, -189.223923]
+            Position: [50.478775, -189.223923]
             Size: [316.803741, 81.5521469]
             Rotation: 0
-            PrefabDirty: true
+            PrefabDirty: false
           ButtonVisualComponent:
             NormalColor: [1, 1, 1, 1]
             Texture: 0
             RaycastTarget: true
             Atlas: 0
             AtlasRegion: ""
-            PrefabDirty: true
-            Events:
-              OnClick:
-                - Enabled: true
-                  Target: 2554069822271188310
-                  Kind: CallScript
-                  Member: PlayerController.ApplyHealth
-                  ArgType: 3
-                  Value: 50
+            PrefabDirty: false
           SelectableComponent:
             Interactable: true
             Navigable: true
@@ -642,7 +649,7 @@ Entities:
                   Active: true
                   SelfActive: true
                   HierarchyActive: true
-                  PrefabDirty: false
+                  PrefabDirty: true
                   PrefabAdded: false
                 TransformComponent:
                   LocalPosition: [0, 0, 0]
@@ -672,7 +679,7 @@ Entities:
                   LineSpacing: 1
                   CharacterSpacing: 0
                   RaycastTarget: false
-                  PrefabDirty: true
+                  PrefabDirty: false
                 RelationshipComponent:
                   ParentID: 833875378839514167
                   Children:

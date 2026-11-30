@@ -1425,6 +1425,12 @@ Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID pare
     if (rootParent.HasComponent<PrefabLinkComponent>()) {
       osc.PrefabAdded = true;
     }
+
+    // Created under a locked parent: locked with it.
+    if (Entity p = GetEntityByUUID(parent); p && p.HasComponent<ObjectStateComponent>()) {
+      osc.HierarchyLocked = p.GetComponent<ObjectStateComponent>().Locked;
+      osc.Locked = osc.SelfLocked || osc.HierarchyLocked;
+    }
   } else {
     m_RootEntities.push_back(uuid);
   }
@@ -1439,37 +1445,28 @@ Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID pare
   return entity;
 }
 
+// Locked = locked itself OR under a locked ancestor. (It used to be SelfLocked && HierarchyLocked,
+// the rule for Active copied over; HierarchyLocked starts false, so nothing could ever lock.)
 void Scene::SetEntityLocked(Entity entity, bool locked) {
   auto &state = entity.GetComponent<ObjectStateComponent>();
   state.SelfLocked = locked;
 
-  // Evaluate against parent hierarchy
-  auto &rel = entity.GetComponent<RelationshipComponent>();
-  if (rel.Parent != 0) {
-    Entity parent = GetEntityByUUID(rel.Parent);
-    if (parent) {
-      // (kept as before: result of the parent evaluation is not used below)
-    }
-  }
+  bool parentLocked = false;
+  if (Entity parent = GetEntityByUUID(entity.GetComponent<RelationshipComponent>().Parent))
+    parentLocked = parent.GetComponent<ObjectStateComponent>().Locked;
 
-  state.Locked = state.SelfLocked && state.HierarchyLocked;
-
-  // Propagate down to all children immediately
-  for (UUID childUUID : rel.Children) {
-    Entity child = GetEntityByUUID(childUUID);
-    if (child) {
-      SetEntityChildLockedRecursive(child, state.Locked);
-    }
-  }
+  SetEntityChildLockedRecursive(entity, parentLocked);
 }
 
 void Scene::SetEntityChildLockedRecursive(Entity entity, bool parentLocked) {
   auto &state = entity.GetComponent<ObjectStateComponent>();
   state.HierarchyLocked = parentLocked;
-  bool effectiveLocked = state.SelfLocked && state.HierarchyLocked;
+  state.Locked = state.SelfLocked || state.HierarchyLocked; // the old code never set this on children
+  const bool effectiveLocked = state.Locked;
 
-  auto &rel = entity.GetComponent<RelationshipComponent>();
-  for (UUID childUUID : rel.Children) {
+  // Copied: nothing here adds components, but recursion shouldn't hold a reference anyway.
+  const std::vector<UUID> children = entity.GetComponent<RelationshipComponent>().Children;
+  for (UUID childUUID : children) {
     Entity c = GetEntityByUUID(childUUID);
     if (c) {
       SetEntityChildLockedRecursive(c, effectiveLocked);
@@ -1872,6 +1869,11 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   if (dstEntity.HasComponent<TransformComponent>()) {
     savedTransform = dstEntity.GetComponent<TransformComponent>();
   }
+  // The instance root's RectTransform is its placement, like its Transform: never overridden
+  // by the prefab (and never marked as an override, see PrefabManager::TracksOverride).
+  std::optional<RectTransformComponent> savedRootRect;
+  if (dstEntity.HasComponent<PrefabLinkComponent>() && dstEntity.HasComponent<RectTransformComponent>())
+    savedRootRect = dstEntity.GetComponent<RectTransformComponent>();
   if (dstEntity.HasComponent<ObjectStateComponent>()) {
     savedSelfActive = dstEntity.GetComponent<ObjectStateComponent>().SelfActive;
   }
@@ -1928,6 +1930,8 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   if (preserveInstanceTransform && dstEntity.HasComponent<TransformComponent>()) {
     dstEntity.GetComponent<TransformComponent>() = savedTransform;
   }
+  if (savedRootRect && dstEntity.HasComponent<RectTransformComponent>())
+    dstEntity.GetComponent<RectTransformComponent>() = *savedRootRect;
 
   if (dstEntity.HasComponent<ObjectStateComponent>()) {
     dstEntity.GetComponent<ObjectStateComponent>().SelfActive = savedSelfActive;

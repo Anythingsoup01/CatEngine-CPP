@@ -265,6 +265,8 @@ public:
   ScriptFieldMap &GetScriptFieldMap(UUID entity);
 
   void CopyScriptFields(Entity src, Entity dst);
+  // Replaces dst's field values for one script with src's (same ScriptID, as prefab instances keep).
+  void CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID);
 
   static ScriptEngine &GetMutable() { return *s_Instance; }
 

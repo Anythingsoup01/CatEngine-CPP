@@ -157,11 +157,14 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
 
     if (m_EntitySelection) {
       auto &stateComponent = m_EntitySelection.GetComponent<ObjectStateComponent>();
-      if (stateComponent.Locked) {
+      // Read once: clicking the lock below changes Locked mid-frame, and re-reading it for the
+      // EndDisabled unbalanced ImGui's disabled stack.
+      const bool locked = stateComponent.Locked;
+      if (locked) {
         ImGui::BeginDisabled();
       }
 
-      DrawComponents(m_EntitySelection);
+      DrawComponents(m_EntitySelection, locked);
 
 
       const bool isUI = m_EntitySelection.HasComponent<RectTransformComponent>();
@@ -217,7 +220,7 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
         ImGui::EndPopup();
       }
 
-      if (stateComponent.Locked) {
+      if (locked) {
         ImGui::EndDisabled();
       }
 
@@ -310,7 +313,7 @@ void DrawEntityOverrideTreeRecursive(Scene *scene, Entity current, bool isRoot, 
   }
 }
 
-void InspectorPanel::DrawComponents(Entity selection) {
+void InspectorPanel::DrawComponents(Entity selection, bool locked) {
   auto &stateComponent = selection.GetComponent<ObjectStateComponent>();
   auto &nameComponent = selection.GetComponent<NameComponent>();
   auto &tagComponent = selection.GetComponent<TagComponent>();
@@ -332,7 +335,7 @@ void InspectorPanel::DrawComponents(Entity selection) {
     if (ImGui::Checkbox("##VISIBILITY_BUTTON", &activeState)) {
       m_Context->SetEntityActive(selection, activeState);
       stateComponent.EditDirty = true;
-      if (selection.HasComponent<PrefabLinkComponent>())
+      if (PrefabManager::TracksOverrides(selection))
         stateComponent.PrefabDirty = true;
     }
 
@@ -355,7 +358,7 @@ void InspectorPanel::DrawComponents(Entity selection) {
     if (ImGui::InputText("##ENTITY_NAME", nameBuffer, sizeof(nameBuffer))) {
       nameComponent.Name = nameBuffer;
       nameComponent.EditDirty = true;
-      if (selection.HasComponent<PrefabLinkComponent>())
+      if (PrefabManager::TracksOverrides(selection))
         nameComponent.PrefabDirty = true;
     }
     ImGui::PopStyleColor(3);
@@ -364,18 +367,26 @@ void InspectorPanel::DrawComponents(Entity selection) {
     ImGui::TableSetColumnIndex(2);
     ImGui::AlignTextToFramePadding();
     bool lockState = stateComponent.SelfLocked;
+    // Everything else on a locked entity is disabled, but the lock itself has to stay usable
+    // or it could never be unlocked from here.
+    if (locked)
+      ImGui::EndDisabled();
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{2.0f, 2.0f});
     if (ImGui::Checkbox("##LOCK_BUTTON", &lockState)) {
       m_Context->SetEntityLocked(selection, lockState);
       stateComponent.EditDirty = true;
-      if (selection.HasComponent<PrefabLinkComponent>())
+      if (PrefabManager::TracksOverrides(selection))
         stateComponent.PrefabDirty = true;
+      m_Context->MarkDirty();
     }
 
     ImGui::PopStyleVar();
     if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Locked");
+      ImGui::SetTooltip(stateComponent.HierarchyLocked && !stateComponent.SelfLocked
+                            ? "Locked by a parent" : "Locked");
     }
+    if (locked)
+      ImGui::BeginDisabled();
 
     ImGui::EndTable();
   }
@@ -399,7 +410,7 @@ void InspectorPanel::DrawComponents(Entity selection) {
     if (ImGui::InputText("##T", tagBuffer, sizeof(tagBuffer))) {
       tagComponent.Tag = tagBuffer;
       tagComponent.EditDirty = true;
-      if (selection.HasComponent<PrefabLinkComponent>())
+      if (PrefabManager::TracksOverrides(selection))
         tagComponent.PrefabDirty = true;
     }
 
@@ -413,7 +424,7 @@ void InspectorPanel::DrawComponents(Entity selection) {
     if (ImGui::InputText("##L", layerBuffer, sizeof(layerBuffer))) {
       layerComponent.Layer = layerBuffer;
       layerComponent.EditDirty = true;
-      if (selection.HasComponent<PrefabLinkComponent>())
+      if (PrefabManager::TracksOverrides(selection))
         layerComponent.PrefabDirty = true;
     }
 

@@ -767,6 +767,9 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     osc.Locked = objectStateComponent["Locked"].as<bool>(false);
     osc.SelfLocked = objectStateComponent["SelfLocked"].as<bool>(false);
     osc.HierarchyLocked = objectStateComponent["HierarchyLocked"].as<bool>(false);
+    // The Hierarchy lock button used to set Locked without SelfLocked; keep those locked.
+    if (osc.Locked && !osc.SelfLocked && !osc.HierarchyLocked)
+      osc.SelfLocked = true;
 
     osc.Active = objectStateComponent["Active"].as<bool>(true);
     osc.SelfActive = objectStateComponent["SelfActive"].as<bool>(true);

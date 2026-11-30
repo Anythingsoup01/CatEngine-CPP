@@ -10,6 +10,8 @@
 #include "CatEngine/Project/Project.h"
 
 
+#include "CatEngine/Prefab/PrefabManager.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -408,7 +410,12 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
     if (ImGui::ImageButton("##ASSET_LOCK_BUTTON",
                            (ImTextureID)((uint64_t)(icon->GetRendererID())),
                            ImVec2(iconSize, iconSize), ImVec2(0, 1), ImVec2(1, 0))) {
-      stateComponent.Locked = !stateComponent.Locked;
+      // Same path as the inspector's toggle, so children follow and the change is recorded.
+      m_Context->SetEntityLocked(entity, !stateComponent.SelfLocked);
+      stateComponent.EditDirty = true;
+      if (PrefabManager::TracksOverrides(entity))
+        stateComponent.PrefabDirty = true;
+      m_Context->MarkDirty();
     }
 
     ImGui::PopStyleColor(3);

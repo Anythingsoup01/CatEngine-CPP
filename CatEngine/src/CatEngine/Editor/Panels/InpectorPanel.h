@@ -25,7 +25,7 @@ public:
   AssetHandle GetCurrentAsset() const { return m_AssetSelection; }
 
 private:
-  void DrawComponents(Entity selection);
+  void DrawComponents(Entity selection, bool locked);
   void DrawAsset(const AssetHandle &handle);
 
   void DrawSceneAsset(const Ref<Asset> &asset, const AssetHandle &handle);

@@ -24,6 +24,21 @@ Entities:
       LocalRotation: [0, 0, 0]
       LocalScale: [1, 1, 1]
       PrefabDirty: false
+    Rigidbody2DComponent:
+      BodyType: 2
+      FixedRotation: false
+      PrefabDirty: false
+    BoxCollider2DComponent:
+      Offset: [0, 0]
+      Size: [0.5, 0.5]
+      Rotation: 0
+      ShowColliderBounds: false
+      IsTrigger: false
+      Density: 1
+      Friction: 0.5
+      Restitution: 0
+      RestitutionThreshold: 0.5
+      PrefabDirty: false
     ScriptComponentContainer:
       - ScriptComponent:
           ScriptID: 1101011320
