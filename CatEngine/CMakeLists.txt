@@ -39,8 +39,8 @@ src/CatEngine/AssetManager/RuntimeAssetManager.cpp
 src/CatEngine/AssetManager/AssetManagerBase.cpp
 src/CatEngine/AssetManager/AssetTypeInfo.cpp
 src/CatEngine/AssetManager/EditorAssetManager.cpp
-src/CatEngine/AssetManager/Assets/Fonts/Fonts.cpp
 src/CatEngine/AssetManager/Assets/Fonts/TextLayout.cpp
+src/CatEngine/AssetManager/Assets/Fonts/Fonts.cpp
 src/CatEngine/AssetManager/Assets/Fonts/FontBaker.cpp
 src/CatEngine/AssetManager/Assets/TextureAtlas/AtlasSerializer.cpp
 src/CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.cpp
@@ -64,6 +64,7 @@ src/CatEngine/Project/ProjectSerializer.cpp
 src/CatEngine/Scene/Scene.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
 src/CatEngine/Scene/UI/EventSystem.cpp
+src/CatEngine/Scene/UI/UIEventInvoker.cpp
 src/CatEngine/Scene/Components/Components.cpp
 src/CatEngine/Scene/SceneCamera.cpp
 src/CatEngine/Scene/Entity.cpp

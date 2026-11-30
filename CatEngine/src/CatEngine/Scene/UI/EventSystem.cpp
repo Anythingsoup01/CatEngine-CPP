@@ -5,6 +5,7 @@
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scene/Scene.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "UIEventInvoker.h"
 
 namespace CatEngine {
 
@@ -235,6 +236,25 @@ void EventSystem::ChooseDropdownOption(Entity e, int index) {
 }
 
 bool EventSystem::HandleBuiltin(Entity e, const UIEvent &ev) {
+  if (e.HasComponent<ButtonVisualComponent>()) {
+    // Exit/Up are delivered even to disabled entities so visuals can reset; events must not run.
+    auto fire = [&](UIButtonEvent which) {
+      if (CanInteract(e))
+        UIEvents::Invoke(e, e.GetComponent<ButtonVisualComponent>().Events[(size_t)which]);
+    };
+    switch (ev.Type) {
+      case UIEventType::PointerDown:  if (ev.Button == 0) fire(UIButtonEvent::OnPressed); break;
+      case UIEventType::PointerUp:    if (ev.Button == 0) fire(UIButtonEvent::OnReleased); break;
+      case UIEventType::PointerClick: if (ev.Button == 0) fire(UIButtonEvent::OnClick); break;
+      case UIEventType::Submit:       fire(UIButtonEvent::OnClick); break; // keyboard "click", as in Unity
+      case UIEventType::PointerEnter: fire(UIButtonEvent::OnHoverEnter); break;
+      case UIEventType::PointerExit:  fire(UIButtonEvent::OnHoverExit); break;
+      default: break;
+    }
+    // A call may have destroyed or changed this entity; the checks below re-read it.
+    if (!m_Context->GetEntityByUUID(ev.Target))
+      return false;
+  }
   if (e.HasComponent<SliderComponent>()) {
     switch (ev.Type) {
       case UIEventType::PointerDown: if (ev.Button == 0) SliderFromPointer(e); return false;
@@ -587,6 +607,8 @@ bool EventSystem::HandlesEvent(Entity e, uint32_t eventBits) {
     return true;
   if (e.HasComponent<DropdownComponent>() && (eventBits & kSelectableBits))
     return true;
+  if (e.HasComponent<ButtonVisualComponent>() && (eventBits & kSelectableBits))
+    return true; // a button's own events need its pointer events even without a Selectable
   return ScriptEngine::GetMutable().HasUIHandler(e, eventBits);
 }
 

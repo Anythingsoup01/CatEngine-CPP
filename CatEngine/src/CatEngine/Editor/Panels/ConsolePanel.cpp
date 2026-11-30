@@ -15,9 +15,10 @@ static std::vector<const char *> s_LogLevels = {"All",     "Trace", "Log",
 
 void ConsolePanel::OnImGuiRender(bool &isOpen) {
   if (ImGui::Begin("Console", &isOpen)) {
-    ImGuiIO &io = ImGui::GetIO();
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
-      if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || io.MouseWheel != 0.0f)
+      // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
+      // a panel would close any combo open in it (the viewport now releases the mouse itself).
+      if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
         ImGui::FocusWindow(ImGui::GetCurrentWindow());
     }
 

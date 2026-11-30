@@ -5,10 +5,20 @@
 #include "CatEngine/Core/Buffer.h"
 #include "CatEngine/Core/UUID.h"
 #include "CatEngine/Scene/Entity.h"
+#include "CatEngine/Scene/Components/UI/UIEvents.h"
 
 #include <Capybara/Core/ReflectionTypes.h>
 
 namespace CatEngine {
+
+// A script method an editor-configured event may call: public, and taking no argument or one
+// bool / int / float / const std::string&. Those are the shapes the call can be marshalled
+// for; anything else would be undefined behaviour, so it is never offered.
+struct UICallableMethod {
+  std::string Name;
+  UIArgType Argument = UIArgType::None;
+  std::string Signature; // as demangled, for display, e.g. "Open(float)"
+};
 
 enum class CollisionType {
   None = 0,
@@ -184,6 +194,12 @@ public:
   Ref<ScriptInstance> FindScript(Entity entity, std::string_view className);
 
   bool DispatchUIEvent(Entity target, const UIEvent &ev);
+
+  // Editor-configured event calls (see UIEvents.h).
+  std::vector<UICallableMethod> GetUICallableMethods(const std::string &className);
+  std::vector<std::string> GetScriptClassNames();
+  // Calls `method` on the entity's live `className` script. False if it isn't there.
+  bool InvokeUICall(Entity e, const std::string &className, const std::string &method, const UIArgument &arg);
   bool HasUIHandler(Entity e, uint32_t eventBits);
 
   // Call a public method on one named script. Returns whether it was called.

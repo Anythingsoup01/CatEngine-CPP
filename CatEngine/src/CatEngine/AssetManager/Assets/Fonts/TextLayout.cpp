@@ -80,6 +80,7 @@ TextLayoutResult LayoutText(const Font &font, std::string_view utf8, const TextL
       } else {
         pushLine(lineStart, i); // one word wider than the box: break inside it
         lineStart = i;
+        result.BrokeWord = true;
       }
       lastSpace = SIZE_MAX;
       lineWidth = 0.0f;
@@ -120,7 +121,7 @@ TextLayoutResult LayoutText(const Font &font, std::string_view utf8, const TextL
       case TextAlignment::Right:  pen = settings.BoxSize.x - line.Width; break;
     }
 
-    for (size_t i = line.Begin; i < line.End; ++i) {
+    for (size_t i = line.Begin; i < line.End && !settings.MeasureOnly; ++i) {
       const uint32_t cp = cps[i];
       if (const FontGlyph *g = (cp == '\t') ? nullptr : font.GetGlyphOrFallback(cp);
           g && g->Size.x > 0.0f && g->Size.y > 0.0f) {
@@ -139,6 +140,35 @@ TextLayoutResult LayoutText(const Font &font, std::string_view utf8, const TextL
   result.Size = {widest, textHeight};
   result.LineCount = (int)lines.size();
   return result;
+}
+
+float FitFontSize(const Font &font, std::string_view utf8, TextLayoutSettings settings, float minSize, float maxSize) {
+  minSize = std::max(minSize, 1.0f);
+  maxSize = std::max(maxSize, minSize);
+  if (utf8.empty() || settings.BoxSize.x <= 0.0f || settings.BoxSize.y <= 0.0f)
+    return maxSize;
+
+  settings.MeasureOnly = true;
+  constexpr float kSlack = 0.5f; // rounding in glyph advances shouldn't cost a whole step
+  auto fits = [&](float size) {
+    settings.FontSize = size;
+    const TextLayoutResult r = LayoutText(font, utf8, settings);
+    return r.Size.x <= settings.BoxSize.x + kSlack && r.Size.y <= settings.BoxSize.y + kSlack &&
+           !(settings.Wrap && r.BrokeWord);
+  };
+
+  if (fits(maxSize))
+    return maxSize;
+  if (!fits(minSize))
+    return minSize;
+
+  // Fitting is monotonic in size, so bisect. 12 steps is finer than a hundredth of the range.
+  float lo = minSize, hi = maxSize;
+  for (int i = 0; i < 12; ++i) {
+    const float mid = (lo + hi) * 0.5f;
+    (fits(mid) ? lo : hi) = mid;
+  }
+  return lo;
 }
 
 } // namespace CatEngine

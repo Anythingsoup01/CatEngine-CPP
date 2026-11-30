@@ -28,9 +28,10 @@ void SceneHierarchyPanel::SetSceneContext(const Ref<Scene> &scene) {
 
 void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
   ImGui::Begin("Hierarchy", &isOpen);
-  ImGuiIO &io = ImGui::GetIO();
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || io.MouseWheel != 0.0f)
+    // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
+    // a panel would close any combo open in it (the viewport now releases the mouse itself).
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
       ImGui::FocusWindow(ImGui::GetCurrentWindow());
   }
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |

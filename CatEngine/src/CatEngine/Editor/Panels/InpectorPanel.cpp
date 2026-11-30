@@ -143,9 +143,10 @@ void InspectorPanel::SetSceneContext(const Ref<Scene> &context) {
 
 void InspectorPanel::OnImGuiRender(bool &isOpen) {
   ImGui::Begin("Inspector");
-  ImGuiIO &io = ImGui::GetIO();
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || io.MouseWheel != 0.0f)
+    // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
+    // a panel would close any combo open in it (the viewport now releases the mouse itself).
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
       ImGui::FocusWindow(ImGui::GetCurrentWindow());
   }
   if (m_EntitySelection || m_AssetSelection) {

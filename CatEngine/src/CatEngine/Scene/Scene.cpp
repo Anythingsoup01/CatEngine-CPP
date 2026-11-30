@@ -17,6 +17,7 @@
 #include "CatEngine/Renderer/Renderer2D.h"
 #include "CatEngine/Renderer/RenderCommand.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "UI/UIEventInvoker.h"
 
 namespace CatEngine {
 
@@ -1021,6 +1022,10 @@ void Scene::DrawUIText(const UIScreenRect &rect, const TextComponent &text, floa
   settings.LineSpacing = text.LineSpacing;
   settings.CharacterSpacing = text.CharacterSpacing * canvasScale;
 
+  if (text.AutoSize)
+    settings.FontSize = FitFontSize(*font, text.Text, settings, text.MinFontSize * canvasScale,
+                                    text.MaxFontSize * canvasScale);
+
   const TextLayoutResult layout = LayoutText(*font, text.Text, settings);
   const glm::vec4 color = text.Color * tint;
   const Ref<Texture2D> &atlas = font->GetAtlasTexture();
@@ -1685,6 +1690,11 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   }
 
   RegisterParents();
+  // Event targets inside the prefab pointed at the prefab's own entities; point them at this copy.
+  std::unordered_map<UUID, UUID> remap;
+  UIEvents::BuildHierarchyMap(prefabRootEntity, newEntity, remap);
+  UIEvents::RemapTargets(newEntity, remap);
+
   return newEntity;
 }
 
@@ -2048,6 +2058,10 @@ void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
         Entity prefabRoot = prefabScene->GetEntityByUUID(rootEntityID);
         if (prefabRoot) {
           SyncPrefabHierarchyRecursive(entity, prefabRoot, link.PrefabID, metaData.Version, forceUpdate);
+          // Components just copied from the prefab carry prefab-space event targets.
+          std::unordered_map<UUID, UUID> remap;
+          UIEvents::BuildHierarchyMap(prefabRoot, entity, remap);
+          UIEvents::RemapTargets(entity, remap);
           updatedThisNode = true;
         }
       }

@@ -9,6 +9,7 @@
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "CatEngine/Renderer/Texture.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "CatEngine/Scene/UI/UIEventInvoker.h"
 
 #include <imgui.h>
 
@@ -584,7 +585,21 @@ bool DrawTextComponent(Entity selection) {
       edited = true;
     if (DrawFontSlot("Font", component.Font))
       edited = true;
-    if (ImGuiDraw::Vec1("Font Size", component.FontSize, 0.5f, 1.0f, 512.0f)) {
+    if (ImGuiDraw::CheckBox("Auto Size", component.AutoSize))
+      edited = true;
+    if (component.AutoSize) {
+      // The size actually used is whatever fits the rect; these bound it.
+      if (ImGuiDraw::Vec1("Min Size", component.MinFontSize, 0.5f, 1.0f, 512.0f)) {
+        component.MinFontSize = std::max(component.MinFontSize, 1.0f);
+        component.MaxFontSize = std::max(component.MaxFontSize, component.MinFontSize);
+        edited = true;
+      }
+      if (ImGuiDraw::Vec1("Max Size", component.MaxFontSize, 0.5f, 1.0f, 512.0f)) {
+        component.MaxFontSize = std::max(component.MaxFontSize, 1.0f);
+        component.MinFontSize = std::min(component.MinFontSize, component.MaxFontSize);
+        edited = true;
+      }
+    } else if (ImGuiDraw::Vec1("Font Size", component.FontSize, 0.5f, 1.0f, 512.0f)) {
       component.FontSize = std::max(component.FontSize, 1.0f);
       edited = true;
     }
@@ -813,6 +828,261 @@ bool DrawDropdownComponent(Entity selection) {
   return FinishComponent(selection, component, edited, header, "Dropdown");
 }
 
+// ---- Editor-configured events (Unity's UnityEvent list) ----
+
+static const char *ArgTypeName(UIArgType t) {
+  switch (t) {
+    case UIArgType::Bool: return "bool";
+    case UIArgType::Int: return "int";
+    case UIArgType::Float: return "float";
+    case UIArgType::String: return "string";
+    case UIArgType::Vec2: return "vec2";
+    case UIArgType::Vec3: return "vec3";
+    case UIArgType::Color: return "color";
+    default: return "";
+  }
+}
+
+// The entity slot: shows the target, takes an entity dragged from the hierarchy, and opens a
+// searchable list of the scene's entities. 0 = the entity that owns the event ("Self").
+static bool DrawEventTargetSlot(Entity owner, UUID &target) {
+  Scene *scene = owner.GetScene();
+  bool changed = false;
+  Entity resolved = target == 0 ? owner : scene->GetEntityByUUID(target);
+
+  std::string label = target == 0 ? "Self (" + owner.GetName() + ")"
+                                  : (resolved ? resolved.GetName() : std::string("Missing entity"));
+  if (!resolved)
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.3f, 1.0f));
+  if (ImGui::Button((label + "##Target").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
+    ImGui::OpenPopup("EventTargetPicker");
+  if (!resolved)
+    ImGui::PopStyleColor();
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Drag an entity from the Hierarchy here, or click to pick one");
+
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
+      const UUID dropped = *static_cast<const UUID *>(p->Data);
+      target = dropped == owner.GetUUID() ? UUID(0) : dropped;
+      changed = true;
+    }
+    ImGui::EndDragDropTarget();
+  }
+
+  if (ImGui::BeginPopup("EventTargetPicker")) {
+    static char filter[64] = "";
+    if (ImGui::IsWindowAppearing()) {
+      filter[0] = '\0';
+      ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::InputTextWithHint("##Filter", "Search", filter, sizeof(filter));
+    if (ImGui::Selectable("Self", target == 0)) {
+      target = 0;
+      changed = true;
+    }
+    ImGui::Separator();
+    ImGui::BeginChild("##Entities", ImVec2(260.0f, 240.0f));
+    std::vector<std::pair<std::string, UUID>> entities;
+    for (auto id : scene->GetAllComponentsWith<NameComponent>()) {
+      Entity e{id, scene};
+      entities.emplace_back(e.GetName(), e.GetUUID());
+    }
+    std::sort(entities.begin(), entities.end());
+    std::string needle = filter;
+    std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
+    for (const auto &[name, id] : entities) {
+      std::string lower = name;
+      std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+      if (!needle.empty() && lower.find(needle) == std::string::npos)
+        continue;
+      ImGui::PushID((void *)(uint64_t)id);
+      if (ImGui::Selectable(name.c_str(), id == target)) {
+        target = id == owner.GetUUID() ? UUID(0) : id;
+        changed = true;
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::PopID();
+    }
+    ImGui::EndChild();
+    ImGui::EndPopup();
+  }
+  return changed;
+}
+
+// The function picker: properties of the target's components, then its scripts' methods.
+static bool DrawEventMemberPicker(Entity target, UIPersistentCall &call) {
+  bool changed = false;
+  std::string label = UIEvents::DescribeMember(call);
+
+  // Flag a call that no longer matches its target, so it isn't silently skipped at runtime.
+  bool valid = true;
+  if (!call.Member.empty() && target) {
+    if (call.Kind == UICallKind::SetProperty) {
+      const UIProperty *p = UIEvents::FindProperty(call.Member);
+      valid = p && p->Has(target);
+    } else if (const size_t dot = call.Member.find('.'); dot != std::string::npos) {
+      valid = false;
+      const std::string cls = call.Member.substr(0, dot), method = call.Member.substr(dot + 1);
+      for (const auto &m : ScriptEngine::GetMutable().GetUICallableMethods(cls))
+        if (m.Name == method && m.Argument == call.Argument.Type)
+          valid = true;
+      if (valid && (!target.HasComponent<ScriptComponentContainer>() ||
+                    std::none_of(target.GetComponent<ScriptComponentContainer>().Scripts.begin(),
+                                 target.GetComponent<ScriptComponentContainer>().Scripts.end(),
+                                 [&](const ScriptComponent &sc) { return sc.ClassName == cls; })))
+        valid = false;
+    }
+  }
+  if (!valid)
+    label += "  (not on target)";
+
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+  if (!valid)
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.3f, 1.0f));
+  const bool open = ImGui::BeginCombo("##Member", label.c_str(), ImGuiComboFlags_HeightLarge);
+  if (!valid)
+    ImGui::PopStyleColor();
+  if (!open)
+    return false;
+
+  if (ImGui::Selectable("No Function", call.Member.empty())) {
+    call.Member.clear();
+    call.Argument = {};
+    changed = true;
+  }
+
+  if (target) {
+    // Properties, grouped by component, only for components the target has.
+    const char *group = nullptr;
+    bool groupOpen = false;
+    for (const UIProperty &p : UIEvents::Properties()) {
+      if (!p.Has(target))
+        continue;
+      if (!group || std::strcmp(group, p.Component) != 0) {
+        if (groupOpen)
+          ImGui::TreePop();
+        group = p.Component;
+        groupOpen = ImGui::TreeNodeEx(group, ImGuiTreeNodeFlags_SpanAvailWidth);
+      }
+      if (!groupOpen)
+        continue;
+      const std::string text = std::string(p.Name) + "  (" + ArgTypeName(p.Type) + ")";
+      if (ImGui::Selectable(text.c_str(), call.Kind == UICallKind::SetProperty && call.Member == p.Id)) {
+        call.Kind = UICallKind::SetProperty;
+        call.Member = p.Id;
+        p.Get(target, call.Argument); // start from the target's current value
+        changed = true;
+      }
+    }
+    if (groupOpen)
+      ImGui::TreePop();
+
+    // Script methods, per script on the target.
+    if (target.HasComponent<ScriptComponentContainer>()) {
+      for (const ScriptComponent &sc : target.GetComponent<ScriptComponentContainer>().Scripts) {
+        const auto methods = ScriptEngine::GetMutable().GetUICallableMethods(sc.ClassName);
+        const std::string header = sc.ClassName + " (script)";
+        if (!ImGui::TreeNodeEx(header.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth))
+          continue;
+        if (methods.empty())
+          ImGui::TextDisabled("No public methods taking (), bool, int, float or const std::string&");
+        for (const UICallableMethod &m : methods) {
+          const std::string member = sc.ClassName + "." + m.Name;
+          if (ImGui::Selectable(m.Signature.c_str(), call.Kind == UICallKind::CallScript && call.Member == member)) {
+            call.Kind = UICallKind::CallScript;
+            call.Member = member;
+            if (call.Argument.Type != m.Argument) {
+              call.Argument = {};
+              call.Argument.Type = m.Argument;
+            }
+            changed = true;
+          }
+        }
+        ImGui::TreePop();
+      }
+    }
+  }
+  ImGui::EndCombo();
+  return changed;
+}
+
+static bool DrawEventArgument(UIArgument &a) {
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+  switch (a.Type) {
+    case UIArgType::Bool:   return ImGui::Checkbox("##Arg", &a.Bool);
+    case UIArgType::Int:    return ImGui::DragInt("##Arg", &a.Int);
+    case UIArgType::Float:  return ImGui::DragFloat("##Arg", &a.Float, 0.01f);
+    case UIArgType::Vec2:   return ImGui::DragFloat2("##Arg", &a.Vec.x, 0.1f);
+    case UIArgType::Vec3:   return ImGui::DragFloat3("##Arg", &a.Vec.x, 0.1f);
+    case UIArgType::Color:  return ImGui::ColorEdit4("##Arg", &a.Vec.x);
+    case UIArgType::String: {
+      char buf[512];
+      std::snprintf(buf, sizeof(buf), "%s", a.String.c_str());
+      if (ImGui::InputText("##Arg", buf, sizeof(buf))) {
+        a.String = buf;
+        return true;
+      }
+      return false;
+    }
+    default: return false;
+  }
+}
+
+// One event: a collapsible list of calls, each "[x] target | function | argument".
+static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list) {
+  bool changed = false;
+  ImGui::PushID(name);
+
+  const std::string header = std::string(name) + (list.Empty() ? "" : "  (" + std::to_string(list.Calls.size()) + ")");
+  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.16f, 0.17f, 0.20f, 1.0f));
+  const bool open = ImGui::CollapsingHeader((header + "###" + name).c_str());
+  ImGui::PopStyleColor();
+
+  if (open) {
+    int removeAt = -1;
+    for (int i = 0; i < (int)list.Calls.size(); ++i) {
+      UIPersistentCall &call = list.Calls[i];
+      ImGui::PushID(i);
+      ImGui::BeginGroup();
+
+      if (ImGui::Checkbox("##Enabled", &call.Enabled))
+        changed = true;
+      ImGui::SameLine();
+      // Target, function and argument stacked in a column left of the remove button.
+      const float removeW = ImGui::GetFrameHeight();
+      const float w = ImGui::GetContentRegionAvail().x - removeW - ImGui::GetStyle().ItemSpacing.x;
+      ImGui::BeginChild("##Row", ImVec2(w, 0.0f), ImGuiChildFlags_AutoResizeY);
+      if (DrawEventTargetSlot(owner, call.Target))
+        changed = true;
+      Entity target = UIEvents::ResolveTarget(owner, call);
+      if (DrawEventMemberPicker(target, call))
+        changed = true;
+      if (call.Argument.Type != UIArgType::None && !call.Member.empty() && DrawEventArgument(call.Argument))
+        changed = true;
+      ImGui::EndChild();
+      ImGui::SameLine();
+      if (ImGui::Button("x", ImVec2(removeW, 0.0f)))
+        removeAt = i;
+
+      ImGui::EndGroup();
+      ImGui::Separator();
+      ImGui::PopID();
+    }
+    if (removeAt >= 0) {
+      list.Calls.erase(list.Calls.begin() + removeAt);
+      changed = true;
+    }
+    if (ImGui::Button("+ Add Call", ImVec2(-1.0f, 0.0f))) {
+      list.Calls.push_back({}); // targets Self until changed
+      changed = true;
+    }
+  }
+
+  ImGui::PopID();
+  return changed;
+}
+
 bool DrawButtonComponent(Entity selection) {
   if (!selection.HasComponent<ButtonVisualComponent>())
     return false;
@@ -830,6 +1100,12 @@ bool DrawButtonComponent(Entity selection) {
       edited = true;
     if (ImGuiDraw::CheckBox("Raycast Target", component.RaycastTarget))
       edited = true;
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("Events");
+    for (size_t i = 0; i < component.Events.size(); ++i)
+      if (DrawUIEventList(selection, UIButtonEventName((UIButtonEvent)i), component.Events[i]))
+        edited = true;
 
     ImGui::Spacing();
     ImGui::TreePop();

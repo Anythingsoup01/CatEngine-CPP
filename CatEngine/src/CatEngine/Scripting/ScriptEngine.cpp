@@ -13,6 +13,9 @@
 #include <Capybara/Core/Capybara.h>
 #include <Capybara/JIT/JIT.h>
 
+#include <cxxabi.h>
+#include <dlfcn.h>
+
 namespace CatEngine {
 static std::unordered_map<std::string, DataType> s_DataTypeLookup = {
     {"short", DataType::Short},
@@ -157,6 +160,115 @@ bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
     consumed |= s->InvokeUIEvent(ev);
   }
   return consumed;
+}
+
+// The parameter list of a method from its symbol. Capybara keeps only the bare name, but every
+// method keeps its resolved address, and dladdr maps that back to the mangled symbol.
+static std::string MethodParameters(void *symbol) {
+  Dl_info info{};
+  if (!symbol || !dladdr(symbol, &info) || !info.dli_sname)
+    return {};
+  int status = 0;
+  char *demangled = abi::__cxa_demangle(info.dli_sname, nullptr, nullptr, &status);
+  if (status != 0 || !demangled)
+    return {};
+  std::string full = demangled;
+  std::free(demangled);
+  const size_t open = full.find('(');
+  const size_t close = full.rfind(')');
+  return (open != std::string::npos && close != std::string::npos && close > open)
+             ? full.substr(open, close - open + 1)
+             : std::string();
+}
+
+static bool ParseUIArgument(const std::string &params, UIArgType &out) {
+  if (params == "()" || params == "(void)") { out = UIArgType::None; return true; }
+  if (params == "(bool)")  { out = UIArgType::Bool; return true; }
+  if (params == "(int)")   { out = UIArgType::Int; return true; }
+  if (params == "(float)") { out = UIArgType::Float; return true; }
+
+  // One std::string const& parameter, passed as a pointer. libstdc++ spells it
+  // "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&",
+  // so only commas outside template brackets separate parameters.
+  int depth = 0;
+  for (char c : params) {
+    if (c == '<') ++depth;
+    else if (c == '>') --depth;
+    else if (c == ',' && depth == 0) return false; // more than one parameter
+  }
+  if (params.find("basic_string<char") != std::string::npos &&
+      (params.ends_with("const&)") || params.ends_with("const &)"))) {
+    out = UIArgType::String;
+    return true;
+  }
+  return false;
+}
+
+std::vector<UICallableMethod> ScriptEngine::GetUICallableMethods(const std::string &className) {
+  std::vector<UICallableMethod> out;
+  Ref<ScriptClass> cls = GetScriptClass(className.c_str());
+  if (!cls || !cls->m_ClassObject)
+    return out;
+
+  // Engine callbacks are driven by the engine, not by events.
+  static const std::unordered_set<std::string> kReserved = {
+      "OnCreate", "OnStart", "OnUpdate", "OnFixedUpdate", "OnDestroy", "OnCollisionBegin", "OnCollisionEnd", "OnTriggerEnter", "OnTriggerExit"};
+
+  std::unordered_set<std::string> seen;
+  for (const auto &method : cls->m_ClassObject->Methods) {
+    if (method.Visibility == Capybara::MemberVisibility::Private ||
+        method.Visibility == Capybara::MemberVisibility::Protected)
+      continue;
+    // Capybara invokes the first method with a name, so overloads after it can't be reached.
+    if (!seen.insert(method.Name).second || kReserved.contains(method.Name) || method.Name.starts_with("operator"))
+      continue;
+    bool isHandler = false;
+    for (const auto &h : kUIHandlers)
+      isHandler |= method.Name == h.Method;
+    if (isHandler)
+      continue;
+
+    const std::string params = MethodParameters(method.SymbolPointer);
+    UIArgType arg;
+    if (params.empty() || !ParseUIArgument(params, arg))
+      continue;
+    std::string shown = params;
+    if (arg == UIArgType::String)
+      shown = "(const std::string&)";
+    out.push_back({method.Name, arg, method.Name + shown});
+  }
+  std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.Name < b.Name; });
+  return out;
+}
+
+std::vector<std::string> ScriptEngine::GetScriptClassNames() {
+  std::vector<std::string> out;
+  for (auto &[id, cls] : GetScriptClasses())
+    if (cls)
+      out.push_back(cls->GetClassName());
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+bool ScriptEngine::InvokeUICall(Entity e, const std::string &className, const std::string &method,
+                                const UIArgument &arg) {
+  Ref<ScriptInstance> s = FindScript(e, className);
+  if (!s || !s->HasMethod(method))
+    return false;
+  switch (arg.Type) {
+    case UIArgType::None:  s->Invoke<void>(method); break;
+    case UIArgType::Bool:  { bool v = arg.Bool; s->Invoke<void>(method, v); break; }
+    case UIArgType::Int:   { int v = arg.Int; s->Invoke<void>(method, v); break; }
+    case UIArgType::Float: { float v = arg.Float; s->Invoke<void>(method, v); break; }
+    case UIArgType::String: {
+      // A const& parameter is passed as the address of the string.
+      const std::string *ptr = &arg.String;
+      s->Invoke<void>(method, ptr);
+      break;
+    }
+    default: return false; // vectors/colours aren't script argument types
+  }
+  return true;
 }
 
 bool ScriptEngine::HasUIHandler(Entity e, uint32_t eventBits) {

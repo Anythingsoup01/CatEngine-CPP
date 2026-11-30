@@ -12,6 +12,12 @@ struct TextComponent {
   std::string Text = "New Text";
   AssetHandle Font = 0;          // 0 = the engine's default font
   float FontSize = 24.0f;        // canvas units, scaled by the canvas
+
+  // Best fit: ignore FontSize and use the largest size in [MinFontSize, MaxFontSize] at which
+  // the text fits inside the RectTransform (no overflow, and with Wrap on, no split words).
+  bool AutoSize = false;
+  float MinFontSize = 10.0f;     // canvas units
+  float MaxFontSize = 72.0f;     // canvas units
   glm::vec4 Color{0.2f, 0.2f, 0.2f, 1.0f};
 
   TextAlignment Alignment = TextAlignment::Left;

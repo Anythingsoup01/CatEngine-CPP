@@ -1,6 +1,8 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "PrefabManager.h"
 
+#include "CatEngine/Scene/UI/UIEventInvoker.h"
+
 #include "PrefabSerializer.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
@@ -190,6 +192,12 @@ void PrefabManager::ApplyOverridesToPrefab(const AssetHandle &prefabID, Entity r
     return;
 
   SyncPrefabEntityFromSceneRecursive(prefabRoot, rootSceneEntity, true);
+  {
+    // The other way round: targets inside the instance become the prefab's own entities.
+    std::unordered_map<UUID, UUID> remap;
+    UIEvents::BuildHierarchyMap(rootSceneEntity, prefabRoot, remap);
+    UIEvents::RemapTargets(prefabRoot, remap);
+  }
   ClearInstanceOverrideFlagsRecursive(rootSceneEntity);
   // The sync copied whole components, flags included, so the prefab's own copies would be
   // saved still marked as overrides (and show 'P' when the prefab is opened).
