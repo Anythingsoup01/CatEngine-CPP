@@ -4,6 +4,7 @@
 
 #include "Assets/TextureAtlas/AtlasSerializer.h"
 #include "Importers/AtlasImporter.h"
+#include "Importers/FontImporter.h"
 #include "Importers/PrefabImporter.h"
 #include "Importers/SceneImporter.h"
 #include "Importers/TextureImporter.h"
@@ -103,7 +104,30 @@ void AssetTypes::RegisterBuiltins() {
 
   // Font Information
   {
-
+    AssetTypeInfo t;
+    t.Type = AssetType::Font;
+    t.Name = "Font";
+    t.AssetExtension = ".catfontasset";
+    t.SourceExtensions = {".ttf", ".otf"};
+    t.EditorOwnsSource = false; // the user's font file is never written or deleted
+    t.Import = FontImporter::ImportFont;
+    t.ConstImport = FontImporter::ConstImportFont;
+    t.Save = nullptr;
+    t.WriteMeta = [](YAML::Emitter &out, const Asset::MetaData &m) {
+      out << YAML::Key << "PixelSize" << YAML::Value << m.FontPixelSize;
+      out << YAML::Key << "Oversample" << YAML::Value << m.FontOversample;
+      out << YAML::Key << "Padding" << YAML::Value << m.FontPadding;
+      out << YAML::Key << "Charset" << YAML::Value << m.FontCharset;
+    };
+    // Defaults for every key, so an asset file written before a setting existed still loads.
+    t.ReadMeta = [](const YAML::Node &n, Asset::MetaData &m) {
+      m.FontPixelSize = n["PixelSize"].as<float>(64.0f);
+      m.FontOversample = n["Oversample"].as<int>(2);
+      m.FontPadding = n["Padding"].as<int>(2);
+      m.FontCharset = n["Charset"].as<int>(0);
+    };
+    t.Dependencies = nullptr;
+    Register(std::move(t));
   }
 
   // Prefab Information

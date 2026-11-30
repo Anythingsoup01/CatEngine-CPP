@@ -46,6 +46,8 @@ static AssetType StringToAssetType(const std::string &type) {
     return AssetType::Scene;
   if (type == "Prefab")
     return AssetType::Prefab;
+  if (type == "Font")
+    return AssetType::Font;
 
 
   return AssetType::None;

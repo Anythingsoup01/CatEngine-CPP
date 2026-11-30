@@ -6,6 +6,8 @@
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/AssetTypeInfo.h"
+#include "CatEngine/AssetManager/Assets/Fonts/Fonts.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Editor/IconManager.h"
@@ -108,10 +110,7 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
         continue;
 
       ImGui::PushID(filenameString.c_str());
-      if (path.extension() == ".catsceneasset" ||
-        path.extension() == ".cattextureasset" ||
-        path.extension() == ".catprefabasset" ||
-        path.extension() == ".cattextureatlasasset") {
+      if (AssetTypes::IsAssetExtension(path.extension().string())) {
         std::filesystem::path fullPath = std::filesystem::absolute(path);
         uint32_t fileHash = Hash::GenerateFNVHash(fullPath.generic_string());
         AssetHandle handle = Project::GetActive()->GetAssetManager()->GetAssetHandle(fileHash);
@@ -201,6 +200,15 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
       icon = root;
   }
 
+  // Fonts show their baked glyph atlas. It is rarely square, so it is fitted, not stretched.
+  bool fitIcon = false;
+  if (asset->GetType() == AssetType::Font) {
+    if (const Ref<Texture2D> &fontAtlas = std::static_pointer_cast<Font>(asset)->GetAtlasTexture()) {
+      icon = fontAtlas;
+      fitIcon = true;
+    }
+  }
+
   // Per-asset inline rename state keyed by handle
   static AssetHandle s_RenamingHandle = 0;
   static char s_RenameBuffer[256] = {};
@@ -224,8 +232,24 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     if (hasRegions)
       ImGui::SetCursorPosY(tileStart.y + expandW * 0.5f);
 
-    ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
-                   iconSize, {0, 1}, {1, 0});
+    if (fitIcon) {
+      // A plain button the size an ImageButton would be, with the image letterboxed inside it.
+      const ImVec2 pad = ImGui::GetStyle().FramePadding;
+      ImGui::Button("##ICON", ImVec2(iconSize.x + pad.x * 2.0f, iconSize.y + pad.y * 2.0f));
+
+      const float w = (float)icon->GetWidth(), h = (float)icon->GetHeight();
+      const float aspect = (w > 0.0f && h > 0.0f) ? w / h : 1.0f;
+      const ImVec2 fit = aspect >= 1.0f ? ImVec2(iconSize.x, iconSize.y / aspect)
+                                        : ImVec2(iconSize.x * aspect, iconSize.y);
+      const ImVec2 min = ImGui::GetItemRectMin();
+      const ImVec2 p0(min.x + pad.x + (iconSize.x - fit.x) * 0.5f,
+                      min.y + pad.y + (iconSize.y - fit.y) * 0.5f);
+      ImGui::GetWindowDrawList()->AddImage((ImTextureID)(uint64_t)icon->GetRendererID(), p0,
+                                           ImVec2(p0.x + fit.x, p0.y + fit.y), {0, 1}, {1, 0});
+    } else {
+      ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
+                     iconSize, {0, 1}, {1, 0});
+    }
 
     // Badge: the region count only, since there's little room left.
     if (atlas) {
@@ -419,6 +443,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
     ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   }
 
+  const bool isFont = !isDirectory && (ext == ".ttf" || ext == ".otf");
   const bool isSupportedImage =
       !isDirectory && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
                        ext == ".tga" || ext == ".bmp" || ext == ".psd");
@@ -433,6 +458,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   bool triggerRename = false;
   bool deleteEntry = false;
   bool createTexture2D = false;
+  bool createFont = false;
 
   ImGuiChildFlags flags =
       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
@@ -482,6 +508,14 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
         ImGui::Separator();
         if (ImGui::MenuItem("Create Texture2D")) {
           createTexture2D = true;
+          ImGui::CloseCurrentPopup();
+        }
+      }
+
+      if (isFont) {
+        ImGui::Separator();
+        if (ImGui::MenuItem("Create Font")) {
+          createFont = true;
           ImGui::CloseCurrentPopup();
         }
       }
@@ -554,6 +588,13 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
     if (createTexture2D) {
       std::filesystem::path absPath = std::filesystem::absolute(fullPath);
       Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(absPath);
+    }
+
+    if (createFont) {
+      const std::filesystem::path absPath = std::filesystem::absolute(fullPath);
+      AssetHandle handle = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(absPath);
+      if (!handle)
+        CE_API_ERROR("Failed to create a Font from '{}'", fullPath.generic_string());
     }
 
     if (deleteEntry) {
