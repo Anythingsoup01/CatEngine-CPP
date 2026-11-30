@@ -74,11 +74,16 @@ static void CopyComponentIfExists(ComponentGroup<Component...>, Entity dst,
   CopyComponentIfExists<Component...>(dst, src, forced);
 }
 
+// Copies each component the prefab has, unless the instance overrode it (PrefabDirty).
+// An instance that doesn't have the component yet (it was just added to the prefab) always
+// gets it: reading PrefabDirty from a component the instance lacks is what crashed here.
 template <typename... Component>
 static void CopyComponentIfExistsAndNotDirty(Entity dst, Entity src) {
   (
     [&]() {
-      if (src.HasComponent<Component>() && !dst.GetComponent<Component>().PrefabDirty)
+      if (!src.HasComponent<Component>())
+        return;
+      if (!dst.HasComponent<Component>() || !dst.GetComponent<Component>().PrefabDirty)
         dst.AddOrReplaceComponent<Component>(src.GetComponent<Component>());
     }(),
     ...);
@@ -128,6 +133,8 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     ButtonVisualComponent,
     PanelComponent,
     TextComponent,
+    SliderComponent,
+    DropdownComponent,
     CanvasComponent,
     CanvasGroupComponent,
     SelectableComponent,
@@ -530,7 +537,112 @@ void Scene::CalculateTransformRecursive(Entity entity,
 // UI layout
 // ---------------------------------------------------------------------------
 
+Entity Scene::FindDescendantByPath(Entity root, std::string_view path) {
+  if (!root || path.empty())
+    return {};
+  Entity cur = root;
+  size_t start = 0;
+  while (cur && start <= path.size()) {
+    const size_t slash = path.find('/', start);
+    const std::string_view name = path.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
+    Entity next;
+    for (UUID id : cur.GetComponent<RelationshipComponent>().Children) {
+      Entity child = GetEntityByUUID(id);
+      if (child && child.GetName() == name) {
+        next = child;
+        break;
+      }
+    }
+    cur = next;
+    if (slash == std::string_view::npos)
+      break;
+    start = slash + 1;
+  }
+  return cur;
+}
+
+void Scene::DriveUIControls() {
+  // Only writes when something changes, so this costs nothing for a slider at rest.
+  auto setAnchors = [](RectTransformComponent &rt, glm::vec2 aMin, glm::vec2 aMax, bool horizontal,
+                       bool stretchDriven) {
+    const int a = horizontal ? 0 : 1; // driven axis
+    const int c = 1 - a;              // cross axis
+    RectTransformComponent want = rt;
+    want.AnchorMin[a] = aMin[a];
+    want.AnchorMax[a] = aMax[a];
+    want.AnchorMin[c] = 0.0f;
+    want.AnchorMax[c] = 1.0f;
+    want.Position[a] = 0.0f;
+    if (stretchDriven)
+      want.Size[a] = 0.0f; // the fill spans exactly start..value; a handle keeps its own size
+    if (want.AnchorMin != rt.AnchorMin || want.AnchorMax != rt.AnchorMax ||
+        want.Position != rt.Position || want.Size != rt.Size) {
+      want.AnchorPreset = UIAnchorPreset::Custom;
+      rt = want;
+    }
+  };
+
+  for (auto id : m_Registry.view<SliderComponent>()) {
+    Entity e{id, this};
+    auto &slider = e.GetComponent<SliderComponent>();
+    slider.Value = slider.Sanitize(slider.Value);
+
+    const bool h = slider.IsHorizontal();
+    const float n = slider.Normalized();
+    const float start = slider.IsReversed() ? 1.0f - n : 0.0f;
+    const float end = slider.IsReversed() ? 1.0f : n;
+    const float at = slider.IsReversed() ? 1.0f - n : n;
+
+    if (Entity fill = FindDescendantByPath(e, slider.FillPath); fill && fill.HasComponent<RectTransformComponent>())
+      setAnchors(fill.GetComponent<RectTransformComponent>(), {start, start}, {end, end}, h, true);
+    if (Entity handle = FindDescendantByPath(e, slider.HandlePath); handle && handle.HasComponent<RectTransformComponent>())
+      setAnchors(handle.GetComponent<RectTransformComponent>(), {at, at}, {at, at}, h, false);
+  }
+
+  for (auto id : m_Registry.view<DropdownComponent>()) {
+    Entity e{id, this};
+    const auto &dropdown = e.GetComponent<DropdownComponent>();
+    Entity caption = FindDescendantByPath(e, dropdown.CaptionPath);
+    if (!caption || !caption.HasComponent<TextComponent>())
+      continue;
+    const std::string &want = dropdown.HasValidValue() ? dropdown.Options[dropdown.Value] : std::string();
+    auto &text = caption.GetComponent<TextComponent>();
+    if (text.Text != want)
+      text.Text = want;
+  }
+}
+
+bool Scene::GetDropdownListRect(UUID id, UIScreenRect &out) const {
+  auto entityIt = m_EntityMap.find(id);
+  const UIScreenRect *rect = GetUIRect(id);
+  const UIDrawItem *item = FindUIDrawItem(id);
+  if (entityIt == m_EntityMap.end() || !rect || !item || !m_Registry.all_of<DropdownComponent>(entityIt->second))
+    return false;
+
+  const auto &d = m_Registry.get<DropdownComponent>(entityIt->second);
+  const float height = d.ItemHeight * item->Scale * (float)d.Options.size();
+  out.Min = {rect->Min.x, rect->Min.y - height};
+  out.Max = {rect->Max.x, rect->Min.y};
+  if (out.Min.y < 0.0f && rect->Max.y + height <= m_UILayoutSize.y) { // no room below: open upward
+    out.Min.y = rect->Max.y;
+    out.Max.y = rect->Max.y + height;
+  }
+  return !d.Options.empty();
+}
+
+int Scene::GetDropdownItemAt(UUID id, const glm::vec2 &p) const {
+  UIScreenRect list;
+  if (!GetDropdownListRect(id, list) || !list.Contains(p))
+    return -1;
+  const auto &d = m_Registry.get<DropdownComponent>(m_EntityMap.at(id));
+  const float itemH = (list.Max.y - list.Min.y) / (float)d.Options.size();
+  const int fromTop = (int)((list.Max.y - p.y) / itemH);
+  return std::clamp(fromTop, 0, (int)d.Options.size() - 1);
+}
+
 void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
+  DriveUIControls();
+
   m_UIRects.clear();
   m_UIDrawList.clear();
   m_UIDrawIndex.clear();
@@ -761,6 +873,47 @@ void Scene::DrawUIList(const glm::mat4 &toWorld) {
     }
     if (e.HasComponent<TextComponent>()) // after the backgrounds, so a label sits on its panel/button
       DrawUIText(*rect, e.GetComponent<TextComponent>(), item.Scale, tint, id, toWorld);
+  }
+
+  DrawOpenDropdown(toWorld); // last: an open list covers everything
+}
+
+void Scene::DrawOpenDropdown(const glm::mat4 &toWorld) {
+  if (!m_EventSystemActive)
+    return;
+  const UUID open = EventSystem::Get().GetOpenDropdown();
+  Entity e = open ? GetEntityByUUID(open) : Entity{};
+  UIScreenRect list;
+  const UIDrawItem *item = open ? FindUIDrawItem(open) : nullptr;
+  if (!e || !item || !e.HasComponent<DropdownComponent>() || !GetDropdownListRect(open, list))
+    return;
+
+  const auto &d = e.GetComponent<DropdownComponent>();
+  const int id = (int)e.GetEntityID();
+  const float alpha = item->Alpha;
+  auto withAlpha = [&](glm::vec4 c) { c.a *= alpha; return c; };
+
+  DrawUIQuad(list, withAlpha(d.ListColor), SpriteFrame{}, id, toWorld);
+
+  const float itemH = (list.Max.y - list.Min.y) / (float)d.Options.size();
+  const int hover = EventSystem::Get().GetDropdownHover();
+  for (int i = 0; i < (int)d.Options.size(); ++i) {
+    const UIScreenRect row{{list.Min.x, list.Max.y - itemH * (float)(i + 1)}, {list.Max.x, list.Max.y - itemH * (float)i}};
+    if (i == hover)
+      DrawUIQuad(row, withAlpha(d.ItemHighlightColor), SpriteFrame{}, id, toWorld);
+    else if (i == d.Value)
+      DrawUIQuad(row, withAlpha(d.ItemSelectedColor), SpriteFrame{}, id, toWorld);
+
+    TextComponent label;
+    label.Text = d.Options[i];
+    label.Font = d.Font;
+    label.FontSize = d.FontSize;
+    label.Color = d.TextColor;
+    label.VerticalAlignment = TextVerticalAlignment::Middle;
+    label.Wrap = false;
+    const float pad = d.TextPadding * item->Scale;
+    DrawUIText({{row.Min.x + pad, row.Min.y}, {row.Max.x - pad, row.Max.y}}, label, item->Scale,
+               glm::vec4(1.0f, 1.0f, 1.0f, alpha), id, toWorld);
   }
 }
 
@@ -1025,6 +1178,74 @@ Entity Scene::CreateButton(UUID parent) {
   text.Alignment = TextAlignment::Center;
   text.VerticalAlignment = TextVerticalAlignment::Middle;
   return button;
+}
+
+Entity Scene::CreateSlider(UUID parent) {
+  Entity parentEntity = GetEntityByUUID(parent);
+  Entity slider = CreateUIElement("Slider", parentEntity);
+  slider.GetComponent<RectTransformComponent>().Size = {160.0f, 20.0f};
+  slider.AddComponent<SliderComponent>();
+  slider.AddComponent<SelectableComponent>().TintChildren = true; // the handle shows hover/press
+
+  // Children are linked by name (SliderComponent::FillPath / HandlePath), Unity's layout.
+  auto child = [&](const std::string &name, Entity under) {
+    Entity e = CreateEntity(name, under.GetUUID());
+    under.GetComponent<RelationshipComponent>().Children.push_back(e.GetUUID());
+    auto &rt = e.AddComponent<RectTransformComponent>();
+    rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
+    rt.Size = {0.0f, 0.0f};
+    return e;
+  };
+
+  Entity background = child("Background", slider);
+  background.GetComponent<RectTransformComponent>().Size = {0.0f, -8.0f}; // a thinner track
+  background.AddComponent<PanelComponent>().Color = {0.85f, 0.85f, 0.85f, 1.0f};
+
+  Entity fillArea = child("Fill Area", slider);
+  fillArea.GetComponent<RectTransformComponent>().Size = {-20.0f, -8.0f}; // ends under the handle's centre
+  Entity fill = child("Fill", fillArea);
+  fill.AddComponent<PanelComponent>().Color = {0.35f, 0.6f, 1.0f, 1.0f};
+
+  Entity handleArea = child("Handle Slide Area", slider);
+  handleArea.GetComponent<RectTransformComponent>().Size = {-20.0f, 0.0f}; // keeps the handle inside at 0 and 1
+  Entity handle = child("Handle", handleArea);
+  auto &handleRT = handle.GetComponent<RectTransformComponent>();
+  handleRT.Size = {20.0f, 0.0f};
+  handle.AddComponent<PanelComponent>().Color = {1.0f, 1.0f, 1.0f, 1.0f};
+
+  DriveUIControls(); // place fill/handle now, not next frame
+  return slider;
+}
+
+Entity Scene::CreateDropdown(UUID parent) {
+  Entity parentEntity = GetEntityByUUID(parent);
+  Entity dropdown = CreateUIElement("Dropdown", parentEntity);
+  dropdown.GetComponent<RectTransformComponent>().Size = {160.0f, 30.0f};
+  dropdown.AddComponent<PanelComponent>().Color = {1.0f, 1.0f, 1.0f, 1.0f};
+  dropdown.AddComponent<SelectableComponent>();
+  dropdown.AddComponent<DropdownComponent>();
+
+  auto label = [&](const std::string &name, const std::string &text, glm::vec2 size, glm::vec2 pos,
+                   TextAlignment align) {
+    Entity e = CreateEntity(name, dropdown.GetUUID());
+    dropdown.GetComponent<RelationshipComponent>().Children.push_back(e.GetUUID());
+    auto &rt = e.AddComponent<RectTransformComponent>();
+    rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
+    rt.Size = size;
+    rt.Position = pos;
+    auto &t = e.AddComponent<TextComponent>();
+    t.Text = text;
+    t.FontSize = 20.0f;
+    t.Alignment = align;
+    t.VerticalAlignment = TextVerticalAlignment::Middle;
+    t.Wrap = false;
+    return e;
+  };
+  label("Label", "", {-40.0f, 0.0f}, {-10.0f, 0.0f}, TextAlignment::Left); // caption, kept in sync
+  label("Arrow", "v", {-130.0f, 0.0f}, {65.0f, 0.0f}, TextAlignment::Center);
+
+  DriveUIControls(); // fill the caption now
+  return dropdown;
 }
 
 Entity Scene::CreateText(UUID parent) {
@@ -1399,6 +1620,8 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     ButtonVisualComponent,
     PanelComponent,
     TextComponent,
+    SliderComponent,
+    DropdownComponent,
     CanvasComponent,
     CanvasGroupComponent,
     SelectableComponent
@@ -1428,6 +1651,8 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         ButtonVisualComponent,
         PanelComponent,
         TextComponent,
+        SliderComponent,
+        DropdownComponent,
         CanvasComponent,
         CanvasGroupComponent,
         SelectableComponent
@@ -1659,6 +1884,8 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       ButtonVisualComponent,
       PanelComponent,
       TextComponent,
+      SliderComponent,
+      DropdownComponent,
       CanvasComponent,
       CanvasGroupComponent,
       SelectableComponent
@@ -1680,6 +1907,8 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       ButtonVisualComponent,
       PanelComponent,
       TextComponent,
+      SliderComponent,
+      DropdownComponent,
       CanvasComponent,
       CanvasGroupComponent,
       SelectableComponent
@@ -1724,6 +1953,8 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<ButtonVisualComponent>();
   removeIfMissingOnPrefab.template operator()<PanelComponent>();
   removeIfMissingOnPrefab.template operator()<TextComponent>();
+  removeIfMissingOnPrefab.template operator()<SliderComponent>();
+  removeIfMissingOnPrefab.template operator()<DropdownComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasGroupComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
@@ -1741,27 +1972,30 @@ void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntit
     link.LastKnownVersion = prefabVersion;
   }
 
-  auto &dstRel = dstEntity.GetComponent<RelationshipComponent>();
-  auto &srcRel = srcPrefabEntity.GetComponent<RelationshipComponent>();
+  // Copies, not references: creating a child below adds components to this registry, which can
+  // reallocate RelationshipComponent storage and leave a held reference dangling.
+  const std::vector<UUID> srcChildren = srcPrefabEntity.GetComponent<RelationshipComponent>().Children;
+  std::vector<UUID> unmatchedExistingChildren = dstEntity.GetComponent<RelationshipComponent>().Children;
 
   // Match/create child entities in prefab child order while preserving existing child UUIDs/order where possible
   std::vector<UUID> updatedChildren;
-  updatedChildren.reserve(srcRel.Children.size());
+  updatedChildren.reserve(srcChildren.size());
 
-  std::vector<UUID> unmatchedExistingChildren = dstRel.Children;
-
-  for (UUID srcChildUUID : srcRel.Children) {
+  for (UUID srcChildUUID : srcChildren) {
     Entity srcChild = srcPrefabEntity.GetScene()->GetEntityByUUID(srcChildUUID);
     if (!srcChild)
       continue;
 
-    const std::string &srcChildName = srcChild.GetComponent<TagComponent>().Tag;
+    // By name (NameComponent). The Tag is "None" on nearly every entity, so matching on it paired
+    // children arbitrarily and named new ones "None", which also broke name paths like a
+    // slider's "Fill Area/Fill".
+    const std::string srcChildName = srcChild.GetName();
 
     // Try matching an existing child by name first
     UUID matchedUUID = 0;
     for (auto it = unmatchedExistingChildren.begin(); it != unmatchedExistingChildren.end(); ++it) {
       Entity candidate = GetEntityByUUID(*it);
-      if (candidate && candidate.GetComponent<TagComponent>().Tag == srcChildName) {
+      if (candidate && candidate.GetName() == srcChildName) {
         matchedUUID = *it;
         unmatchedExistingChildren.erase(it);
         break;
@@ -1790,7 +2024,7 @@ void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntit
     }
   }
 
-  dstRel.Children = std::move(updatedChildren);
+  dstEntity.GetComponent<RelationshipComponent>().Children = std::move(updatedChildren);
 }
 
 void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
@@ -1935,6 +2169,12 @@ void Scene::OnComponentAdded<PanelComponent>(Entity entity, PanelComponent &comp
 
 template <>
 void Scene::OnComponentAdded<TextComponent>(Entity entity, TextComponent &component) {}
+
+template <>
+void Scene::OnComponentAdded<SliderComponent>(Entity entity, SliderComponent &component) {}
+
+template <>
+void Scene::OnComponentAdded<DropdownComponent>(Entity entity, DropdownComponent &component) {}
 
 template <>
 void Scene::OnComponentAdded<CanvasComponent>(Entity entity, CanvasComponent &component) {}

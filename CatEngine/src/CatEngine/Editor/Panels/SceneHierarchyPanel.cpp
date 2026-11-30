@@ -594,6 +594,18 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
 
       ImGui::CloseCurrentPopup();
     }
+    if (ImGui::MenuItem("Create Slider")) {
+      const auto &entity = m_Context->CreateSlider(parent);
+      m_SelectionContext = entity;
+      PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+      ImGui::CloseCurrentPopup();
+    }
+    if (ImGui::MenuItem("Create Dropdown")) {
+      const auto &entity = m_Context->CreateDropdown(parent);
+      m_SelectionContext = entity;
+      PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+      ImGui::CloseCurrentPopup();
+    }
     if (ImGui::MenuItem("Create Button")) {
       const auto &entity = m_Context->CreateButton(parent);
       m_SelectionContext = entity;

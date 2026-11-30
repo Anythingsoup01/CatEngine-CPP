@@ -37,6 +37,8 @@ public:
   Entity CreatePanel(UUID parent = 0);
   Entity CreateButton(UUID parent = 0);
   Entity CreateText(UUID parent = 0);
+  Entity CreateSlider(UUID parent = 0);
+  Entity CreateDropdown(UUID parent = 0);
 
   void DeleteEntity(Entity entity);
 
@@ -87,6 +89,16 @@ public:
   void SetSelectedUI(Entity e);
 
   const std::vector<UIDrawItem> &GetUIDrawList() const { return m_UIDrawList; }
+
+  // A descendant of `root` by names, e.g. "Fill Area/Fill". Names are what prefab sync matches
+  // on, so these references survive copies and prefab instances, unlike UUIDs. Empty = none.
+  Entity FindDescendantByPath(Entity root, std::string_view path);
+
+  // Where a dropdown's option list goes when open (canvas pixels): below it, or above if it
+  // would run off the bottom of the screen. False if the dropdown isn't laid out.
+  bool GetDropdownListRect(UUID dropdown, UIScreenRect &out) const;
+  // Index of the option under `p`, or -1.
+  int GetDropdownItemAt(UUID dropdown, const glm::vec2 &p) const;
 
   Entity GetPrimaryCameraEntity();
 
@@ -169,6 +181,10 @@ private:
   void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld);
   void DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
                   const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld);
+  void DrawOpenDropdown(const glm::mat4 &canvasToWorld);
+
+  // Before layout: sliders position their fill/handle, dropdowns update their caption.
+  void DriveUIControls();
 
   Entity FindOrCreateCanvas();
   Entity CreateUIElement(const std::string &name, Entity parent);

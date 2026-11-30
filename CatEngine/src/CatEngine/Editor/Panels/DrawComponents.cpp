@@ -247,6 +247,8 @@ bool DrawComponentsHelper(Entity selection) {
   interacted |= DrawCanvasGroupComponent(selection);
   interacted |= DrawPanelComponent(selection);
   interacted |= DrawTextComponent(selection);
+  interacted |= DrawSliderComponent(selection);
+  interacted |= DrawDropdownComponent(selection);
   interacted |= DrawButtonComponent(selection);
   interacted |= DrawSelectableComponent(selection);
   interacted |= DrawEventListenerComponent(selection);
@@ -616,6 +618,199 @@ bool DrawTextComponent(Entity selection) {
   }
 
   return FinishComponent(selection, component, edited, header, "Text");
+}
+
+// A reference to a descendant by its name path (see Scene::FindDescendantByPath). Picks from a
+// list of the entity's descendants; shows when the path no longer resolves.
+static bool DrawChildPathField(const char *label, Entity owner, std::string &path) {
+  Scene *scene = owner.GetScene();
+  bool changed = false;
+
+  std::vector<std::string> paths;
+  std::function<void(Entity, const std::string &)> collect = [&](Entity e, const std::string &prefix) {
+    for (UUID id : e.GetComponent<RelationshipComponent>().Children) {
+      Entity child = scene->GetEntityByUUID(id);
+      if (!child)
+        continue;
+      const std::string p = prefix.empty() ? child.GetName() : prefix + "/" + child.GetName();
+      paths.push_back(p);
+      collect(child, p);
+    }
+  };
+  collect(owner, "");
+
+  const bool resolves = path.empty() || scene->FindDescendantByPath(owner, path);
+  std::string shown = path.empty() ? "None" : path;
+  if (!resolves)
+    shown += " (missing)";
+
+  ImGui::PushID(label);
+  ImGui::TextUnformatted(label);
+  ImGui::SameLine(110.0f);
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+  if (!resolves)
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.3f, 1.0f));
+  const bool open = ImGui::BeginCombo("##Path", shown.c_str());
+  if (!resolves)
+    ImGui::PopStyleColor();
+  if (open) {
+    if (ImGui::Selectable("None", path.empty())) {
+      path.clear();
+      changed = true;
+    }
+    for (const std::string &p : paths) {
+      if (ImGui::Selectable(p.c_str(), p == path)) {
+        path = p;
+        changed = true;
+      }
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+bool DrawSliderComponent(Entity selection) {
+  if (!selection.HasComponent<SliderComponent>())
+    return false;
+
+  auto &component = selection.GetComponent<SliderComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Slider", component, edited);
+
+  if (header.Open) {
+    ImGui::Spacing();
+
+    if (ImGuiDraw::Vec1("Min Value", component.MinValue, 0.1f))
+      edited = true;
+    if (ImGuiDraw::Vec1("Max Value", component.MaxValue, 0.1f))
+      edited = true;
+    if (ImGuiDraw::CheckBox("Whole Numbers", component.WholeNumbers))
+      edited = true;
+
+    // The value is edited as a slider over its own range.
+    float value = component.Value;
+    ImGui::TextUnformatted("Value");
+    ImGui::SameLine(110.0f);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    const float lo = std::min(component.MinValue, component.MaxValue);
+    const float hi = std::max(component.MinValue, component.MaxValue);
+    if (lo < hi && ImGui::SliderFloat("##Value", &value, lo, hi, component.WholeNumbers ? "%.0f" : "%.3f")) {
+      component.Value = component.Sanitize(value);
+      edited = true;
+    }
+
+    static std::vector<const char *> directions = {"Left To Right", "Right To Left", "Bottom To Top", "Top To Bottom"};
+    int dir = (int)component.Direction;
+    if (DrawEnumCombo("Direction", dir, directions)) {
+      component.Direction = (UISliderDirection)dir;
+      edited = true;
+    }
+
+    ImGui::Spacing();
+    if (DrawChildPathField("Fill", selection, component.FillPath))
+      edited = true;
+    if (DrawChildPathField("Handle", selection, component.HandlePath))
+      edited = true;
+    ImGui::TextDisabled("Fill and Handle anchors are driven by the value.");
+
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+
+  return FinishComponent(selection, component, edited, header, "Slider");
+}
+
+bool DrawDropdownComponent(Entity selection) {
+  if (!selection.HasComponent<DropdownComponent>())
+    return false;
+
+  auto &component = selection.GetComponent<DropdownComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Dropdown", component, edited);
+
+  if (header.Open) {
+    ImGui::Spacing();
+
+    // Current value, as a combo of the options themselves.
+    ImGui::TextUnformatted("Value");
+    ImGui::SameLine(110.0f);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    const char *current = component.HasValidValue() ? component.Options[component.Value].c_str() : "None";
+    if (ImGui::BeginCombo("##Value", current)) {
+      for (int i = 0; i < (int)component.Options.size(); ++i) {
+        ImGui::PushID(i);
+        if (ImGui::Selectable(component.Options[i].c_str(), i == component.Value)) {
+          component.Value = i;
+          edited = true;
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndCombo();
+    }
+
+    if (DrawChildPathField("Caption", selection, component.CaptionPath))
+      edited = true;
+
+    // Options: rename in place, reorder, add, remove.
+    if (ImGui::TreeNodeEx("Options", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+      int removeAt = -1, moveUp = -1;
+      for (int i = 0; i < (int)component.Options.size(); ++i) {
+        ImGui::PushID(i);
+        const float buttons = ImGui::GetFrameHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - buttons);
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), "%s", component.Options[i].c_str());
+        if (ImGui::InputText("##Option", buf, sizeof(buf))) {
+          component.Options[i] = buf;
+          edited = true;
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i == 0);
+        if (ImGui::ArrowButton("##Up", ImGuiDir_Up))
+          moveUp = i;
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+          removeAt = i;
+        ImGui::PopID();
+      }
+      if (moveUp > 0) {
+        std::swap(component.Options[moveUp], component.Options[moveUp - 1]);
+        if (component.Value == moveUp) component.Value--;
+        else if (component.Value == moveUp - 1) component.Value++;
+        edited = true;
+      }
+      if (removeAt >= 0) {
+        component.Options.erase(component.Options.begin() + removeAt);
+        if (component.Value > removeAt || component.Value >= (int)component.Options.size())
+          component.Value = std::max(0, component.Value - 1);
+        edited = true;
+      }
+      if (ImGui::Button("Add Option", ImVec2(-1.0f, 0.0f))) {
+        component.Options.push_back("Option " + std::to_string(component.Options.size() + 1));
+        edited = true;
+      }
+      ImGui::TreePop();
+    }
+
+    if (ImGui::TreeNodeEx("List Style", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+      if (DrawFontSlot("Font", component.Font)) edited = true;
+      if (ImGuiDraw::Vec1("Font Size", component.FontSize, 0.5f, 1.0f, 256.0f)) edited = true;
+      if (ImGuiDraw::Vec1("Item Height", component.ItemHeight, 0.5f, 4.0f, 512.0f)) edited = true;
+      if (ImGuiDraw::Vec1("Text Padding", component.TextPadding, 0.5f, 0.0f, 256.0f)) edited = true;
+      if (ImGuiDraw::ColorEdit4("List", component.ListColor)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Highlight", component.ItemHighlightColor)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Selected", component.ItemSelectedColor)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Text", component.TextColor)) edited = true;
+      ImGui::TreePop();
+    }
+
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+
+  return FinishComponent(selection, component, edited, header, "Dropdown");
 }
 
 bool DrawButtonComponent(Entity selection) {

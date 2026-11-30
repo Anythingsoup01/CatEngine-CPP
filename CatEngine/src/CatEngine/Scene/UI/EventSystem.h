@@ -27,6 +27,13 @@ public:
   bool IsHovered(UUID id) const; // entity is the hit or one of its ancestors
   bool IsPressed(UUID id) const; // left button held, pressed on this entity or a descendant
 
+  // The dropdown whose option list is open (0 = none) and the option under the pointer or
+  // keyboard cursor (-1 = none). Runtime-only; read by Scene to draw the list.
+  UUID GetOpenDropdown() const { return m_OpenDropdown; }
+  int GetDropdownHover() const { return m_DropdownHover; }
+  void OpenDropdown(UUID id);
+  void CloseDropdown();
+
   void SetContext(Scene *context) { m_Context = context; }
 
   static EventSystem &Get() { static EventSystem s_System; return s_System; }
@@ -53,6 +60,16 @@ private:
   bool Send(UIEventType type, UUID target, int button = 0, glm::vec2 delta = {0.0f, 0.0f},
             int clickCount = 0, UINavDirection dir = UINavDirection::None);
 
+  // Built-in controls react before scripts see the event. True = the event was consumed
+  // (only meaningful for Move, where it stops navigation).
+  bool HandleBuiltin(Entity e, const UIEvent &ev);
+  bool SliderFromPointer(Entity e);
+  bool SliderStep(Entity e, UINavDirection dir);
+  void ChooseDropdownOption(Entity e, int index);
+  // Bubbles a ValueChanged / OptionSelected from the control to the first script handling it.
+  void Notify(Entity source, UIEventType type, float value, int index);
+  bool ProcessDropdownPointer(int b, bool pressedNow, bool releasedNow, bool inside);
+
   void Validate();
   void UpdateHover();
   void ProcessButton(int b, bool down, bool inside, const glm::vec2 &pos);
@@ -71,6 +88,10 @@ private:
   std::vector<UUID> m_HoverChain, m_PressChain;
   std::array<ButtonState, 3> m_Btn;
   float m_Time = 0.0f;
+
+  UUID m_OpenDropdown = 0;
+  int m_DropdownHover = -1;
+  int m_DropdownPressItem = -2; // option pressed on (-1 = list background), -2 = no press in the list
 };
 
 } // namespace CatEngine

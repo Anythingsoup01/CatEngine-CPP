@@ -584,8 +584,8 @@ Entities:
             AnchorMin: [0.5, 0.5]
             AnchorMax: [0.5, 0.5]
             Pivot: [0.5, 0.5]
-            Position: [50.478775, -189.223938]
-            Size: [150, 75]
+            Position: [50.478775, -189.223923]
+            Size: [316.803741, 81.5521469]
             Rotation: 0
             PrefabDirty: true
           ButtonVisualComponent:
@@ -640,7 +640,7 @@ Entities:
                   AnchorMax: [0.5, 0.5]
                   Pivot: [0.5, 0.5]
                   Position: [0, 0]
-                  Size: [150.000031, 74.9999847]
+                  Size: [316.803741, 81.5521469]
                   Rotation: 0
                   PrefabDirty: true
                 TextComponent:

@@ -121,6 +121,10 @@ void AddComponentWithDependencies(Entity e) {
   } else if constexpr (std::is_same_v<T, SelectableComponent> ||
                        std::is_same_v<T, TextComponent>) {
     EnsureRectTransform(e, false);
+  } else if constexpr (std::is_same_v<T, SliderComponent> ||
+                       std::is_same_v<T, DropdownComponent>) {
+    EnsureRectTransform(e, false);
+    EnsureComponent<SelectableComponent>(e); // focus, tinting and keyboard input come from it
   } else if constexpr (std::is_same_v<T, BoxCollider2DComponent> ||
                        std::is_same_v<T, CircleCollider2DComponent>) {
     EnsureComponent<Rigidbody2DComponent>(e); // colliders need a body to exist in the simulation
@@ -199,6 +203,8 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
             DisplayAddComponentEntry<CanvasGroupComponent>("Canvas Group");
             DisplayAddComponentEntry<PanelComponent>("Panel");
             DisplayAddComponentEntry<TextComponent>("Text");
+            DisplayAddComponentEntry<SliderComponent>("Slider");
+            DisplayAddComponentEntry<DropdownComponent>("Dropdown");
             DisplayAddComponentEntry<ButtonVisualComponent>("Button");
             DisplayAddComponentEntry<SelectableComponent>("Selectable");
             DisplayAddComponentEntry<EventSystemComponent>("Event System");

@@ -240,6 +240,49 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::EndMap; // TextComponent
   }
 
+  if (entity.HasComponent<SliderComponent>()) {
+    auto &sc = entity.GetComponent<SliderComponent>();
+    out << YAML::Key << "SliderComponent";
+    out << YAML::BeginMap; // SliderComponent
+
+    out << YAML::Key << "MinValue" << YAML::Value << sc.MinValue;
+    out << YAML::Key << "MaxValue" << YAML::Value << sc.MaxValue;
+    out << YAML::Key << "Value" << YAML::Value << sc.Value;
+    out << YAML::Key << "WholeNumbers" << YAML::Value << sc.WholeNumbers;
+    out << YAML::Key << "Direction" << YAML::Value << (int)sc.Direction;
+    out << YAML::Key << "FillPath" << YAML::Value << sc.FillPath;
+    out << YAML::Key << "HandlePath" << YAML::Value << sc.HandlePath;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << sc.PrefabDirty;
+
+    sc.EditDirty = false;
+    out << YAML::EndMap; // SliderComponent
+  }
+
+  if (entity.HasComponent<DropdownComponent>()) {
+    auto &dc = entity.GetComponent<DropdownComponent>();
+    out << YAML::Key << "DropdownComponent";
+    out << YAML::BeginMap; // DropdownComponent
+
+    out << YAML::Key << "Options" << YAML::Value << YAML::BeginSeq;
+    for (const std::string &option : dc.Options)
+      out << option;
+    out << YAML::EndSeq;
+    out << YAML::Key << "Value" << YAML::Value << dc.Value;
+    out << YAML::Key << "CaptionPath" << YAML::Value << dc.CaptionPath;
+    out << YAML::Key << "ItemHeight" << YAML::Value << dc.ItemHeight;
+    out << YAML::Key << "FontSize" << YAML::Value << dc.FontSize;
+    out << YAML::Key << "TextPadding" << YAML::Value << dc.TextPadding;
+    out << YAML::Key << "Font" << YAML::Value << dc.Font;
+    out << YAML::Key << "ListColor" << YAML::Value << dc.ListColor;
+    out << YAML::Key << "ItemHighlightColor" << YAML::Value << dc.ItemHighlightColor;
+    out << YAML::Key << "ItemSelectedColor" << YAML::Value << dc.ItemSelectedColor;
+    out << YAML::Key << "TextColor" << YAML::Value << dc.TextColor;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << dc.PrefabDirty;
+
+    dc.EditDirty = false;
+    out << YAML::EndMap; // DropdownComponent
+  }
+
   if (entity.HasComponent<ButtonVisualComponent>()) {
     auto &bv = entity.GetComponent<ButtonVisualComponent>();
     out << YAML::Key << "ButtonVisualComponent";
@@ -782,6 +825,41 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     tc.CharacterSpacing = textComponent["CharacterSpacing"].as<float>(defaults.CharacterSpacing);
     tc.RaycastTarget = textComponent["RaycastTarget"].as<bool>(defaults.RaycastTarget);
     tc.PrefabDirty = textComponent["PrefabDirty"].as<bool>(false);
+  }
+
+  auto sliderComponent = entity["SliderComponent"];
+  if (sliderComponent) {
+    auto &sc = deserializedEntity.GetOrAddComponent<SliderComponent>();
+    const SliderComponent defaults;
+    sc.MinValue = sliderComponent["MinValue"].as<float>(defaults.MinValue);
+    sc.MaxValue = sliderComponent["MaxValue"].as<float>(defaults.MaxValue);
+    sc.Value = sliderComponent["Value"].as<float>(defaults.Value);
+    sc.WholeNumbers = sliderComponent["WholeNumbers"].as<bool>(defaults.WholeNumbers);
+    sc.Direction = (UISliderDirection)std::clamp(sliderComponent["Direction"].as<int>(0), 0, 3);
+    sc.FillPath = sliderComponent["FillPath"].as<std::string>(defaults.FillPath);
+    sc.HandlePath = sliderComponent["HandlePath"].as<std::string>(defaults.HandlePath);
+    sc.PrefabDirty = sliderComponent["PrefabDirty"].as<bool>(false);
+  }
+
+  auto dropdownComponent = entity["DropdownComponent"];
+  if (dropdownComponent) {
+    auto &dc = deserializedEntity.GetOrAddComponent<DropdownComponent>();
+    const DropdownComponent defaults;
+    dc.Options.clear();
+    if (auto options = dropdownComponent["Options"]; options && options.IsSequence())
+      for (const auto &option : options)
+        dc.Options.push_back(option.as<std::string>(""));
+    dc.Value = dropdownComponent["Value"].as<int32_t>(0);
+    dc.CaptionPath = dropdownComponent["CaptionPath"].as<std::string>(defaults.CaptionPath);
+    dc.ItemHeight = dropdownComponent["ItemHeight"].as<float>(defaults.ItemHeight);
+    dc.FontSize = dropdownComponent["FontSize"].as<float>(defaults.FontSize);
+    dc.TextPadding = dropdownComponent["TextPadding"].as<float>(defaults.TextPadding);
+    dc.Font = dropdownComponent["Font"].as<AssetHandle>(AssetHandle(0));
+    dc.ListColor = dropdownComponent["ListColor"].as<glm::vec4>(defaults.ListColor);
+    dc.ItemHighlightColor = dropdownComponent["ItemHighlightColor"].as<glm::vec4>(defaults.ItemHighlightColor);
+    dc.ItemSelectedColor = dropdownComponent["ItemSelectedColor"].as<glm::vec4>(defaults.ItemSelectedColor);
+    dc.TextColor = dropdownComponent["TextColor"].as<glm::vec4>(defaults.TextColor);
+    dc.PrefabDirty = dropdownComponent["PrefabDirty"].as<bool>(false);
   }
 
   auto buttonVisualComponent = entity["ButtonVisualComponent"];

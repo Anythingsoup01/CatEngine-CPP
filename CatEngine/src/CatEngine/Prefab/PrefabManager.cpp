@@ -56,6 +56,8 @@ using PrefabComponents = ComponentGroup<
     CanvasGroupComponent,
     PanelComponent,
     TextComponent,
+    SliderComponent,
+    DropdownComponent,
     ButtonVisualComponent,
     SelectableComponent,
     EventSystemComponent>;
@@ -220,6 +222,8 @@ void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, s
   AddIfDirty<CanvasGroupComponent>(entity, outDirty, "Canvas Group");
   AddIfDirty<PanelComponent>(entity, outDirty, "Panel");
   AddIfDirty<TextComponent>(entity, outDirty, "Text");
+  AddIfDirty<SliderComponent>(entity, outDirty, "Slider");
+  AddIfDirty<DropdownComponent>(entity, outDirty, "Dropdown");
   AddIfDirty<ButtonVisualComponent>(entity, outDirty, "Button");
   AddIfDirty<SelectableComponent>(entity, outDirty, "Selectable");
   AddIfDirty<EventSystemComponent>(entity, outDirty, "Event Listener");

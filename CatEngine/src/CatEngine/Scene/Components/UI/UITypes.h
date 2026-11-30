@@ -38,8 +38,14 @@ enum class UIEventType : uint8_t {
   PointerDown, PointerUp, PointerClick,
   BeginDrag, Drag, EndDrag,
   Scroll,
-  Select, Deselect, Submit, Cancel, Move
+  Select, Deselect, Submit, Cancel, Move,
+  // Sent by the built-in controls when the user changes them. Added last so the bits above
+  // keep their values. They bubble from the control up to the first script that handles them.
+  ValueChanged,   // Slider: UIEvent::Value
+  OptionSelected  // Dropdown: UIEvent::Index
 };
+
+enum class UISliderDirection : uint8_t { LeftToRight = 0, RightToLeft, BottomToTop, TopToBottom };
 
 enum class UINavDirection : uint8_t { None, Left, Right, Up, Down };
 enum class UITransition   : uint8_t { None, ColorTint };
@@ -52,6 +58,9 @@ struct UIEvent {
   uint8_t Button = 0;       // 0 left, 1 right, 2 middle
   int ClickCount = 0;       // PointerClick only (2 = double click)
   UINavDirection Direction = UINavDirection::None; // Move only
+  float Value = 0.0f;       // ValueChanged only
+  int32_t Index = 0;        // OptionSelected only
+  UUID Source = 0;          // ValueChanged / OptionSelected: the control that changed
 };
 
 // Fed by your viewport panel once per frame. One-shot fields are consumed on use.
@@ -91,6 +100,7 @@ inline constexpr UIHandlerDesc kUIHandlers[] = {
   {UIEventType::Scroll,       "OnScroll"},       {UIEventType::Select,      "OnSelect"},
   {UIEventType::Deselect,     "OnDeselect"},     {UIEventType::Submit,      "OnSubmit"},
   {UIEventType::Cancel,       "OnCancel"},       {UIEventType::Move,        "OnMove"},
+  {UIEventType::ValueChanged, "OnValueChanged"}, {UIEventType::OptionSelected, "OnOptionSelected"},
 };
 
 }

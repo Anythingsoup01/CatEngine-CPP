@@ -28,6 +28,9 @@ void EventSystem::Reset() {
   m_Frame = {};
   m_Pointer = {0.0f, 0.0f};
   m_RawHit = m_Selected = 0;
+  m_OpenDropdown = 0;
+  m_DropdownHover = -1;
+  m_DropdownPressItem = -2;
   m_HoverChain.clear();
   m_PressChain.clear();
   m_Btn = {};
@@ -45,6 +48,7 @@ bool EventSystem::IsRaycastTarget(Entity e) {
   if (e.HasComponent<PanelComponent>() && e.GetComponent<PanelComponent>().RaycastTarget) return true;
   if (e.HasComponent<ButtonVisualComponent>() && e.GetComponent<ButtonVisualComponent>().RaycastTarget) return true;
   if (e.HasComponent<TextComponent>() && e.GetComponent<TextComponent>().RaycastTarget) return true;
+  if (e.HasComponent<SliderComponent>() || e.HasComponent<DropdownComponent>()) return true; // the whole control is clickable
   return ScriptEngine::GetMutable().HasUIHandler(e, kAllBits); // invisible hit zone
 }
 
@@ -142,7 +146,171 @@ bool EventSystem::Send(UIEventType type, UUID target, int button, glm::vec2 delt
   ev.Button = (uint8_t)button;
   ev.ClickCount = clickCount;
   ev.Direction = dir;
-  return ScriptEngine::GetMutable().DispatchUIEvent(e, ev);
+  const bool builtin = HandleBuiltin(e, ev);
+  // The handler's own scripts still hear about it (e.g. a sound on click).
+  return ScriptEngine::GetMutable().DispatchUIEvent(e, ev) || builtin;
+}
+
+// ---------------------------------------------------------------- built-in controls
+
+void EventSystem::Notify(Entity source, UIEventType type, float value, int index) {
+  if (!m_Context->IsRunning())
+    return;
+  const UUID target = FindHandler(source.GetUUID(), Bit(type));
+  Entity e = target ? m_Context->GetEntityByUUID(target) : Entity{};
+  if (!e)
+    return;
+  UIEvent ev;
+  ev.Type = type;
+  ev.Target = target;
+  ev.Position = m_Pointer;
+  ev.Value = value;
+  ev.Index = index;
+  ev.Source = source.GetUUID();
+  ScriptEngine::GetMutable().DispatchUIEvent(e, ev);
+}
+
+bool EventSystem::SliderFromPointer(Entity e) {
+  const UIScreenRect *r = m_Context->GetUIRect(e.GetUUID());
+  if (!r || !r->IsValid())
+    return false;
+  auto &s = e.GetComponent<SliderComponent>();
+  const glm::vec2 size = r->GetSize();
+  float t = s.IsHorizontal() ? (m_Pointer.x - r->Min.x) / size.x : (m_Pointer.y - r->Min.y) / size.y;
+  if (s.IsReversed())
+    t = 1.0f - t;
+
+  const float before = s.Value;
+  s.SetNormalized(t);
+  if (s.Value != before)
+    Notify(e, UIEventType::ValueChanged, s.Value, 0);
+  return true;
+}
+
+bool EventSystem::SliderStep(Entity e, UINavDirection dir) {
+  auto &s = e.GetComponent<SliderComponent>();
+  // Which key moves the value toward MaxValue, from the slider's direction.
+  UINavDirection up, down;
+  switch (s.Direction) {
+    case UISliderDirection::LeftToRight: up = UINavDirection::Right; down = UINavDirection::Left; break;
+    case UISliderDirection::RightToLeft: up = UINavDirection::Left;  down = UINavDirection::Right; break;
+    case UISliderDirection::BottomToTop: up = UINavDirection::Up;    down = UINavDirection::Down; break;
+    default:                             up = UINavDirection::Down;  down = UINavDirection::Up; break;
+  }
+  if (dir != up && dir != down)
+    return false; // the other axis navigates away, as usual
+
+  const float range = s.MaxValue - s.MinValue;
+  const float step = s.WholeNumbers ? (range >= 0.0f ? 1.0f : -1.0f) : range * 0.1f;
+  const float before = s.Value;
+  s.Value = s.Sanitize(s.Value + (dir == up ? step : -step));
+  if (s.Value != before)
+    Notify(e, UIEventType::ValueChanged, s.Value, 0);
+  return true; // consumed even at the end of the range, so focus doesn't jump off the slider
+}
+
+void EventSystem::OpenDropdown(UUID id) {
+  Entity e = id ? m_Context->GetEntityByUUID(id) : Entity{};
+  if (!e || !e.HasComponent<DropdownComponent>() || e.GetComponent<DropdownComponent>().Options.empty())
+    return;
+  m_OpenDropdown = id;
+  const auto &d = e.GetComponent<DropdownComponent>();
+  m_DropdownHover = d.HasValidValue() ? d.Value : 0;
+  m_DropdownPressItem = -2;
+}
+
+void EventSystem::CloseDropdown() {
+  m_OpenDropdown = 0;
+  m_DropdownHover = -1;
+  m_DropdownPressItem = -2;
+}
+
+void EventSystem::ChooseDropdownOption(Entity e, int index) {
+  auto &d = e.GetComponent<DropdownComponent>();
+  CloseDropdown();
+  if (index < 0 || index >= (int)d.Options.size() || index == d.Value)
+    return;
+  d.Value = index;
+  Notify(e, UIEventType::OptionSelected, 0.0f, index);
+}
+
+bool EventSystem::HandleBuiltin(Entity e, const UIEvent &ev) {
+  if (e.HasComponent<SliderComponent>()) {
+    switch (ev.Type) {
+      case UIEventType::PointerDown: if (ev.Button == 0) SliderFromPointer(e); return false;
+      case UIEventType::Drag:        if (ev.Button == 0) SliderFromPointer(e); return false;
+      case UIEventType::Move:        return SliderStep(e, ev.Direction);
+      default: break;
+    }
+  }
+  if (e.HasComponent<DropdownComponent>()) {
+    switch (ev.Type) {
+      case UIEventType::PointerClick:
+        if (ev.Button == 0)
+          OpenDropdown(e.GetUUID()); // a click while open is handled by ProcessDropdownPointer
+        return false;
+      case UIEventType::Submit:
+        if (m_OpenDropdown == e.GetUUID())
+          ChooseDropdownOption(e, m_DropdownHover);
+        else
+          OpenDropdown(e.GetUUID());
+        return true;
+      case UIEventType::Cancel:
+        if (m_OpenDropdown == e.GetUUID()) {
+          CloseDropdown();
+          return true;
+        }
+        return false;
+      case UIEventType::Move:
+        if (m_OpenDropdown == e.GetUUID()) {
+          const int n = (int)e.GetComponent<DropdownComponent>().Options.size();
+          if (ev.Direction == UINavDirection::Down) m_DropdownHover = std::min(m_DropdownHover + 1, n - 1);
+          if (ev.Direction == UINavDirection::Up)   m_DropdownHover = std::max(m_DropdownHover - 1, 0);
+          return true; // nothing navigates away while the list is open
+        }
+        return false;
+      case UIEventType::Deselect:
+        if (m_OpenDropdown == e.GetUUID())
+          CloseDropdown();
+        return false;
+      default: break;
+    }
+  }
+  return false;
+}
+
+// While a dropdown is open it is modal, like Unity's blocker: a press in its list picks an
+// option on release, a press anywhere else just closes it. Returns true if it took the input.
+bool EventSystem::ProcessDropdownPointer(int b, bool pressedNow, bool releasedNow, bool inside) {
+  if (m_OpenDropdown == 0)
+    return false;
+  Entity e = m_Context->GetEntityByUUID(m_OpenDropdown);
+  if (!e)
+    return false;
+
+  const int item = inside ? m_Context->GetDropdownItemAt(m_OpenDropdown, m_Pointer) : -1;
+  UIScreenRect list;
+  const bool inList = inside && m_Context->GetDropdownListRect(m_OpenDropdown, list) && list.Contains(m_Pointer);
+  if (inList)
+    m_DropdownHover = item;
+
+  if (pressedNow) {
+    if (inList) {
+      m_DropdownPressItem = (b == 0) ? item : -1;
+    } else {
+      CloseDropdown();
+      m_Btn[b].Ignored = true; // the closing press doesn't also click what's under it
+    }
+    return true;
+  }
+  if (releasedNow && m_DropdownPressItem != -2) {
+    const int pressed = m_DropdownPressItem;
+    m_DropdownPressItem = -2;
+    if (b == 0 && inList && item == pressed && item >= 0)
+      ChooseDropdownOption(e, item);
+    return true;
+  }
+  return m_DropdownPressItem != -2; // holding a press that started in the list
 }
 
 void EventSystem::SetSelected(UUID id) {
@@ -192,6 +360,13 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
 
   m_Pointer = inside ? local : m_Pointer;
   m_RawHit = inside ? Raycast(m_Pointer) : UUID(0); // against last frame's layout
+  if (inside && m_OpenDropdown != 0) {
+    UIScreenRect list;
+    if (m_Context->GetDropdownListRect(m_OpenDropdown, list) && list.Contains(m_Pointer)) {
+      m_RawHit = m_OpenDropdown; // the open list covers everything under it
+      m_DropdownHover = m_Context->GetDropdownItemAt(m_OpenDropdown, m_Pointer);
+    }
+  }
 
   UpdateHover();
 
@@ -208,6 +383,12 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
 void EventSystem::Validate() {
   std::erase_if(m_HoverChain, [&](UUID id) { return !m_Context->FindUIDrawItem(id); });
   std::erase_if(m_PressChain, [&](UUID id) { return !m_Context->FindUIDrawItem(id); });
+
+  if (m_OpenDropdown != 0) {
+    Entity d = m_Context->GetEntityByUUID(m_OpenDropdown);
+    if (!d || !d.HasComponent<DropdownComponent>() || !m_Context->FindUIDrawItem(m_OpenDropdown) || !CanInteract(d))
+      CloseDropdown();
+  }
 
   if (m_Selected != 0) {
     Entity sel = m_Context->GetEntityByUUID(m_Selected);
@@ -247,6 +428,10 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
   const bool releasedNow = !down && s.Down;
   s.Down = down;
 
+  if (pressedNow || releasedNow || down)
+    if (!(pressedNow && !inside) && ProcessDropdownPointer(b, pressedNow, releasedNow, inside))
+      return;
+
   if (pressedNow) {
     // A press that starts outside the game view is never ours, even if it drags in.
     s.Ignored = !inside;
@@ -277,7 +462,10 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
     const glm::vec2 delta = pos - s.LastPos;
     s.LastPos = pos;
 
-    if (!s.Dragging && s.DragTarget != 0 && glm::distance(pos, s.PressPos) > m_Settings.DragThreshold) {
+    // Sliders follow the pointer straight away instead of waiting out the drag threshold.
+    Entity dragEntity = s.DragTarget ? m_Context->GetEntityByUUID(s.DragTarget) : Entity{};
+    const float threshold = (dragEntity && dragEntity.HasComponent<SliderComponent>()) ? 0.0f : m_Settings.DragThreshold;
+    if (!s.Dragging && s.DragTarget != 0 && glm::distance(pos, s.PressPos) > threshold) {
       s.Dragging = true;
       Send(UIEventType::BeginDrag, s.DragTarget, b);
     }
@@ -394,6 +582,10 @@ UUID EventSystem::FindTabTarget(UUID from, bool forward) {
 }
 bool EventSystem::HandlesEvent(Entity e, uint32_t eventBits) {
   if (e.HasComponent<SelectableComponent>() && (eventBits & kSelectableBits))
+    return true;
+  if (e.HasComponent<SliderComponent>() && (eventBits & (kSelectableBits | kDragBits)))
+    return true;
+  if (e.HasComponent<DropdownComponent>() && (eventBits & kSelectableBits))
     return true;
   return ScriptEngine::GetMutable().HasUIHandler(e, eventBits);
 }

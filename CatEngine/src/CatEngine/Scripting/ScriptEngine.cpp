@@ -771,6 +771,8 @@ bool ScriptInstance::InvokeUIEvent(const UIEvent &ev) {
     case UIEventType::Cancel:       c.InvokeMethod<void>("OnCancel", m_Instance); break;
     case UIEventType::Move:
       return c.InvokeMethod<bool>("OnMove", m_Instance, (int32_t)ev.Direction);
+    case UIEventType::ValueChanged:   c.InvokeMethod<void>("OnValueChanged", m_Instance, ev.Value); break;
+    case UIEventType::OptionSelected: c.InvokeMethod<void>("OnOptionSelected", m_Instance, (int32_t)ev.Index); break;
   }
   return false;
 }
