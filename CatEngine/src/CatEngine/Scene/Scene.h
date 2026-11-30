@@ -22,6 +22,8 @@ namespace CatEngine {
 
 class Entity;
 
+struct TextComponent;
+
 class Scene : public Asset {
 public:
   Scene();
@@ -34,6 +36,7 @@ public:
   Entity CreateCanvas(const std::string &name = std::string(), UUID parent = 0);
   Entity CreatePanel(UUID parent = 0);
   Entity CreateButton(UUID parent = 0);
+  Entity CreateText(UUID parent = 0);
 
   void DeleteEntity(Entity entity);
 
@@ -112,6 +115,7 @@ public:
   Entity PickUI(const glm::vec2 &canvasPoint); // editor picking: topmost visible graphic
 
   void SetPrefabScene(const bool &isPrefab) { m_IsPrefabScene = isPrefab; }
+  bool IsPrefabScene() const { return m_IsPrefabScene; }
 
   void MarkDirty();
 
@@ -163,6 +167,8 @@ private:
 
 
   void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld);
+  void DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
+                  const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld);
 
   Entity FindOrCreateCanvas();
   Entity CreateUIElement(const std::string &name, Entity parent);

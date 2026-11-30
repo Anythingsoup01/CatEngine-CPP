@@ -17,6 +17,7 @@ bool DrawScriptComponent(Entity selection);
 bool DrawCanvasComponent(Entity selection);
 bool DrawCanvasGroupComponent(Entity selection);
 bool DrawPanelComponent(Entity selection);
+bool DrawTextComponent(Entity selection);
 bool DrawButtonComponent(Entity selection);
 bool DrawRectTransformComponent(Entity selection);
 bool DrawSelectableComponent(Entity selection);

@@ -4,6 +4,7 @@
 
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
+#include "CatEngine/AssetManager/EditorAssetManager.h"
 #include "CatEngine/Core/Hash.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "CatEngine/Renderer/Texture.h"
@@ -245,6 +246,7 @@ bool DrawComponentsHelper(Entity selection) {
   interacted |= DrawCanvasComponent(selection);
   interacted |= DrawCanvasGroupComponent(selection);
   interacted |= DrawPanelComponent(selection);
+  interacted |= DrawTextComponent(selection);
   interacted |= DrawButtonComponent(selection);
   interacted |= DrawSelectableComponent(selection);
   interacted |= DrawEventListenerComponent(selection);
@@ -451,6 +453,169 @@ bool DrawPanelComponent(Entity selection) {
   }
 
   return FinishComponent(selection, component, edited, header, "Panel");
+}
+
+// Font slot: click to pick from engine and project fonts, drop a font asset on it, or clear it
+// back to the default (0).
+static bool DrawFontSlot(const char *label, AssetHandle &font) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  bool changed = false;
+
+  auto fontName = [&](AssetHandle h) {
+    const auto &md = am->GetMetaData(h);
+    return am->IsEngineAsset(h) ? md.AssetName + " (Engine)" : md.AssetName;
+  };
+
+  const bool valid = font != 0 && am->GetAssetType(font) == AssetType::Font;
+  std::string name;
+  if (valid)
+    name = fontName(font);
+  else if (font != 0)
+    name = "Missing (using Default)";
+  else if (AssetHandle def = am->GetDefaultFont())
+    name = "Default (" + am->GetMetaData(def).AssetName + ")";
+  else
+    name = "Default (none found)";
+
+  ImGui::PushID(label);
+  ImGui::BeginGroup();
+  ImGui::TextUnformatted(label);
+  ImGui::SameLine(110.0f);
+
+  const bool hasValue = font != 0;
+  const float clearW = hasValue ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
+  const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
+
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.17f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.21f, 0.25f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.17f, 0.18f, 0.21f, 1.0f));
+  if (ImGui::Button((name + "##Slot").c_str(), ImVec2(fieldW, 0.0f)))
+    ImGui::OpenPopup("FontPicker");
+  ImGui::PopStyleColor(3);
+
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(p->Data);
+      size_t len = static_cast<size_t>(p->DataSize);
+      if (len > 0 && raw[len - 1] == '\0')
+        --len;
+      std::string_view sv(raw, len);
+      uint64_t parsed = 0;
+      auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), parsed);
+      if (ec == std::errc() && ptr == sv.data() + sv.size()) {
+        if (am->GetAssetType(parsed) == AssetType::Font) {
+          font = parsed;
+          changed = true;
+        } else {
+          CE_API_WARN("Cannot use {0} as a font", AssetTypeToString(am->GetAssetType(parsed)));
+        }
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+
+  if (ImGui::BeginPopup("FontPicker")) {
+    if (ImGui::Selectable("Default", font == 0)) {
+      font = 0;
+      changed = true;
+    }
+
+    const std::vector<AssetHandle> engineFonts = am->GetEngineFonts();
+    if (!engineFonts.empty()) {
+      ImGui::SeparatorText("Engine");
+      for (AssetHandle h : engineFonts) {
+        ImGui::PushID((void *)(uint64_t)h);
+        if (ImGui::Selectable(am->GetMetaData(h).AssetName.c_str(), font == h)) {
+          font = h;
+          changed = true;
+        }
+        ImGui::PopID();
+      }
+    }
+
+    std::vector<AssetHandle> projectFonts;
+    for (const auto &[h, md] : am->GetAssetRegistry())
+      if (md.Type == AssetType::Font)
+        projectFonts.push_back(h);
+    std::sort(projectFonts.begin(), projectFonts.end(), [&](AssetHandle a, AssetHandle b) {
+      return am->GetMetaData(a).AssetName < am->GetMetaData(b).AssetName;
+    });
+    if (!projectFonts.empty()) {
+      ImGui::SeparatorText("Project");
+      for (AssetHandle h : projectFonts) {
+        ImGui::PushID((void *)(uint64_t)h);
+        if (ImGui::Selectable(am->GetMetaData(h).AssetName.c_str(), font == h)) {
+          font = h;
+          changed = true;
+        }
+        ImGui::PopID();
+      }
+    }
+    ImGui::EndPopup();
+  }
+
+  if (hasValue) {
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button("x##Clear", ImVec2(ImGui::GetFrameHeight(), 0.0f))) {
+      font = 0;
+      changed = true;
+    }
+  }
+
+  ImGui::EndGroup();
+  ImGui::PopID();
+  return changed;
+}
+
+bool DrawTextComponent(Entity selection) {
+  if (!selection.HasComponent<TextComponent>())
+    return false;
+
+  auto &component = selection.GetComponent<TextComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Text", component, edited);
+
+  if (header.Open) {
+    ImGui::Spacing();
+
+    if (ImGuiDraw::MultiLineTextEdit("Text", component.Text, ImGui::GetTextLineHeight() * 4.0f))
+      edited = true;
+    if (DrawFontSlot("Font", component.Font))
+      edited = true;
+    if (ImGuiDraw::Vec1("Font Size", component.FontSize, 0.5f, 1.0f, 512.0f)) {
+      component.FontSize = std::max(component.FontSize, 1.0f);
+      edited = true;
+    }
+    if (ImGuiDraw::ColorEdit4("Color", component.Color))
+      edited = true;
+
+    ImGui::Spacing();
+    static std::vector<const char *> horizontal = {"Left", "Center", "Right"};
+    static std::vector<const char *> vertical = {"Top", "Middle", "Bottom"};
+    int h = (int)component.Alignment;
+    if (DrawEnumCombo("Alignment", h, horizontal)) {
+      component.Alignment = (TextAlignment)h;
+      edited = true;
+    }
+    int v = (int)component.VerticalAlignment;
+    if (DrawEnumCombo("Vertical Align", v, vertical)) {
+      component.VerticalAlignment = (TextVerticalAlignment)v;
+      edited = true;
+    }
+    if (ImGuiDraw::CheckBox("Wrap", component.Wrap))
+      edited = true;
+    if (ImGuiDraw::Vec1("Line Spacing", component.LineSpacing, 0.01f, 0.1f, 5.0f))
+      edited = true;
+    if (ImGuiDraw::Vec1("Char Spacing", component.CharacterSpacing, 0.1f, -50.0f, 100.0f))
+      edited = true;
+    if (ImGuiDraw::CheckBox("Raycast Target", component.RaycastTarget))
+      edited = true;
+
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+
+  return FinishComponent(selection, component, edited, header, "Text");
 }
 
 bool DrawButtonComponent(Entity selection) {

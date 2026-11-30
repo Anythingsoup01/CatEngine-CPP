@@ -195,12 +195,34 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
   ImGui::End();
 }
 
+// Viewport click selection. The first click on something selects its root; each further click
+// on something inside the current selection goes exactly one level down toward it
+// (Canvas -> Button -> Text). Clicking the selection itself keeps it.
 void SceneHierarchyPanel::SetSelectedEntity(Entity entity) {
-  if (m_SelectionContext.IsParentOf(entity)) {
-    m_SelectionContext = entity;
-  } else {
-    m_SelectionContext = entity.GetRootParent();
+  if (!entity) {
+    m_SelectionContext = {};
+    return;
   }
+
+  // The previous selection may have been deleted since.
+  const bool haveSelection = m_SelectionContext && m_Context && m_Context->GetReg().valid(m_SelectionContext);
+  if (haveSelection && m_SelectionContext == entity)
+    return;
+
+  if (haveSelection && m_SelectionContext.IsParentOf(entity)) {
+    // Walk up from the clicked entity to the child of the selection on its path.
+    Entity step = entity;
+    for (int guard = 0; guard < 256; ++guard) {
+      Entity parent = m_Context->GetEntityByUUID(step.GetComponent<RelationshipComponent>().Parent);
+      if (!parent || parent == m_SelectionContext)
+        break;
+      step = parent;
+    }
+    m_SelectionContext = step;
+    return;
+  }
+
+  m_SelectionContext = entity.GetRootParent();
 }
 
 
@@ -410,6 +432,10 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
     auto &rc = hoveredEntity.GetComponent<RelationshipComponent>();
     parent = rc.Parent;
   }
+  // A prefab has exactly one root and only that root is saved, so anything created at the top
+  // level of an open prefab (blank space, or beside the root itself) goes under the root.
+  if (parent == 0 && m_Context->IsPrefabScene() && !m_Context->GetRootEntities().empty())
+    parent = m_Context->GetRootEntities()[0];
 
   ImGuiPopupFlags flags = ImGuiPopupFlags_MouseButtonRight;
 
@@ -554,6 +580,14 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
     }
     if (ImGui::MenuItem("Create Panel")) {
       const auto &entity = m_Context->CreatePanel(parent);
+      m_SelectionContext = entity;
+      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
+      inspector->UpdateEntitySelection();
+
+      ImGui::CloseCurrentPopup();
+    }
+    if (ImGui::MenuItem("Create Text")) {
+      const auto &entity = m_Context->CreateText(parent);
       m_SelectionContext = entity;
       Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
       inspector->UpdateEntitySelection();

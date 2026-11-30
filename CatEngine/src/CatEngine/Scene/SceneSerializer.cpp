@@ -219,6 +219,27 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::EndMap; // PanelComponent
   }
 
+  if (entity.HasComponent<TextComponent>()) {
+    auto &tc = entity.GetComponent<TextComponent>();
+    out << YAML::Key << "TextComponent";
+    out << YAML::BeginMap; // TextComponent
+
+    out << YAML::Key << "Text" << YAML::Value << tc.Text;
+    out << YAML::Key << "Font" << YAML::Value << tc.Font;
+    out << YAML::Key << "FontSize" << YAML::Value << tc.FontSize;
+    out << YAML::Key << "Color" << YAML::Value << tc.Color;
+    out << YAML::Key << "Alignment" << YAML::Value << (int)tc.Alignment;
+    out << YAML::Key << "VerticalAlignment" << YAML::Value << (int)tc.VerticalAlignment;
+    out << YAML::Key << "Wrap" << YAML::Value << tc.Wrap;
+    out << YAML::Key << "LineSpacing" << YAML::Value << tc.LineSpacing;
+    out << YAML::Key << "CharacterSpacing" << YAML::Value << tc.CharacterSpacing;
+    out << YAML::Key << "RaycastTarget" << YAML::Value << tc.RaycastTarget;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << tc.PrefabDirty;
+
+    tc.EditDirty = false;
+    out << YAML::EndMap; // TextComponent
+  }
+
   if (entity.HasComponent<ButtonVisualComponent>()) {
     auto &bv = entity.GetComponent<ButtonVisualComponent>();
     out << YAML::Key << "ButtonVisualComponent";
@@ -507,6 +528,10 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::BeginSeq;
     for (auto &child : rc.Children) {
       Entity e = scene->GetEntityByUUID(child);
+      if (!e) { // a stale child ID; skipping it keeps the save valid instead of crashing
+        CE_API_WARN("Skipping missing child {} of entity {}", child.uuid(), entity.GetUUID().uuid());
+        continue;
+      }
       SerializeEntity(out, e);
     }
 
@@ -740,6 +765,23 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     pc.Atlas = panelComponent["Atlas"].as<AssetHandle>(AssetHandle(0));
     pc.AtlasRegion = panelComponent["AtlasRegion"].as<std::string>("");
     pc.PrefabDirty = panelComponent["PrefabDirty"].as<bool>(false);
+  }
+
+  auto textComponent = entity["TextComponent"];
+  if (textComponent) {
+    auto &tc = deserializedEntity.GetOrAddComponent<TextComponent>();
+    const TextComponent defaults;
+    tc.Text = textComponent["Text"].as<std::string>(defaults.Text);
+    tc.Font = textComponent["Font"].as<AssetHandle>(AssetHandle(0));
+    tc.FontSize = textComponent["FontSize"].as<float>(defaults.FontSize);
+    tc.Color = textComponent["Color"].as<glm::vec4>(defaults.Color);
+    tc.Alignment = (TextAlignment)std::clamp(textComponent["Alignment"].as<int>(0), 0, 2);
+    tc.VerticalAlignment = (TextVerticalAlignment)std::clamp(textComponent["VerticalAlignment"].as<int>(0), 0, 2);
+    tc.Wrap = textComponent["Wrap"].as<bool>(defaults.Wrap);
+    tc.LineSpacing = textComponent["LineSpacing"].as<float>(defaults.LineSpacing);
+    tc.CharacterSpacing = textComponent["CharacterSpacing"].as<float>(defaults.CharacterSpacing);
+    tc.RaycastTarget = textComponent["RaycastTarget"].as<bool>(defaults.RaycastTarget);
+    tc.PrefabDirty = textComponent["PrefabDirty"].as<bool>(false);
   }
 
   auto buttonVisualComponent = entity["ButtonVisualComponent"];

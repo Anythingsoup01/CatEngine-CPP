@@ -33,11 +33,14 @@ src/CatEngine/AssetManager/AssetImporter.cpp
 src/CatEngine/AssetManager/Importers/AtlasImporter.cpp
 src/CatEngine/AssetManager/Importers/PrefabImporter.cpp
 src/CatEngine/AssetManager/Importers/TextureImporter.cpp
+src/CatEngine/AssetManager/Importers/FontImporter.cpp
 src/CatEngine/AssetManager/Importers/SceneImporter.cpp
 src/CatEngine/AssetManager/RuntimeAssetManager.cpp
 src/CatEngine/AssetManager/AssetManagerBase.cpp
 src/CatEngine/AssetManager/AssetTypeInfo.cpp
 src/CatEngine/AssetManager/EditorAssetManager.cpp
+src/CatEngine/AssetManager/Assets/Fonts/Fonts.cpp
+src/CatEngine/AssetManager/Assets/Fonts/TextLayout.cpp
 src/CatEngine/AssetManager/Assets/Fonts/FontBaker.cpp
 src/CatEngine/AssetManager/Assets/TextureAtlas/AtlasSerializer.cpp
 src/CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.cpp

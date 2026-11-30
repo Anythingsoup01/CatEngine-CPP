@@ -70,6 +70,19 @@ public:
   bool DeserializeAssetRegistry();                // scans the asset directory and imports everything
   void RebuildAssetRegistry();                    // full wipe, then scan
 
+  // Engine assets: read-only assets shipped in Resources/ (currently Resources/Fonts/*.ttf|otf).
+  // They are not part of the project: no asset file is written, they never appear in
+  // GetAssetRegistry() or the asset browser, and they can't be deleted, edited or reimported.
+  // GetAsset, IsAssetHandleValid, GetAssetType and GetMetaData all resolve them.
+  // Handles come from the file's path, so they stay the same across sessions and projects.
+  void LoadEngineAssets();
+  bool IsEngineAsset(AssetHandle handle) const { return m_EngineRegistry.contains(handle); }
+  const AssetRegistry &GetEngineAssetRegistry() const { return m_EngineRegistry; }
+  std::vector<AssetHandle> GetEngineFonts() const;  // sorted by name
+  // Resources/Fonts/Default.* if present, else the first engine font, else 0.
+  AssetHandle GetDefaultFont() const { return m_DefaultFont; }
+  static AssetHandle EngineAssetHandle(const std::filesystem::path &resourcePath);
+
 private:
   bool CommitImport(AssetHandle handle, const Ref<Asset> &asset, const Asset::MetaData &metaData,
                     bool isReimport = false);
@@ -84,6 +97,10 @@ private:
   AssetVersionMap m_VersionFloor;  // highest version a handle ever had; survives rebuilds
 
   std::unordered_map<AssetHandle, std::weak_ptr<Asset>> m_WorkingCopies;
+
+  AssetRegistry m_EngineRegistry;
+  AssetMap m_LoadedEngineAssets;
+  AssetHandle m_DefaultFont = 0;
 
   Capybara::FileWatcher m_FileWatcher;
 };

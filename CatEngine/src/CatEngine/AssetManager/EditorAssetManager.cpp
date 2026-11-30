@@ -76,7 +76,20 @@ void EditorAssetManager::Poll() {
 }
 
 Ref<Asset> EditorAssetManager::GetAsset(AssetHandle handle) {
-  if (!IsAssetHandleValid(handle))
+  if (auto engine = m_EngineRegistry.find(handle); engine != m_EngineRegistry.end()) {
+    if (auto it = m_LoadedEngineAssets.find(handle); it != m_LoadedEngineAssets.end())
+      return it->second;
+    Ref<Asset> asset = AssetImporter::ImportAsset(handle, (const Asset::MetaData &)engine->second);
+    if (!asset) {
+      ConsoleError("Failed to load engine asset '" + engine->second.AssetName + "'");
+      return nullptr;
+    }
+    asset->m_Handle = handle;
+    m_LoadedEngineAssets[handle] = asset;
+    return asset;
+  }
+
+  if (!m_AssetRegistry.contains(handle))
     return nullptr;
 
   if (auto it = m_LoadedAssets.find(handle); it != m_LoadedAssets.end() && it->second)
@@ -92,17 +105,21 @@ Ref<Asset> EditorAssetManager::GetAsset(AssetHandle handle) {
 }
 
 bool EditorAssetManager::IsAssetHandleValid(AssetHandle handle) const {
-  return m_AssetRegistry.contains(handle);
+  return m_AssetRegistry.contains(handle) || m_EngineRegistry.contains(handle);
 }
 
 bool EditorAssetManager::IsAssetLoaded(AssetHandle handle) const {
+  if (m_LoadedEngineAssets.contains(handle))
+    return true;
   auto it = m_LoadedAssets.find(handle);
   return it != m_LoadedAssets.end() && it->second;
 }
 
 AssetType EditorAssetManager::GetAssetType(AssetHandle handle) const {
-  auto it = m_AssetRegistry.find(handle);
-  return it != m_AssetRegistry.end() ? it->second.Type : AssetType::None;
+  if (auto it = m_AssetRegistry.find(handle); it != m_AssetRegistry.end())
+    return it->second.Type;
+  auto engine = m_EngineRegistry.find(handle);
+  return engine != m_EngineRegistry.end() ? engine->second.Type : AssetType::None;
 }
 
 AssetHandle EditorAssetManager::GetAssetHandle(const uint32_t &fileHash) const {
@@ -153,7 +170,7 @@ AssetHandle EditorAssetManager::ImportAssetFromDisk(const AssetHandle &handle, c
 }
 
 bool EditorAssetManager::Reimport(AssetHandle handle) {
-  if (!IsAssetHandleValid(handle))
+  if (!m_AssetRegistry.contains(handle)) // engine assets are read-only
     return false;
 
   const Asset::MetaData metaData = m_AssetRegistry.at(handle); // copy: the commit rewrites the entry
@@ -173,7 +190,7 @@ bool EditorAssetManager::Reimport(AssetHandle handle) {
 }
 
 AssetHandle EditorAssetManager::ReloadAssetWithNewMetaData(const AssetHandle &handle, const Asset::MetaData &metaData) {
-  if (!IsAssetHandleValid(handle))
+  if (!m_AssetRegistry.contains(handle))
     return 0;
 
   const Asset::MetaData previous = m_AssetRegistry.at(handle);
@@ -212,7 +229,7 @@ bool EditorAssetManager::ReloadAssetFromDisk(const std::filesystem::path &assetF
 }
 
 void EditorAssetManager::DeleteAsset(AssetHandle handle, bool deleteSource, bool retainSceneFocus) {
-  if (!IsAssetHandleValid(handle))
+  if (!m_AssetRegistry.contains(handle))
     return;
 
   const Asset::MetaData metaData = m_AssetRegistry.at(handle); // copy: erased below
@@ -238,14 +255,20 @@ void EditorAssetManager::DeleteAsset(AssetHandle handle, bool deleteSource, bool
 
 const Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) const {
   static Asset::MetaData s_Null;
-  auto it = m_AssetRegistry.find(handle);
-  return it != m_AssetRegistry.end() ? it->second : s_Null;
+  if (auto it = m_AssetRegistry.find(handle); it != m_AssetRegistry.end())
+    return it->second;
+  auto engine = m_EngineRegistry.find(handle);
+  return engine != m_EngineRegistry.end() ? engine->second : s_Null;
 }
 
 Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) {
   static Asset::MetaData s_Null;
-  auto it = m_AssetRegistry.find(handle);
-  return it != m_AssetRegistry.end() ? it->second : s_Null;
+  if (auto it = m_AssetRegistry.find(handle); it != m_AssetRegistry.end())
+    return it->second;
+  // Engine entries are read-only in practice: every path that applies edited metadata
+  // (ReloadAssetWithNewMetaData, Reimport, SaveAsset) ignores engine handles.
+  auto engine = m_EngineRegistry.find(handle);
+  return engine != m_EngineRegistry.end() ? engine->second : s_Null;
 }
 
 const std::filesystem::path &EditorAssetManager::GetFilePath(AssetHandle handle) const {
@@ -273,7 +296,7 @@ void EditorAssetManager::MarkDirty(AssetHandle handle) {
 }
 
 bool EditorAssetManager::SaveAsset(AssetHandle handle) {
-  if (!IsAssetHandleValid(handle))
+  if (!m_AssetRegistry.contains(handle))
     return false;
 
   Ref<Asset> source = GetSaveSource(handle);
@@ -353,6 +376,8 @@ void EditorAssetManager::SerializeAsset(const AssetHandle &handle) {
 }
 
 bool EditorAssetManager::DeserializeAssetRegistry() {
+  LoadEngineAssets();
+
   std::vector<std::filesystem::path> assetFiles;
   std::error_code ec;
   for (const auto &entry : std::filesystem::recursive_directory_iterator(AssetRoot(), ec))
@@ -421,6 +446,61 @@ bool EditorAssetManager::CommitImport(AssetHandle handle, const Ref<Asset> &asse
   m_LoadedAssets[handle] = asset;
   m_AssetRegistry[handle] = metaData;
   return true;
+}
+
+AssetHandle EditorAssetManager::EngineAssetHandle(const std::filesystem::path &resourcePath) {
+  // Tagged in the top bits so it can't realistically collide with a random project handle.
+  const uint32_t hash = Hash::GenerateFNVHash(resourcePath.lexically_normal().generic_string());
+  return AssetHandle((0xCA7Eull << 48) | hash);
+}
+
+void EditorAssetManager::LoadEngineAssets() {
+  m_EngineRegistry.clear();
+  m_LoadedEngineAssets.clear();
+  m_DefaultFont = 0;
+
+  const std::filesystem::path fontDir = "Resources/Fonts"; // relative to the working directory, like shaders and icons
+  const AssetTypeInfo *fontType = AssetTypes::Get(AssetType::Font);
+  std::error_code ec;
+  if (!fontType || !std::filesystem::is_directory(fontDir, ec))
+    return;
+
+  std::vector<std::filesystem::path> fonts;
+  for (const auto &entry : std::filesystem::directory_iterator(fontDir, ec)) {
+    if (!entry.is_regular_file())
+      continue;
+    const std::string ext = AssetTypes::NormalizeExtension(entry.path().extension().string());
+    if (std::find(fontType->SourceExtensions.begin(), fontType->SourceExtensions.end(), ext) !=
+        fontType->SourceExtensions.end())
+      fonts.push_back(entry.path());
+  }
+  std::sort(fonts.begin(), fonts.end());
+
+  for (const auto &path : fonts) {
+    const AssetHandle handle = EngineAssetHandle(path);
+    Asset::MetaData meta;
+    meta.Type = AssetType::Font;
+    meta.AssetName = path.stem().string();
+    // Absolute, so importers that join it onto the asset directory still resolve it.
+    meta.SourceFilePath = std::filesystem::absolute(path).lexically_normal();
+    meta.FilePath.clear(); // no asset file on disk
+    m_EngineRegistry[handle] = std::move(meta);
+
+    // An explicit Default.* wins; otherwise the first font alphabetically.
+    if (!m_DefaultFont || path.stem() == "Default")
+      m_DefaultFont = handle;
+  }
+}
+
+std::vector<AssetHandle> EditorAssetManager::GetEngineFonts() const {
+  std::vector<AssetHandle> out;
+  for (const auto &[handle, meta] : m_EngineRegistry)
+    if (meta.Type == AssetType::Font)
+      out.push_back(handle);
+  std::sort(out.begin(), out.end(), [&](AssetHandle a, AssetHandle b) {
+    return m_EngineRegistry.at(a).AssetName < m_EngineRegistry.at(b).AssetName;
+  });
+  return out;
 }
 
 Ref<Asset> EditorAssetManager::GetSaveSource(AssetHandle h) const {

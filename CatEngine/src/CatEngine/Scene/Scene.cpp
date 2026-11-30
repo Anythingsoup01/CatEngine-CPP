@@ -6,6 +6,8 @@
 #include "Entity.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/Fonts/Fonts.h"
+#include "CatEngine/AssetManager/Assets/Fonts/TextLayout.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
 #include "CatEngine/Physics/Physics2D.h"
@@ -125,6 +127,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     RectTransformComponent,
     ButtonVisualComponent,
     PanelComponent,
+    TextComponent,
     CanvasComponent,
     CanvasGroupComponent,
     SelectableComponent,
@@ -651,7 +654,8 @@ Entity Scene::PickUI(const glm::vec2 &p) {
     if (!r || p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
       continue;
     Entity e = GetEntityByUUID(it->Entity);
-    if (e && (e.HasComponent<PanelComponent>() || e.HasComponent<ButtonVisualComponent>()))
+    if (e && (e.HasComponent<PanelComponent>() || e.HasComponent<ButtonVisualComponent>() ||
+              e.HasComponent<TextComponent>()))
       return e;
   }
   return {};
@@ -755,6 +759,8 @@ void Scene::DrawUIList(const glm::mat4 &toWorld) {
       const auto &b = e.GetComponent<ButtonVisualComponent>();
       DrawUIQuad(*rect, b.NormalColor * tint, ResolveSpriteFrame(b.Texture, b.Atlas, b.AtlasRegion), id, toWorld);
     }
+    if (e.HasComponent<TextComponent>()) // after the backgrounds, so a label sits on its panel/button
+      DrawUIText(*rect, e.GetComponent<TextComponent>(), item.Scale, tint, id, toWorld);
   }
 }
 
@@ -832,6 +838,48 @@ void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const S
       glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
 
   Renderer2D::DrawQuad(transform, frame, color, 1.0f, entityID);
+}
+
+// The text's font, or the engine default when it has none (or the handle no longer resolves).
+static Ref<Font> ResolveFont(AssetHandle handle) {
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  if (handle != 0 && assetManager->GetAssetType(handle) == AssetType::Font)
+    if (Ref<Font> font = std::static_pointer_cast<Font>(assetManager->GetAsset(handle)))
+      return font;
+  const AssetHandle fallback = assetManager->GetDefaultFont();
+  return fallback ? std::static_pointer_cast<Font>(assetManager->GetAsset(fallback)) : nullptr;
+}
+
+void Scene::DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
+                       const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld) {
+  if (text.Text.empty())
+    return;
+  Ref<Font> font = ResolveFont(text.Font);
+  if (!font || !font->GetAtlasTexture())
+    return;
+
+  // Rects are already in canvas-scaled pixels, so sizes in canvas units scale the same way.
+  TextLayoutSettings settings;
+  settings.FontSize = text.FontSize * canvasScale;
+  settings.BoxSize = rect.Max - rect.Min;
+  settings.Alignment = text.Alignment;
+  settings.VerticalAlignment = text.VerticalAlignment;
+  settings.Wrap = text.Wrap;
+  settings.LineSpacing = text.LineSpacing;
+  settings.CharacterSpacing = text.CharacterSpacing * canvasScale;
+
+  const TextLayoutResult layout = LayoutText(*font, text.Text, settings);
+  const glm::vec4 color = text.Color * tint;
+  const Ref<Texture2D> &atlas = font->GetAtlasTexture();
+
+  for (const PositionedGlyph &g : layout.Glyphs) {
+    const glm::vec2 size = g.Max - g.Min;
+    const glm::vec2 center = rect.Min + (g.Min + g.Max) * 0.5f;
+    const glm::mat4 transform = canvasToWorld *
+                                glm::translate(glm::mat4(1.0f), glm::vec3(center, 0.0f)) *
+                                glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
+    Renderer2D::DrawQuad(transform, atlas, g.UVMin, g.UVMax, color, 1.0f, entityID);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -966,7 +1014,24 @@ Entity Scene::CreateButton(UUID parent) {
   // RectTransform defaults (centered, 160x48) match Unity's default button size.
   button.AddComponent<ButtonVisualComponent>();
   button.AddComponent<SelectableComponent>();
+
+  // A centred label that fills the button (tinted with it when the Selectable tints children).
+  Entity label = CreateUIElement("Text", button);
+  auto &rt = label.GetComponent<RectTransformComponent>();
+  rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
+  rt.Size = {0.0f, 0.0f};
+  auto &text = label.AddComponent<TextComponent>();
+  text.Text = "Button";
+  text.Alignment = TextAlignment::Center;
+  text.VerticalAlignment = TextVerticalAlignment::Middle;
   return button;
+}
+
+Entity Scene::CreateText(UUID parent) {
+  Entity parentEntity = GetEntityByUUID(parent);
+  Entity text = CreateUIElement("Text", parentEntity);
+  text.AddComponent<TextComponent>();
+  return text;
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,28 +1078,38 @@ void Scene::DeleteRuntimeEntities() {
 }
 
 void Scene::DeleteEditTimeEntity(Entity entity) {
-  auto &rc = entity.GetComponent<RelationshipComponent>();
-  if (rc.Parent != 0) {
-    UUID rootID = rc.Parent;
-    // Look for parent PrefabLinkComponent
-    while (rootID != 0) {
-      Entity parent = entity.GetScene()->GetEntityByUUID(rootID);
-      auto &prc = parent.GetComponent<RelationshipComponent>();
-      if (parent.HasComponent<PrefabLinkComponent>()) {
-        auto &plc = parent.GetComponent<PrefabLinkComponent>();
-        std::string name = entity.GetComponent<NameComponent>().Name;
-        plc.DeletedEntities.push_back(name);
-        break;
-      }
-      rootID = prc.Parent;
+  if (!entity || !m_Registry.valid(entity))
+    return;
+
+  // Copied out: destroying children can move this entity's components in the registry,
+  // so no reference into it survives past this point.
+  const UUID entityID = entity.GetUUID();
+  const UUID parentID = entity.GetComponent<RelationshipComponent>().Parent;
+  const std::vector<UUID> children = entity.GetComponent<RelationshipComponent>().Children;
+
+  // Record the deletion on the nearest prefab instance root, if any.
+  UUID rootID = parentID;
+  for (int guard = 0; rootID != 0 && guard < 256; ++guard) {
+    Entity ancestor = GetEntityByUUID(rootID);
+    if (!ancestor)
+      break;
+    if (ancestor.HasComponent<PrefabLinkComponent>()) {
+      ancestor.GetComponent<PrefabLinkComponent>().DeletedEntities.push_back(entity.GetComponent<NameComponent>().Name);
+      break;
     }
+    rootID = ancestor.GetComponent<RelationshipComponent>().Parent;
   }
 
-  for (auto &child : rc.Children) {
+  for (UUID child : children)
     DeleteEditTimeEntity(GetEntityByUUID(child));
+
+  // Unlink from the parent. Leaving the ID in its Children made the next save serialize a
+  // destroyed entity and crash.
+  if (Entity parent = GetEntityByUUID(parentID)) {
+    auto &siblings = parent.GetComponent<RelationshipComponent>().Children;
+    siblings.erase(std::remove(siblings.begin(), siblings.end(), entityID), siblings.end());
   }
 
-  UUID entityID = entity.GetUUID();
   m_EntityMap.erase(entityID);
   m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), entityID), m_RootEntities.end());
   m_Registry.destroy(entity);
@@ -1044,8 +1119,10 @@ void Scene::DeleteEntity(Entity entity) {
   if (m_IsRunning) {
     DeleteRuntimeEntity(entity);
   } else {
-    m_SceneCommandQueue.push_back([this, entity]() {
-      DeleteEditTimeEntity(entity);
+    // By UUID: the same entity can be queued twice, and the second run must find nothing.
+    const UUID id = entity.GetUUID();
+    m_SceneCommandQueue.push_back([this, id]() {
+      DeleteEditTimeEntity(GetEntityByUUID(id));
     });
   }
 
@@ -1321,6 +1398,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     RectTransformComponent,
     ButtonVisualComponent,
     PanelComponent,
+    TextComponent,
     CanvasComponent,
     CanvasGroupComponent,
     SelectableComponent
@@ -1349,6 +1427,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         RectTransformComponent,
         ButtonVisualComponent,
         PanelComponent,
+        TextComponent,
         CanvasComponent,
         CanvasGroupComponent,
         SelectableComponent
@@ -1579,6 +1658,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       RectTransformComponent,
       ButtonVisualComponent,
       PanelComponent,
+      TextComponent,
       CanvasComponent,
       CanvasGroupComponent,
       SelectableComponent
@@ -1599,6 +1679,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       RectTransformComponent,
       ButtonVisualComponent,
       PanelComponent,
+      TextComponent,
       CanvasComponent,
       CanvasGroupComponent,
       SelectableComponent
@@ -1642,6 +1723,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<RectTransformComponent>();
   removeIfMissingOnPrefab.template operator()<ButtonVisualComponent>();
   removeIfMissingOnPrefab.template operator()<PanelComponent>();
+  removeIfMissingOnPrefab.template operator()<TextComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasGroupComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
@@ -1850,6 +1932,9 @@ void Scene::OnComponentAdded<ButtonVisualComponent>(Entity entity, ButtonVisualC
 
 template <>
 void Scene::OnComponentAdded<PanelComponent>(Entity entity, PanelComponent &component) {}
+
+template <>
+void Scene::OnComponentAdded<TextComponent>(Entity entity, TextComponent &component) {}
 
 template <>
 void Scene::OnComponentAdded<CanvasComponent>(Entity entity, CanvasComponent &component) {}

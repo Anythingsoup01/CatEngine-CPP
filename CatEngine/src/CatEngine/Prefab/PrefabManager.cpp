@@ -55,6 +55,7 @@ using PrefabComponents = ComponentGroup<
     CanvasComponent,
     CanvasGroupComponent,
     PanelComponent,
+    TextComponent,
     ButtonVisualComponent,
     SelectableComponent,
     EventSystemComponent>;
@@ -188,11 +189,16 @@ void PrefabManager::ApplyOverridesToPrefab(const AssetHandle &prefabID, Entity r
 
   SyncPrefabEntityFromSceneRecursive(prefabRoot, rootSceneEntity, true);
   ClearInstanceOverrideFlagsRecursive(rootSceneEntity);
+  // The sync copied whole components, flags included, so the prefab's own copies would be
+  // saved still marked as overrides (and show 'P' when the prefab is opened).
+  ClearInstanceOverrideFlagsRecursive(prefabRoot);
 
   // Save updated prefab asset & bump LastUpdated metadata so other instances don't re-pull stale state
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   Asset::MetaData &metaData = assetManager->GetMetaData(prefabID);
-  PrefabSerializer::Serialize(metaData.SourceFilePath, prefab);
+  // SourceFilePath is relative to the asset directory; on its own it resolved against the
+  // working directory and the prefab file was never updated.
+  PrefabSerializer::Serialize(std::filesystem::absolute(Project::GetAssetDirectory() / metaData.SourceFilePath), prefab);
 
   Project::GetActive()->GetEditorAssetManager()->SerializeAsset(prefabID);
 
@@ -213,6 +219,7 @@ void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, s
   AddIfDirty<CanvasComponent>(entity, outDirty, "Canvas");
   AddIfDirty<CanvasGroupComponent>(entity, outDirty, "Canvas Group");
   AddIfDirty<PanelComponent>(entity, outDirty, "Panel");
+  AddIfDirty<TextComponent>(entity, outDirty, "Text");
   AddIfDirty<ButtonVisualComponent>(entity, outDirty, "Button");
   AddIfDirty<SelectableComponent>(entity, outDirty, "Selectable");
   AddIfDirty<EventSystemComponent>(entity, outDirty, "Event Listener");
@@ -281,26 +288,30 @@ void PrefabManager::SyncPrefabEntityFromSceneRecursive(Entity dstPrefabEntity, E
   CopyComponentsToPrefabEntity(dstPrefabEntity, srcSceneEntity, isRoot);
 
   Scene *prefabScene = dstPrefabEntity.GetScene();
-  auto &dstRel = dstPrefabEntity.GetComponent<RelationshipComponent>();
-  auto &srcRel = srcSceneEntity.GetComponent<RelationshipComponent>();
+
+  // Copies, not references: creating a prefab child below adds components to the prefab
+  // scene's registry, which can reallocate its RelationshipComponent storage. Holding
+  // `auto &dstRel` across that wrote through freed memory when a new entity was applied.
+  const std::vector<UUID> srcChildren = srcSceneEntity.GetComponent<RelationshipComponent>().Children;
+  std::vector<UUID> unmatchedPrefabChildren = dstPrefabEntity.GetComponent<RelationshipComponent>().Children;
 
   std::vector<UUID> updatedPrefabChildren;
-  updatedPrefabChildren.reserve(srcRel.Children.size());
+  updatedPrefabChildren.reserve(srcChildren.size());
 
-  std::vector<UUID> unmatchedPrefabChildren = dstRel.Children;
-
-  for (UUID srcChildUUID : srcRel.Children) {
+  for (UUID srcChildUUID : srcChildren) {
     Entity srcChild = srcSceneEntity.GetScene()->GetEntityByUUID(srcChildUUID);
     if (!srcChild)
       continue;
 
-    const std::string &srcChildName = srcChild.GetComponent<TagComponent>().Tag;
+    // By name (NameComponent). The Tag defaults to "None" on every entity, so matching on it
+    // paired children up arbitrarily and named new prefab children "None".
+    const std::string srcChildName = srcChild.GetName();
 
     // Match an existing prefab child by name first
     UUID matchedPrefabChildUUID = 0;
     for (auto it = unmatchedPrefabChildren.begin(); it != unmatchedPrefabChildren.end(); ++it) {
       Entity candidate = prefabScene->GetEntityByUUID(*it);
-      if (candidate && candidate.GetComponent<TagComponent>().Tag == srcChildName) {
+      if (candidate && candidate.GetName() == srcChildName) {
         matchedPrefabChildUUID = *it;
         unmatchedPrefabChildren.erase(it);
         break;
@@ -329,7 +340,7 @@ void PrefabManager::SyncPrefabEntityFromSceneRecursive(Entity dstPrefabEntity, E
     }
   }
 
-  dstRel.Children = std::move(updatedPrefabChildren);
+  dstPrefabEntity.GetComponent<RelationshipComponent>().Children = std::move(updatedPrefabChildren);
 }
 
 void PrefabManager::ClearInstanceOverrideFlagsRecursive(Entity current) {

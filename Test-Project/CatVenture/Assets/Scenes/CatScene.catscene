@@ -483,7 +483,7 @@ Entities:
       PrefabAdded: false
     PrefabLinkComponent:
       PrefabID: 9561738718146454690
-      LastKnownVersion: 2
+      LastKnownVersion: 12
       PrefabDirty: false
     TransformComponent:
       LocalPosition: [0, 0, 0]
@@ -584,16 +584,16 @@ Entities:
             AnchorMin: [0.5, 0.5]
             AnchorMax: [0.5, 0.5]
             Pivot: [0.5, 0.5]
-            Position: [195.830353, -140.032425]
-            Size: [160, 158]
+            Position: [50.478775, -189.223938]
+            Size: [150, 75]
             Rotation: 0
             PrefabDirty: true
           ButtonVisualComponent:
             NormalColor: [1, 1, 1, 1]
-            Texture: 15721212057771476663
+            Texture: 0
             RaycastTarget: true
-            Atlas: 17301309729844006662
-            AtlasRegion: Sprite_34
+            Atlas: 0
+            AtlasRegion: ""
             PrefabDirty: true
           SelectableComponent:
             Interactable: true
@@ -610,7 +610,55 @@ Entities:
           RelationshipComponent:
             ParentID: 17616593358168771004
             Children:
-              []
+              - Entity: 6716607825535147471
+                TagComponent:
+                  Tag: None
+                  PrefabDirty: false
+                LayerComponent:
+                  Layer: Default
+                  PrefabDirty: false
+                NameComponent:
+                  Name: Text
+                  PrefabDirty: false
+                ObjectStateComponent:
+                  Locked: false
+                  SelfLocked: false
+                  HierarchyLocked: false
+                  Active: true
+                  SelfActive: true
+                  HierarchyActive: true
+                  PrefabDirty: false
+                  PrefabAdded: false
+                TransformComponent:
+                  LocalPosition: [0, 0, 0]
+                  LocalRotation: [0, -0, 0]
+                  LocalScale: [1, 1, 1]
+                  PrefabDirty: false
+                RectTransformComponent:
+                  AnchorPreset: 4
+                  AnchorMin: [0.5, 0.5]
+                  AnchorMax: [0.5, 0.5]
+                  Pivot: [0.5, 0.5]
+                  Position: [0, 0]
+                  Size: [150.000031, 74.9999847]
+                  Rotation: 0
+                  PrefabDirty: true
+                TextComponent:
+                  Text: New Text
+                  Font: 14591099846610057756
+                  FontSize: 24
+                  Color: [0.200000003, 0.200000003, 0.200000003, 1]
+                  Alignment: 1
+                  VerticalAlignment: 1
+                  Wrap: true
+                  LineSpacing: 1
+                  CharacterSpacing: 0
+                  RaycastTarget: false
+                  PrefabDirty: true
+                RelationshipComponent:
+                  ParentID: 833875378839514167
+                  Children:
+                    []
   - Entity: 11586378939457197204
     TagComponent:
       Tag: None

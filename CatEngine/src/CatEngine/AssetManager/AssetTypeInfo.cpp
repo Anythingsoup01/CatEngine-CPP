@@ -9,6 +9,8 @@
 #include "Importers/SceneImporter.h"
 #include "Importers/TextureImporter.h"
 
+#include "CatEngine/Prefab/PrefabManager.h"
+
 #include "CatEngine/Core/Formatter.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
@@ -140,8 +142,37 @@ void AssetTypes::RegisterBuiltins() {
     t.EditorOwnsSource = true;
     t.Import = PrefabImporter::ImportPrefab;
     t.ConstImport = PrefabImporter::ConstImportPrefab;
+    // While a prefab is open in the editor, its working copy is a plain Scene registered under
+    // the prefab's handle, so both shapes arrive here. Casting a Scene to Prefab crashed the save.
     t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
-      return PrefabSerializer::Serialize(absPath, std::static_pointer_cast<Prefab>(asset));
+      if (!asset)
+        return false;
+      // Saving makes this the prefab's new baseline, so override markers ('P' in the inspector)
+      // are cleared first: in memory for the open view, and so they are written as false.
+      if (asset->GetType() == AssetType::Prefab) {
+        Ref<Prefab> prefab = std::static_pointer_cast<Prefab>(asset);
+        if (Ref<Scene> scene = prefab->GetScene(); scene && !scene->GetRootEntities().empty())
+          if (Entity root = scene->GetEntityByUUID(scene->GetRootEntities()[0]))
+            PrefabManager::Get().ClearInstanceOverrideFlagsRecursive(root);
+        return PrefabSerializer::Serialize(absPath, prefab);
+      }
+      if (asset->GetType() == AssetType::Scene) {
+        Ref<Scene> scene = std::static_pointer_cast<Scene>(asset);
+        const auto &roots = scene->GetRootEntities();
+        if (roots.empty()) {
+          CE_API_ERROR("Prefab '{}' has no root entity to save.", absPath.string());
+          return false;
+        }
+        if (roots.size() > 1)
+          CE_API_WARN("Prefab '{}' has {} root entities; only the first is saved.", absPath.string(), roots.size());
+        Entity root = scene->GetEntityByUUID(roots[0]);
+        if (!root)
+          return false;
+        PrefabManager::Get().ClearInstanceOverrideFlagsRecursive(root);
+        return PrefabSerializer::Serialize(absPath, nullptr, root);
+      }
+      CE_API_ERROR("Cannot save a {} as a prefab.", AssetTypeToString(asset->GetType()));
+      return false;
     };
     t.WriteMeta = nullptr;
     t.ReadMeta = nullptr;
@@ -160,6 +191,10 @@ void AssetTypes::RegisterBuiltins() {
     t.Import = SceneImporter::ImportScene;
     t.ConstImport = SceneImporter::ConstImportScene;
     t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      if (!asset || asset->GetType() != AssetType::Scene) {
+        CE_API_ERROR("Cannot save a {} as a scene.", asset ? AssetTypeToString(asset->GetType()) : "null asset");
+        return false;
+      }
       return SceneSerializer::Serialize(absPath, std::static_pointer_cast<Scene>(asset));
     };
     t.WriteMeta = nullptr;

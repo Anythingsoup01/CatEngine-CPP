@@ -25,6 +25,7 @@
 #include "UI/PanelComponent.h"
 #include "UI/RectTransformComponent.h"
 #include "UI/SelectableComponent.h"
+#include "UI/TextComponent.h"
 
 namespace CatEngine {
 
@@ -35,7 +36,7 @@ using AllComponents = ComponentGroup<
     CameraComponent, SpriteRendererComponent, CircleRendererComponent,
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
-    ButtonVisualComponent, PanelComponent, CanvasComponent, CanvasGroupComponent,
+    ButtonVisualComponent, PanelComponent, TextComponent, CanvasComponent, CanvasGroupComponent,
     EventSystemComponent, SelectableComponent>;
 
 template <typename T> const char *ComponentToString() { return "NULL"; }

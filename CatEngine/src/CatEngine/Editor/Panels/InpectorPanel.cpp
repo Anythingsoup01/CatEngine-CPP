@@ -6,6 +6,7 @@
 #include "SceneHierarchyPanel.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/Fonts/Fonts.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/AtlasSerializer.h"
 #include "CatEngine/Core/Application.h"
@@ -117,7 +118,8 @@ void AddComponentWithDependencies(Entity e) {
   } else if constexpr (std::is_same_v<T, ButtonVisualComponent>) {
     EnsureRectTransform(e, false);
     EnsureComponent<SelectableComponent>(e); // a button that can't be hovered or clicked is useless
-  } else if constexpr (std::is_same_v<T, SelectableComponent>) {
+  } else if constexpr (std::is_same_v<T, SelectableComponent> ||
+                       std::is_same_v<T, TextComponent>) {
     EnsureRectTransform(e, false);
   } else if constexpr (std::is_same_v<T, BoxCollider2DComponent> ||
                        std::is_same_v<T, CircleCollider2DComponent>) {
@@ -196,6 +198,7 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
             DisplayAddComponentEntry<CanvasComponent>("Canvas");
             DisplayAddComponentEntry<CanvasGroupComponent>("Canvas Group");
             DisplayAddComponentEntry<PanelComponent>("Panel");
+            DisplayAddComponentEntry<TextComponent>("Text");
             DisplayAddComponentEntry<ButtonVisualComponent>("Button");
             DisplayAddComponentEntry<SelectableComponent>("Selectable");
             DisplayAddComponentEntry<EventSystemComponent>("Event System");
@@ -555,6 +558,10 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
     }
     case AssetType::Prefab: {
       DrawPrefabAsset(asset, handle);
+      break;
+    }
+    case AssetType::Font: {
+      DrawFontAsset(asset, handle);
       break;
     }
     default:
@@ -1008,6 +1015,213 @@ void InspectorPanel::DrawPrefabAsset(const Ref<Asset> &asset, const AssetHandle 
 
     assetManager->ReloadAssetWithNewMetaData(handle, s_PrefabMetaDataBuffer);
     s_PrefabMetaDataBuffer = assetManager->GetMetaData(handle);
+  }
+  ImGui::EndDisabled();
+}
+
+// Draws a line of text with a font's own glyphs, so the preview is exactly what the bake produced.
+// Returns the height used.
+static float DrawFontSample(const Font &font, const std::string &text, float drawnSize, ImU32 color) {
+  const Ref<Texture2D> &atlas = font.GetAtlasTexture();
+  if (!atlas)
+    return 0.0f;
+
+  const float scale = font.ScaleFor(drawnSize);
+  const float lineHeight = font.GetLineHeight() * scale;
+  const float availWidth = ImGui::GetContentRegionAvail().x;
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  const ImTextureID tex = (ImTextureID)(uint64_t)atlas->GetRendererID();
+
+  float penX = origin.x;
+  float baseline = origin.y + font.GetAscent() * scale;
+  int lines = 1;
+  for (size_t i = 0; i < text.size();) {
+    const uint32_t cp = Font::NextCodepoint(text, i);
+    if (cp == '\n') {
+      penX = origin.x;
+      baseline += lineHeight;
+      ++lines;
+      continue;
+    }
+    const FontGlyph *g = font.GetGlyphOrFallback(cp);
+    if (!g)
+      continue;
+    if (penX + g->Advance * scale > origin.x + availWidth && penX > origin.x) { // wrap
+      penX = origin.x;
+      baseline += lineHeight;
+      ++lines;
+    }
+    if (g->Size.x > 0.0f && g->Size.y > 0.0f) {
+      // Glyph quads are Y up from the pen; the screen is Y down.
+      const ImVec2 p0(penX + g->Offset.x * scale, baseline - (g->Offset.y + g->Size.y) * scale);
+      const ImVec2 p1(p0.x + g->Size.x * scale, p0.y + g->Size.y * scale);
+      dl->AddImage(tex, p0, p1, ImVec2(g->UVMin.x, g->UVMax.y), ImVec2(g->UVMax.x, g->UVMin.y), color);
+    }
+    penX += g->Advance * scale;
+  }
+
+  const float height = lineHeight * (float)lines;
+  ImGui::Dummy(ImVec2(availWidth, height));
+  return height;
+}
+
+void InspectorPanel::DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  static std::vector<const char *> s_Charsets = {
+    "Basic Latin", "Latin-1", "Latin Extended", "Greek", "Cyrillic",
+  };
+
+  Ref<Font> font = std::static_pointer_cast<Font>(asset);
+  if (!font)
+    return;
+
+  auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  const bool isEngineFont = assetManager->IsEngineAsset(handle);
+  Asset::MetaData currentMetaData = assetManager->GetMetaData(handle);
+
+  static AssetHandle s_TrackedFontHandle = 0;
+  static Asset::MetaData s_FontMetaDataBuffer;
+  static std::string s_SampleText = "The quick brown fox jumps over the lazy dog";
+  static float s_SampleSize = 32.0f;
+  static bool s_SampleOnLight = false;
+
+  if (s_TrackedFontHandle != handle || s_FontMetaDataBuffer.FilePath != currentMetaData.FilePath) {
+    s_TrackedFontHandle = handle;
+    s_FontMetaDataBuffer = currentMetaData;
+  }
+
+  ImGui::SeparatorText(isEngineFont ? "Font (Engine)" : "Font");
+  if (isEngineFont)
+    ImGui::TextDisabled("Built-in font from Resources/Fonts. Read-only.");
+
+  // ---- Editable ----
+  ImGui::BeginDisabled(isEngineFont);
+  ImGuiDraw::TextEdit("Name", s_FontMetaDataBuffer.AssetName);
+
+  ImGui::Spacing();
+  ImGui::SeparatorText("Bake Settings");
+  ImGuiDraw::Vec1("Pixel Size", s_FontMetaDataBuffer.FontPixelSize, 1.0f, 8.0f, 256.0f);
+  ImGuiDraw::Int1("Oversample", s_FontMetaDataBuffer.FontOversample, 1, 1, 4);
+  ImGuiDraw::Int1("Padding", s_FontMetaDataBuffer.FontPadding, 1, 0, 16);
+  ImGuiDraw::Combo("Charset", s_FontMetaDataBuffer.FontCharset, s_Charsets);
+  ImGui::EndDisabled();
+
+  // Drag widgets can be typed into past their range.
+  s_FontMetaDataBuffer.FontPixelSize = std::clamp(s_FontMetaDataBuffer.FontPixelSize, 8.0f, 256.0f);
+  s_FontMetaDataBuffer.FontOversample = std::clamp(s_FontMetaDataBuffer.FontOversample, 1, 4);
+  s_FontMetaDataBuffer.FontPadding = std::clamp(s_FontMetaDataBuffer.FontPadding, 0, 16);
+  s_FontMetaDataBuffer.FontCharset = std::clamp(s_FontMetaDataBuffer.FontCharset, 0, (int)FontCharset::Count - 1);
+
+  // ---- Information (from the current bake, not the buffer) ----
+  ImGui::Spacing();
+  ImGui::SeparatorText("Information");
+  ImGuiDraw::StaticString("Source File", s_FontMetaDataBuffer.SourceFilePath.generic_string());
+  const glm::ivec2 atlasSize = font->GetAtlasSize();
+  ImGuiDraw::StaticString("Atlas Size", std::to_string(atlasSize.x) + " x " + std::to_string(atlasSize.y));
+  ImGuiDraw::StaticInt("Glyphs", font->GetGlyphCount());
+  char metrics[96];
+  std::snprintf(metrics, sizeof(metrics), "%.1f / %.1f / %.1f", font->GetAscent(), font->GetDescent(),
+                font->GetLineHeight());
+  ImGuiDraw::StaticString("Asc / Desc / Line", metrics);
+
+  if (font->GetMissingCodepointCount() > 0)
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%d characters in the charset aren't in this font.",
+                       font->GetMissingCodepointCount());
+
+  // ---- Preview ----
+  ImGui::Spacing();
+  ImGui::SeparatorText("Preview");
+  ImGuiDraw::TextEdit("Sample", s_SampleText);
+  ImGuiDraw::Vec1("Sample Size", s_SampleSize, 1.0f, 6.0f, 128.0f);
+  s_SampleSize = std::clamp(s_SampleSize, 6.0f, 128.0f);
+  ImGuiDraw::CheckBox("Light Background", s_SampleOnLight);
+
+  // The atlas is white with coverage in alpha, so give it a backdrop that keeps it readable.
+  const ImU32 backdrop = s_SampleOnLight ? IM_COL32(235, 235, 235, 255) : IM_COL32(24, 24, 28, 255);
+  const ImU32 ink = s_SampleOnLight ? IM_COL32(20, 20, 20, 255) : IM_COL32(255, 255, 255, 255);
+  const ImVec2 pad(6.0f, 6.0f);
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+
+  {
+    // Background first: split the draw list so it lands under the glyphs drawn after it.
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(start.x + pad.x, start.y + pad.y));
+    ImGui::PushClipRect(start, ImVec2(start.x + ImGui::GetContentRegionAvail().x, start.y + 4096.0f), true);
+    ImGui::BeginGroup();
+    const float h = DrawFontSample(*font, s_SampleText, s_SampleSize, ink);
+    ImGui::EndGroup();
+    ImGui::PopClipRect();
+    dl->ChannelsSetCurrent(0);
+    const ImVec2 end(start.x + ImGui::GetContentRegionAvail().x, start.y + h + pad.y * 2.0f);
+    dl->AddRectFilled(start, end, backdrop, 4.0f);
+    dl->ChannelsMerge();
+    ImGui::SetCursorScreenPos(ImVec2(start.x, end.y));
+    ImGui::Dummy(ImVec2(0.0f, ImGui::GetStyle().ItemSpacing.y));
+  }
+
+  if (const Ref<Texture2D> &atlas = font->GetAtlasTexture(); atlas && atlasSize.x > 0 && atlasSize.y > 0) {
+    if (ImGui::TreeNodeEx("Atlas Texture", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+      const float availWidth = ImGui::GetContentRegionAvail().x;
+      const float previewWidth = std::clamp(availWidth, 64.0f, 384.0f);
+      const ImVec2 imageSize(previewWidth, previewWidth * (float)atlasSize.y / (float)atlasSize.x);
+      const float cursorX = ImGui::GetCursorPosX() + (availWidth - imageSize.x) * 0.5f;
+      if (cursorX > ImGui::GetCursorPosX())
+        ImGui::SetCursorPosX(cursorX);
+
+      ImGui::ImageWithBg((ImTextureID)(uint64_t)atlas->GetRendererID(), imageSize, {0, 1}, {1, 0},
+                         ImGui::ColorConvertU32ToFloat4(backdrop), ImGui::ColorConvertU32ToFloat4(ink));
+      ImGui::TreePop();
+    }
+  }
+
+  if (isEngineFont)
+    return; // nothing to apply
+
+  // ---- Dirty check, Revert / Apply ----
+  const bool settingsChanged =
+      (s_FontMetaDataBuffer.FontPixelSize != currentMetaData.FontPixelSize) ||
+      (s_FontMetaDataBuffer.FontOversample != currentMetaData.FontOversample) ||
+      (s_FontMetaDataBuffer.FontPadding != currentMetaData.FontPadding) ||
+      (s_FontMetaDataBuffer.FontCharset != currentMetaData.FontCharset);
+  const bool isDirty = settingsChanged || (s_FontMetaDataBuffer.AssetName != currentMetaData.AssetName);
+
+  if (settingsChanged)
+    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "Applying rebakes the font.");
+
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::Spacing();
+
+  float buttonWidth = 80.0f;
+  float spacing = ImGui::GetStyle().ItemSpacing.x;
+  float rightAlignX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - (buttonWidth * 2.0f + spacing);
+  if (rightAlignX > ImGui::GetCursorPosX())
+    ImGui::SetCursorPosX(rightAlignX);
+
+  ImGui::BeginDisabled(!isDirty);
+  if (ImGui::Button("Revert", ImVec2(buttonWidth, 0.0f))) {
+    s_FontMetaDataBuffer = currentMetaData;
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Apply", ImVec2(buttonWidth, 0.0f))) {
+    const std::filesystem::path assetRoot = std::filesystem::absolute(Project::GetAssetDirectory());
+
+    // Only the .catfontasset is renamed. The .ttf/.otf is the user's file and is left alone.
+    if (!s_FontMetaDataBuffer.FilePath.empty() && !s_FontMetaDataBuffer.AssetName.empty()) {
+      std::filesystem::path oldAssetAbs = std::filesystem::absolute(assetRoot / s_FontMetaDataBuffer.FilePath);
+      std::filesystem::path newAssetAbs = oldAssetAbs.parent_path() / (s_FontMetaDataBuffer.AssetName + ".catfontasset");
+
+      if (oldAssetAbs != newAssetAbs && std::filesystem::exists(oldAssetAbs) && !std::filesystem::exists(newAssetAbs)) {
+        std::filesystem::rename(oldAssetAbs, newAssetAbs);
+        s_FontMetaDataBuffer.FilePath = std::filesystem::relative(newAssetAbs, assetRoot);
+      }
+    }
+
+    // Reimports, which rebakes with the new settings. A failed bake keeps the old font loaded.
+    assetManager->ReloadAssetWithNewMetaData(handle, s_FontMetaDataBuffer);
+    s_FontMetaDataBuffer = assetManager->GetMetaData(handle);
   }
   ImGui::EndDisabled();
 }

@@ -44,6 +44,7 @@ bool EventSystem::IsPressed(UUID id) const {
 bool EventSystem::IsRaycastTarget(Entity e) {
   if (e.HasComponent<PanelComponent>() && e.GetComponent<PanelComponent>().RaycastTarget) return true;
   if (e.HasComponent<ButtonVisualComponent>() && e.GetComponent<ButtonVisualComponent>().RaycastTarget) return true;
+  if (e.HasComponent<TextComponent>() && e.GetComponent<TextComponent>().RaycastTarget) return true;
   return ScriptEngine::GetMutable().HasUIHandler(e, kAllBits); // invisible hit zone
 }
 
