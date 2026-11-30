@@ -14,8 +14,6 @@
 #include <Capybara/JIT/JIT.h>
 
 #include <cxxabi.h>
-#include <fstream>
-#include <regex>
 #include <dlfcn.h>
 
 namespace CatEngine {

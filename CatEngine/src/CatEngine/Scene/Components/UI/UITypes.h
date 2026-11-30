@@ -88,6 +88,23 @@ struct UIDrawItem {
   bool Interactable = true;    // accumulated CanvasGroup state
   bool BlocksRaycasts = true;
   UUID TintSource = 0;         // selectable whose tint applies to this node's graphics
+  UUID Canvas = 0;             // the canvas this node is laid out in (see Scene::UICanvasSpace)
+};
+
+// What a UI draw pass covers: the editor's view of every canvas, the game's screen-space
+// canvases (flat over the camera output), or its world-space canvases (with the world).
+enum class UIDrawPass : uint8_t { Editor, GameScreen, GameWorld };
+
+// Where one canvas lives: the size it is laid out at, its scale, and how its canvas units map
+// into the world. Rebuilt every layout pass.
+struct UICanvasSpace {
+  UUID Canvas = 0;
+  glm::vec2 LayoutSize{1920.0f, 1080.0f};
+  float Scale = 1.0f;
+  glm::mat4 CanvasToWorld{1.0f};
+  bool World = false;          // World Space canvas
+  bool VisibleInGame = true;   // drawn in the game view (its camera is the one rendering)
+  UUID Camera = 0;             // Camera mode: the camera entity it's attached to
 };
 
 struct UIHandlerDesc { UIEventType Type; const char *Method; };

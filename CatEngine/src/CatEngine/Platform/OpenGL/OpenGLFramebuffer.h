@@ -17,6 +17,7 @@ namespace CatEngine {
 
 		virtual void Resize(uint32_t width, uint32_t height) override;
 		virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) override;
+		virtual void ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) override;
 
 		virtual void ClearAttachment(uint32_t attachmentIndex, int value) override;
 

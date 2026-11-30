@@ -23,6 +23,38 @@ struct ComponentHeaderResult {
   bool Revert = false; // "Revert to Prefab"
 };
 
+// ---- Component reordering ----
+// DrawComponentsHelper sets the key of the component being drawn; its header becomes a drag
+// source and a drop target, and the settings menu gets Move Up/Down. Requests are applied after
+// the whole inspector is drawn, so nothing is reordered mid-loop.
+namespace {
+const char *s_DrawingComponentKey = nullptr;
+bool s_DrawingCanMoveUp = false, s_DrawingCanMoveDown = false;
+struct ReorderRequest {
+  std::string Moving;     // key being moved
+  std::string Target;     // key it is dropped on ("" with Step for Move Up/Down)
+  bool After = false;     // drop below the target instead of above
+  int Step = 0;           // -1 / +1 for Move Up / Move Down
+} s_Reorder;
+constexpr const char *kComponentPayload = "CE_COMPONENT_REORDER";
+
+// A settings-menu row: padded from the left, text centred vertically, optional danger colour.
+bool MenuRow(const char *label, bool enabled = true, bool danger = false) {
+  const float height = ImGui::GetFrameHeight() + 2.0f;
+  const ImVec2 pos = ImGui::GetCursorScreenPos();
+  ImGui::BeginDisabled(!enabled);
+  const bool clicked = ImGui::Selectable((std::string("##") + label).c_str(), false, 0, ImVec2(0.0f, height));
+  ImGui::EndDisabled();
+  const ImVec2 ts = ImGui::CalcTextSize(label);
+  ImVec4 color = danger ? EditorTheme::Error : EditorTheme::Text;
+  if (!enabled)
+    color = EditorTheme::TextDisabled;
+  ImGui::GetWindowDrawList()->AddText(ImVec2(pos.x + 10.0f, pos.y + (height - ts.y) * 0.5f),
+                                      ImGui::GetColorU32(color), label);
+  return clicked && enabled;
+}
+} // namespace
+
 // Same header style as the other drawers: framed tree node, dirty markers,
 // and a ":" settings popup with Reset / Remove.
 ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
@@ -34,54 +66,105 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
       ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowItemOverlap |
       ImGuiTreeNodeFlags_FramePadding;
 
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{8.0f, 5.0f});
-  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.19f, 0.20f, 0.23f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.24f, 0.25f, 0.29f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.24f, 0.28f, 1.0f));
+  // Taller than a field row, label padded in from the arrow; ImGui centres the text vertically
+  // in a framed node.
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{10.0f, 6.0f});
+  ImGui::PushStyleColor(ImGuiCol_Header, EditorTheme::Header);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, EditorTheme::HeaderHovered);
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, EditorTheme::HeaderActive);
 
-  const float lineHeight = ImGui::GetFrameHeight();
   std::string label = name;
   if (prefabDirty && showPrefabDirty)
-    label += " P";
+    label += "  P";
   if (editDirty)
-    label += "*";
+    label += " *";
 
   ComponentHeaderResult result;
   result.Open = ImGui::TreeNodeEx(reinterpret_cast<void *>(typeHash), flags, "%s", label.c_str());
+  const ImVec2 headerMin = ImGui::GetItemRectMin(), headerMax = ImGui::GetItemRectMax();
+  const float headerHeight = headerMax.y - headerMin.y;
 
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar();
 
-  const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-  ImGui::SameLine(rightEdge - lineHeight);
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.32f, 0.36f, 0.7f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.36f, 0.38f, 0.42f, 0.9f));
-
-  const std::string buttonID = ":##" + std::string(name) + "Settings";
-  const std::string popupID = std::string(name) + "SettingsPopup";
-  if (ImGui::Button(buttonID.c_str(), ImVec2(lineHeight, lineHeight)))
-    ImGui::OpenPopup(popupID.c_str());
-  ImGui::PopStyleColor(3);
-
-  if (ImGui::BeginPopup(popupID.c_str())) {
-    if (canRevert && ImGui::MenuItem("Revert to Prefab")) {
-      result.Revert = true;
-      ImGui::CloseCurrentPopup();
+  // Reordering: drag this header onto another component's header.
+  if (s_DrawingComponentKey) {
+    if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers)) {
+      ImGui::SetDragDropPayload(kComponentPayload, s_DrawingComponentKey, std::strlen(s_DrawingComponentKey) + 1);
+      ImGui::Text("Move %s", name);
+      ImGui::EndDragDropSource();
     }
-    if (ImGui::MenuItem("Reset")) {
+    if (ImGui::BeginDragDropTarget()) {
+      // Top half drops above this component, bottom half below; a line shows where.
+      const bool after = ImGui::GetMousePos().y > (headerMin.y + headerMax.y) * 0.5f;
+      if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload(kComponentPayload, ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) {
+        const char *moving = static_cast<const char *>(p->Data);
+        if (std::strcmp(moving, s_DrawingComponentKey) != 0)
+          s_Reorder = {moving, s_DrawingComponentKey, after, 0};
+      }
+      if (const ImGuiPayload *p = ImGui::GetDragDropPayload(); p && p->IsDataType(kComponentPayload)) {
+        const float y = after ? headerMax.y + 1.0f : headerMin.y - 1.0f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(headerMin.x, y), ImVec2(headerMax.x, y),
+                                            ImGui::GetColorU32(EditorTheme::Accent), 2.0f);
+      }
+      ImGui::EndDragDropTarget();
+    }
+  }
+
+  // The settings button: a three-dot "kebab", the full header height, centred on its dots.
+  const float buttonW = headerHeight;
+  ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - buttonW);
+  ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, headerMin.y));
+  const std::string buttonID = std::string("##") + name + "Settings";
+  const std::string popupID = std::string(name) + "SettingsPopup";
+  if (ImGui::InvisibleButton(buttonID.c_str(), ImVec2(buttonW, headerHeight)))
+    ImGui::OpenPopup(popupID.c_str());
+  {
+    const ImVec2 bmin = ImGui::GetItemRectMin(), bmax = ImGui::GetItemRectMax();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (ImGui::IsItemHovered() || ImGui::IsPopupOpen(popupID.c_str()))
+      dl->AddRectFilled(ImVec2(bmin.x + 3, bmin.y + 3), ImVec2(bmax.x - 3, bmax.y - 3),
+                        ImGui::GetColorU32(ImGui::IsItemActive() ? EditorTheme::IconActive : EditorTheme::IconHovered),
+                        ImGui::GetStyle().FrameRounding);
+    const ImVec2 c((bmin.x + bmax.x) * 0.5f, (bmin.y + bmax.y) * 0.5f);
+    const float gap = std::max(3.5f, headerHeight * 0.16f);
+    const ImU32 dot = ImGui::GetColorU32(EditorTheme::TextLabel);
+    for (int i = -1; i <= 1; ++i)
+      dl->AddCircleFilled(ImVec2(c.x, c.y + gap * (float)i), 1.6f, dot, 8);
+  }
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("Component settings");
+
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 1.0f));
+  if (ImGui::BeginPopup(popupID.c_str())) {
+    ImGui::SetNextItemWidth(170.0f);
+    ImGui::Dummy(ImVec2(170.0f, 0.0f)); // minimum menu width
+    if (canRevert && MenuRow("Revert to Prefab"))
+      result.Revert = true;
+    if (MenuRow("Reset"))
       result.Reset = true;
-      ImGui::CloseCurrentPopup();
+    if (s_DrawingComponentKey) {
+      ImGui::Separator();
+      if (MenuRow("Move Up", s_DrawingCanMoveUp))
+        s_Reorder = {s_DrawingComponentKey, "", false, -1};
+      if (MenuRow("Move Down", s_DrawingCanMoveDown))
+        s_Reorder = {s_DrawingComponentKey, "", false, +1};
     }
     if (removable) {
       ImGui::Separator();
-      if (ImGui::MenuItem("Remove Component")) {
+      if (MenuRow("Remove Component", true, true))
         result.Remove = true;
-        ImGui::CloseCurrentPopup();
-      }
     }
+    if (result.Revert || result.Reset || result.Remove || !s_Reorder.Moving.empty())
+      ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
   }
+  ImGui::PopStyleVar(2);
+
+  // Back below the header for whatever comes next.
+  ImGui::SetCursorScreenPos(ImVec2(headerMin.x, headerMax.y + ImGui::GetStyle().ItemSpacing.y));
+  ImGui::Dummy(ImVec2(0.0f, 0.0f));
   return result;
 }
 
@@ -196,16 +279,15 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas
 
   ImGui::PushID(label);
   ImGui::BeginGroup();
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine(110.0f);
+  ImGuiDraw::PropertyLabel(label);
 
   const bool hasValue = texture != 0 || (atlas != 0 && !region.empty());
   const float clearW = hasValue ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
   const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
 
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.17f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.21f, 0.25f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.17f, 0.18f, 0.21f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
   ImGui::Button((name + "##Slot").c_str(), ImVec2(fieldW, 0.0f));
   ImGui::PopStyleColor(3);
 
@@ -288,29 +370,111 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas
 
 
 // True if any drawer reported an interaction. |= (not ||) so every drawer still runs.
+// Every reorderable drawer, in the default order. The key is what ObjectStateComponent saves.
+struct ComponentDrawer {
+  const char *Key;
+  bool (*Draw)(Entity);
+  bool (*Has)(Entity);
+};
+template <typename T> bool HasComponentOf(Entity e) { return e.HasComponent<T>(); }
+
+static const std::vector<ComponentDrawer> &ComponentDrawers() {
+  static const std::vector<ComponentDrawer> s_Drawers = {
+      {"Canvas", DrawCanvasComponent, HasComponentOf<CanvasComponent>},
+      {"CanvasGroup", DrawCanvasGroupComponent, HasComponentOf<CanvasGroupComponent>},
+      {"Panel", DrawPanelComponent, HasComponentOf<PanelComponent>},
+      {"Text", DrawTextComponent, HasComponentOf<TextComponent>},
+      {"Slider", DrawSliderComponent, HasComponentOf<SliderComponent>},
+      {"Dropdown", DrawDropdownComponent, HasComponentOf<DropdownComponent>},
+      {"Button", DrawButtonComponent, HasComponentOf<ButtonVisualComponent>},
+      {"Selectable", DrawSelectableComponent, HasComponentOf<SelectableComponent>},
+      {"EventSystem", DrawEventListenerComponent, HasComponentOf<EventSystemComponent>},
+      {"SpriteRenderer", DrawSpriteRendererComponent, HasComponentOf<SpriteRendererComponent>},
+      {"CircleRenderer", DrawCircleRendererComponent, HasComponentOf<CircleRendererComponent>},
+      {"Camera", DrawCameraComponent, HasComponentOf<CameraComponent>},
+      {"Rigidbody2D", DrawRigidbody2DComponent, HasComponentOf<Rigidbody2DComponent>},
+      {"BoxCollider2D", DrawBoxCollider2DComponent, HasComponentOf<BoxCollider2DComponent>},
+      {"CircleCollider2D", DrawCircleCollider2DComponent, HasComponentOf<CircleCollider2DComponent>},
+      {"Scripts", DrawScriptComponent, HasComponentOf<ScriptComponentContainer>},
+  };
+  return s_Drawers;
+}
+
+// The entity's components in inspector order: its saved order first, then anything not in it
+// (new components, or no order saved yet) in the default order.
+static std::vector<const ComponentDrawer *> OrderedDrawers(Entity e) {
+  const auto &all = ComponentDrawers();
+  const auto &saved = e.GetComponent<ObjectStateComponent>().ComponentOrder;
+  std::vector<const ComponentDrawer *> out;
+  for (const std::string &key : saved)
+    for (const auto &d : all)
+      if (key == d.Key && d.Has(e) && std::find(out.begin(), out.end(), &d) == out.end())
+        out.push_back(&d);
+  for (const auto &d : all)
+    if (d.Has(e) && std::find(out.begin(), out.end(), &d) == out.end())
+      out.push_back(&d);
+  return out;
+}
+
+static void ApplyReorder(Entity e, const std::vector<const ComponentDrawer *> &shown) {
+  std::vector<std::string> order;
+  for (const ComponentDrawer *d : shown)
+    order.push_back(d->Key);
+
+  auto from = std::find(order.begin(), order.end(), s_Reorder.Moving);
+  if (from == order.end())
+    return;
+  const std::string moving = *from;
+  int index = (int)(from - order.begin());
+
+  if (s_Reorder.Step != 0) {
+    const int to = index + s_Reorder.Step;
+    if (to < 0 || to >= (int)order.size())
+      return;
+    std::swap(order[index], order[to]);
+  } else {
+    order.erase(from);
+    auto target = std::find(order.begin(), order.end(), s_Reorder.Target);
+    if (target == order.end())
+      return;
+    order.insert(s_Reorder.After ? target + 1 : target, moving);
+  }
+
+  auto &osc = e.GetComponent<ObjectStateComponent>();
+  // Keep keys for components the entity doesn't have right now out of the saved list.
+  osc.ComponentOrder = order;
+  osc.EditDirty = true;
+  if (PrefabManager::TracksOverrides(e))
+    osc.PrefabDirty = true;
+  e.GetScene()->MarkDirty();
+}
+
 bool DrawComponentsHelper(Entity selection) {
   bool interacted = false;
+  // Transform / RectTransform always lead, as in Unity, and can't be moved.
   if (selection.HasComponent<RectTransformComponent>())
     interacted |= DrawRectTransformComponent(selection);
   else
     interacted |= DrawTransformComponent(selection);
 
-  interacted |= DrawCanvasComponent(selection);
-  interacted |= DrawCanvasGroupComponent(selection);
-  interacted |= DrawPanelComponent(selection);
-  interacted |= DrawTextComponent(selection);
-  interacted |= DrawSliderComponent(selection);
-  interacted |= DrawDropdownComponent(selection);
-  interacted |= DrawButtonComponent(selection);
-  interacted |= DrawSelectableComponent(selection);
-  interacted |= DrawEventListenerComponent(selection);
-  interacted |= DrawSpriteRendererComponent(selection);
-  interacted |= DrawCircleRendererComponent(selection);
-  interacted |= DrawCameraComponent(selection);
-  interacted |= DrawRigidbody2DComponent(selection);
-  interacted |= DrawBoxCollider2DComponent(selection);
-  interacted |= DrawCircleCollider2DComponent(selection);
-  interacted |= DrawScriptComponent(selection);
+  const auto drawers = OrderedDrawers(selection);
+  s_Reorder = {};
+  for (size_t i = 0; i < drawers.size(); ++i) {
+    s_DrawingComponentKey = drawers[i]->Key;
+    s_DrawingCanMoveUp = i > 0;
+    s_DrawingCanMoveDown = i + 1 < drawers.size();
+    ImGui::PushID(drawers[i]->Key);
+    interacted |= drawers[i]->Draw(selection);
+    ImGui::PopID();
+  }
+  s_DrawingComponentKey = nullptr;
+
+  // A drawer may have removed its component; re-check before reordering.
+  if (!s_Reorder.Moving.empty()) {
+    ApplyReorder(selection, OrderedDrawers(selection));
+    interacted = true;
+    s_Reorder = {};
+  }
   return interacted;
 }
 
@@ -410,7 +574,7 @@ bool DrawCanvasComponent(Entity selection) {
   if (header.Open) {
     ImGui::Spacing();
 
-    static std::vector<const char *> renderModes = {"Screen Space - Overlay"};
+    static std::vector<const char *> renderModes = {"Camera", "World Space"};
     int renderModeSelection = (int)component.RenderMode;
     if (DrawEnumCombo("Render Mode", renderModeSelection, renderModes)) {
       component.RenderMode = (CanvasRenderMode)renderModeSelection;
@@ -420,6 +584,57 @@ bool DrawCanvasComponent(Entity selection) {
     if (ImGuiDraw::Int1("Sort Order", component.SortOrder))
       edited = true;
 
+    Scene *scene = selection.GetScene();
+    if (component.RenderMode == CanvasRenderMode::WorldSpace) {
+      if (ImGuiDraw::Vec2("Size", component.WorldSize, 1.0f, 1.0f, 16384.0f))
+        edited = true;
+      if (ImGuiDraw::Vec1("Pixels Per Unit", component.PixelsPerUnit, 1.0f, 0.01f, 10000.0f))
+        edited = true;
+      ImGui::TextDisabled("Placed by this entity's Transform; seen by every camera.");
+    } else {
+      // Which camera it belongs to: drag one from the Hierarchy, or pick from the scene's cameras.
+      Entity camera = component.RenderCamera ? scene->GetEntityByUUID(component.RenderCamera) : Entity{};
+      const bool missing = component.RenderCamera != 0 && (!camera || !camera.HasComponent<CameraComponent>());
+      std::string label = component.RenderCamera == 0 ? "Primary Camera"
+                        : missing ? "Missing camera (using Primary)" : camera.GetName();
+      ImGuiDraw::PropertyLabel("Render Camera");
+      if (missing)
+        ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
+      if (ImGui::BeginCombo("##RenderCamera", label.c_str())) {
+        if (ImGui::Selectable("Primary Camera", component.RenderCamera == 0)) {
+          component.RenderCamera = 0;
+          edited = true;
+        }
+        for (auto id : scene->GetAllComponentsWith<CameraComponent>()) {
+          Entity cam{id, scene};
+          ImGui::PushID((void *)(uint64_t)cam.GetUUID());
+          const bool primary = cam.GetComponent<CameraComponent>().Primary;
+          const std::string name = cam.GetName() + (primary ? "  (primary)" : "");
+          if (ImGui::Selectable(name.c_str(), component.RenderCamera == cam.GetUUID())) {
+            component.RenderCamera = cam.GetUUID();
+            edited = true;
+          }
+          ImGui::PopID();
+        }
+        ImGui::EndCombo();
+      }
+      if (missing)
+        ImGui::PopStyleColor();
+      if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
+          Entity dropped = scene->GetEntityByUUID(*static_cast<const UUID *>(p->Data));
+          if (dropped && dropped.HasComponent<CameraComponent>()) {
+            component.RenderCamera = dropped.GetUUID();
+            edited = true;
+          }
+        }
+        ImGui::EndDragDropTarget();
+      }
+      if (const UICanvasSpace *space = scene->GetCanvasSpace(selection.GetUUID()); space && !space->VisibleInGame)
+        ImGui::TextDisabled("This camera isn't rendering: hidden in the game, dimmed here.");
+    }
+
+    if (component.RenderMode == CanvasRenderMode::Camera) {
     ImGui::Separator();
 
     static std::vector<const char *> scaleModes = {"Constant Pixel Size", "Scale With Screen Size"};
@@ -449,6 +664,7 @@ bool DrawCanvasComponent(Entity selection) {
         ImGui::TextDisabled("0 = Width      1 = Height");
       }
     }
+    } // Camera mode: screen scaling
 
     ImGui::Spacing();
     ImGui::TreePop();
@@ -533,16 +749,15 @@ static bool DrawFontSlot(const char *label, AssetHandle &font) {
 
   ImGui::PushID(label);
   ImGui::BeginGroup();
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine(110.0f);
+  ImGuiDraw::PropertyLabel(label);
 
   const bool hasValue = font != 0;
   const float clearW = hasValue ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
   const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
 
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.17f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.21f, 0.25f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.17f, 0.18f, 0.21f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
   if (ImGui::Button((name + "##Slot").c_str(), ImVec2(fieldW, 0.0f)))
     ImGui::OpenPopup("FontPicker");
   ImGui::PopStyleColor(3);
@@ -711,11 +926,10 @@ static bool DrawChildPathField(const char *label, Entity owner, std::string &pat
     shown += " (missing)";
 
   ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine(110.0f);
+  ImGuiDraw::PropertyLabel(label);
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   if (!resolves)
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.3f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
   const bool open = ImGui::BeginCombo("##Path", shown.c_str());
   if (!resolves)
     ImGui::PopStyleColor();
@@ -756,8 +970,7 @@ bool DrawSliderComponent(Entity selection) {
 
     // The value is edited as a slider over its own range.
     float value = component.Value;
-    ImGui::TextUnformatted("Value");
-    ImGui::SameLine(110.0f);
+    ImGuiDraw::PropertyLabel("Value");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     const float lo = std::min(component.MinValue, component.MaxValue);
     const float hi = std::max(component.MinValue, component.MaxValue);
@@ -799,8 +1012,7 @@ bool DrawDropdownComponent(Entity selection) {
     ImGui::Spacing();
 
     // Current value, as a combo of the options themselves.
-    ImGui::TextUnformatted("Value");
-    ImGui::SameLine(110.0f);
+    ImGuiDraw::PropertyLabel("Value");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
     const char *current = component.HasValidValue() ? component.Options[component.Value].c_str() : "None";
     if (ImGui::BeginCombo("##Value", current)) {
@@ -904,7 +1116,7 @@ static bool DrawEventTargetSlot(Entity owner, UUID &target) {
   std::string label = target == 0 ? "Self (" + owner.GetName() + ")"
                                   : (resolved ? resolved.GetName() : std::string("Missing entity"));
   if (!resolved)
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.3f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
   if (ImGui::Button((label + "##Target").c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
     ImGui::OpenPopup("EventTargetPicker");
   if (!resolved)
@@ -990,7 +1202,7 @@ static bool DrawEventMemberPicker(Entity target, UIPersistentCall &call) {
 
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   if (!valid)
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.6f, 0.3f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
   const bool open = ImGui::BeginCombo("##Member", label.c_str(), ImGuiComboFlags_HeightLarge);
   if (!valid)
     ImGui::PopStyleColor();
@@ -1086,7 +1298,7 @@ static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list) {
   ImGui::PushID(name);
 
   const std::string header = std::string(name) + (list.Empty() ? "" : "  (" + std::to_string(list.Calls.size()) + ")");
-  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.16f, 0.17f, 0.20f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Header, EditorTheme::SubHeader);
   const bool open = ImGui::CollapsingHeader((header + "###" + name).c_str());
   ImGui::PopStyleColor();
 
@@ -1250,7 +1462,7 @@ bool DrawEventListenerComponent(Entity selection) {
     int count = 0;
     for (auto id : selection.GetScene()->GetAllComponentsWith<EventSystemComponent>()) { (void)id; ++count; }
     if (count > 1)
-      ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f),
+      ImGui::TextColored(EditorTheme::Warning,
                          "Multiple EventSystems: only the first active one is used.");
 
     ImGui::Spacing();
@@ -2075,7 +2287,7 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
       // 2. Apply visual highlight if a valid entity is being dragged over it
       if (isValidDragTarget) {
         ImGui::PushStyleColor(ImGuiCol_FrameBg,
-                            ImVec4(0.15f, 0.55f, 0.25f, 0.8f));
+                            EditorTheme::DropValid);
       }
 
       // Draw ONCE using the index label
@@ -2496,7 +2708,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
 
       if (isValidDragTarget) {
         ImGui::PushStyleColor(ImGuiCol_FrameBg,
-                              ImVec4(0.15f, 0.55f, 0.25f, 0.8f));
+                              EditorTheme::DropValid);
       }
 
       ImGuiDraw::DataField(field.Name, label);
@@ -2563,9 +2775,9 @@ bool DrawScriptComponent(Entity selection) {
     int currentIdx = idx++;
     ImGui::PushID(currentIdx);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{8.0f, 5.0f});
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.19f, 0.20f, 0.23f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.24f, 0.25f, 0.29f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.22f, 0.24f, 0.28f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Header, EditorTheme::Header);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, EditorTheme::HeaderHovered);
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, EditorTheme::HeaderActive);
 
 
     Entity scriptSource = sc.PrefabDirty && PrefabManager::TracksOverrides(selection)
@@ -2627,13 +2839,22 @@ bool DrawScriptComponent(Entity selection) {
       if (ImGuiDraw::Combo("Script", sc.ClassName, classes)) {
         interacted = true;
 
+        // The empty entry is a placeholder, not a class name.
+        if (sc.ClassName == "##EmptyScriptField")
+          sc.ClassName.clear();
+
         if (prevClassName != sc.ClassName) {
-          for (auto it = component.LoadedScriptNames.begin();
-          it != component.LoadedScriptNames.end(); it++) {
-            if (*it == prevClassName) {
-              component.LoadedScriptNames.erase(it);
-              component.LoadedScriptNames.push_back(sc.ClassName);
-            }
+          // Replace the old name in place. (The loop used to erase and push_back while still
+          // iterating, which invalidated the iterator.)
+          auto &loaded = component.LoadedScriptNames;
+          auto it = std::find(loaded.begin(), loaded.end(), prevClassName);
+          if (it != loaded.end()) {
+            if (sc.ClassName.empty())
+              loaded.erase(it);
+            else
+              *it = sc.ClassName;
+          } else if (!sc.ClassName.empty()) {
+            loaded.push_back(sc.ClassName); // a slot that was empty: now this class is taken
           }
           sc.ScriptID = sc.ClassName.empty() ? 0 : Hash::GenerateFNVHash(sc.ClassName);
         }

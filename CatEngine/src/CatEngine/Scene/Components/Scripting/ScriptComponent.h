@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CatEngine/Core/UUID.h"
-#include <string>
 
 namespace CatEngine {
 

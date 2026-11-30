@@ -4,9 +4,6 @@
 
 #include <glm/glm.hpp>
 
-#include <array>
-#include <string>
-#include <vector>
 
 namespace CatEngine {
 

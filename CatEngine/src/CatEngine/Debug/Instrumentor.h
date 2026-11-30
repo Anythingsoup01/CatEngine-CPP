@@ -2,14 +2,6 @@
 
 #include "CatEngine/Core/Log.h"
 
-#include <algorithm>
-#include <chrono>
-#include <fstream>
-#include <iomanip>
-#include <mutex>
-#include <sstream>
-#include <string>
-#include <thread>
 
 namespace CatEngine {
 

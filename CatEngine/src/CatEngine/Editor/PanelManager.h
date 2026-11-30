@@ -3,7 +3,6 @@
 #include "CatEngine/Core/Hash.h"
 
 #include "EditorPanel.h"
-#include <cstdint>
 
 namespace CatEngine {
 struct PanelData {
@@ -32,6 +31,7 @@ public:
   void Deserialize();
 
   static PanelManager &Get() { return *s_Instance; }
+  static PanelManager *TryGet() { return s_Instance; } // null before the editor creates it
 
   template <typename TPanel>
   Ref<TPanel> AddPanel(const PanelData &panelData) {
@@ -82,6 +82,17 @@ public:
 
 private:
   std::vector<PanelData> m_Panels;
+
+public:
+  // For the Window menu: every panel and whether it is open. Changing it saves the layout.
+  const std::vector<PanelData> &GetPanelData() const { return m_Panels; }
+  void SetPanelOpen(const std::string &id, bool open) {
+    for (auto &panel : m_Panels)
+      if (panel.ID == id && panel.IsOpen != open) {
+        panel.IsOpen = open;
+        Serialize();
+      }
+  }
   static inline PanelManager *s_Instance;
 };
 } // namespace CatEngine

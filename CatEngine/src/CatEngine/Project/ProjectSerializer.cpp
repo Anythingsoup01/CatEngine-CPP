@@ -31,6 +31,18 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
     out << YAML::EndMap;
   }
   out << YAML::EndSeq;
+  out << YAML::Key << "SceneCameras" << YAML::Value << YAML::BeginSeq;
+  for (const auto &[sceneHandle, cam] : config.SceneCameras) {
+    out << YAML::BeginMap;
+    out << YAML::Key << "AssetHandle" << YAML::Value << sceneHandle;
+    out << YAML::Key << "FocalPoint" << YAML::Value << cam.FocalPoint;
+    out << YAML::Key << "Distance" << YAML::Value << cam.Distance;
+    out << YAML::Key << "Pitch" << YAML::Value << cam.Pitch;
+    out << YAML::Key << "Yaw" << YAML::Value << cam.Yaw;
+    out << YAML::Key << "View3D" << YAML::Value << cam.View3D;
+    out << YAML::EndMap;
+  }
+  out << YAML::EndSeq;
   out << YAML::EndMap;
 
   std::ofstream fout(filePath);
@@ -64,6 +76,19 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
     for (auto scene : openScenes) {
       AssetHandle sceneHandle = scene["AssetHandle"].as<UUID>();
       config.OpenScenes.push_back(sceneHandle);
+    }
+  }
+
+  config.SceneCameras.clear();
+  if (auto cameras = projectNode["SceneCameras"]; cameras && cameras.IsSequence()) {
+    for (auto cam : cameras) {
+      EditorCameraState state;
+      state.FocalPoint = cam["FocalPoint"].as<glm::vec3>(glm::vec3(0.0f));
+      state.Distance = cam["Distance"].as<float>(10.0f);
+      state.Pitch = cam["Pitch"].as<float>(0.0f);
+      state.Yaw = cam["Yaw"].as<float>(0.0f);
+      state.View3D = cam["View3D"].as<bool>(false);
+      config.SceneCameras[cam["AssetHandle"].as<UUID>()] = state;
     }
   }
 

@@ -33,7 +33,10 @@ void EditorCamera::OnUpdate(Time time) {
     if (Input::IsMouseButtonPressed(MouseCode::ButtonMiddle)) {
       MousePan(delta);
     } else if (Input::IsMouseButtonPressed(MouseCode::ButtonLeft)) {
-      MouseRotate(delta);
+      if (m_RotationLocked)
+        MousePan(delta); // a 2D camera can't turn
+      else
+        MouseRotate(delta);
     } else if (Input::IsMouseButtonPressed(MouseCode::ButtonRight)) {
       MouseZoom(delta.y);
     }
@@ -68,6 +71,67 @@ void EditorCamera::UpdateProjection() {
   m_AspectRatio = m_ViewportWidth / m_ViewportHeight;
   m_Projection = glm::perspective(glm::radians(m_FOV), m_AspectRatio,
                                   m_NearClip, m_FarClip);
+}
+
+void EditorCamera::SetState(const EditorCameraState &state) {
+  m_FocalPoint = state.FocalPoint;
+  m_Distance = std::max(state.Distance, 0.01f);
+  m_Pitch = state.Pitch;
+  m_Yaw = state.Yaw;
+  UpdateView();
+}
+
+void EditorCamera::Frame(const glm::vec3 &center, float radius, bool resetRotation) {
+  if (resetRotation)
+    m_Pitch = m_Yaw = 0.0f;
+  const float vHalf = glm::radians(m_FOV) * 0.5f;
+  const float aspect = m_ViewportHeight > 0.0f ? m_ViewportWidth / m_ViewportHeight : m_AspectRatio;
+  const float hHalf = std::atan(std::tan(vHalf) * aspect);
+  const float half = std::min(vHalf, hHalf); // the tighter of the two decides
+  m_FocalPoint = center;
+  m_Distance = std::max(radius, 0.5f) / std::sin(half) * 1.08f; // a little margin
+  UpdateView();
+}
+
+void EditorCamera::PanPixels(const glm::vec2 &pixelDelta) {
+  // World units per screen pixel at the focal distance.
+  const float upp = 2.0f * m_Distance * std::tan(glm::radians(m_FOV) * 0.5f) / std::max(m_ViewportHeight, 1.0f);
+  m_FocalPoint += -GetRightDirection() * pixelDelta.x * upp;
+  m_FocalPoint += GetUpDirection() * pixelDelta.y * upp;
+  UpdateView();
+}
+
+void EditorCamera::SetRotationLocked(bool locked) {
+  m_RotationLocked = locked;
+  if (locked) {
+    m_Pitch = m_Yaw = 0.0f;
+    UpdateView();
+  }
+}
+
+void EditorCamera::FlyLook(const glm::vec2 &pixelDelta) {
+  if (m_RotationLocked)
+    return;
+  const glm::vec3 position = m_Position; // stays put; the focal point swings around it
+  constexpr float kRadiansPerPixel = 0.0035f;
+  m_Yaw += pixelDelta.x * kRadiansPerPixel;
+  m_Pitch = std::clamp(m_Pitch + pixelDelta.y * kRadiansPerPixel, -1.55f, 1.55f);
+  m_FocalPoint = position + GetForwardDirection() * m_Distance;
+  UpdateView();
+}
+
+void EditorCamera::Orbit(const glm::vec2 &pixelDelta) {
+  if (m_RotationLocked)
+    return;
+  constexpr float kRadiansPerPixel = 0.005f;
+  m_Yaw += pixelDelta.x * kRadiansPerPixel;
+  m_Pitch = std::clamp(m_Pitch + pixelDelta.y * kRadiansPerPixel, -1.55f, 1.55f);
+  UpdateView();
+}
+
+void EditorCamera::Move(const glm::vec3 &offset) {
+  m_FocalPoint += offset;
+  UpdateView();
 }
 
 void EditorCamera::UpdateView() {

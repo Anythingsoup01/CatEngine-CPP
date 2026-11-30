@@ -71,7 +71,7 @@ void SceneSerializer::SerializeEntityScriptVector(YAML::Emitter &out,
   }
 }
 
-void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
+void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool includeChildren) {
   CE_PROFILE_FUNCTION();
 
   out << YAML::BeginMap; // Entity
@@ -84,7 +84,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Tag" << YAML::Value << tc.Tag;
     out << YAML::Key << "PrefabDirty" << YAML::Value << tc.PrefabDirty;
 
-    tc.EditDirty = false;
+    if (s_ClearEditFlags) tc.EditDirty = false;
     out << YAML::EndMap; // TagComponent
   }
   if (entity.HasComponent<LayerComponent>()) {
@@ -95,7 +95,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Layer" << YAML::Value << lc.Layer;
     out << YAML::Key << "PrefabDirty" << YAML::Value << lc.PrefabDirty;
 
-    lc.EditDirty = false;
+    if (s_ClearEditFlags) lc.EditDirty = false;
     out << YAML::EndMap; // LayerComponent
   }
   if (entity.HasComponent<NameComponent>()) {
@@ -106,7 +106,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Name" << YAML::Value << nc.Name;
     out << YAML::Key << "PrefabDirty" << YAML::Value << nc.PrefabDirty;
 
-    nc.EditDirty = false;
+    if (s_ClearEditFlags) nc.EditDirty = false;
     out << YAML::EndMap; // NameComponent
   }
   if (entity.HasComponent<ObjectStateComponent>()) {
@@ -124,8 +124,14 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
 
     out << YAML::Key << "PrefabDirty" << YAML::Value << osc.PrefabDirty;
     out << YAML::Key << "PrefabAdded" << YAML::Value << osc.PrefabAdded;
+    if (!osc.ComponentOrder.empty()) {
+      out << YAML::Key << "ComponentOrder" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+      for (const std::string &key : osc.ComponentOrder)
+        out << key;
+      out << YAML::EndSeq;
+    }
 
-    osc.EditDirty = false;
+    if (s_ClearEditFlags) osc.EditDirty = false;
     out << YAML::EndMap; // ObjectStateComponent
   }
   if (entity.HasComponent<PrefabLinkComponent>()) {
@@ -149,7 +155,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "LocalScale" << YAML::Value << tc.LocalScale;
     out << YAML::Key << "PrefabDirty" << YAML::Value << tc.PrefabDirty;
 
-    tc.EditDirty = false;
+    if (s_ClearEditFlags) tc.EditDirty = false;
     out << YAML::EndMap; // TransformComponent
   }
   if (entity.HasComponent<RectTransformComponent>()) {
@@ -166,7 +172,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Rotation" << YAML::Value << rt.Rotation;
     out << YAML::Key << "PrefabDirty" << YAML::Value << rt.PrefabDirty;
 
-    rt.EditDirty = false;
+    if (s_ClearEditFlags) rt.EditDirty = false;
     out << YAML::EndMap; // RectTransformComponent
   }
 
@@ -177,6 +183,9 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
 
     out << YAML::Key << "RenderMode" << YAML::Value << (int)cv.RenderMode;
     out << YAML::Key << "SortOrder" << YAML::Value << cv.SortOrder;
+    out << YAML::Key << "RenderCamera" << YAML::Value << cv.RenderCamera;
+    out << YAML::Key << "WorldSize" << YAML::Value << cv.WorldSize;
+    out << YAML::Key << "PixelsPerUnit" << YAML::Value << cv.PixelsPerUnit;
     out << YAML::Key << "ScaleMode" << YAML::Value << (int)cv.ScaleMode;
     out << YAML::Key << "ScaleFactor" << YAML::Value << cv.ScaleFactor;
     out << YAML::Key << "ReferenceResolution" << YAML::Value << cv.ReferenceResolution;
@@ -184,7 +193,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "MatchWidthOrHeight" << YAML::Value << cv.MatchWidthOrHeight;
     out << YAML::Key << "PrefabDirty" << YAML::Value << cv.PrefabDirty;
 
-    cv.EditDirty = false;
+    if (s_ClearEditFlags) cv.EditDirty = false;
     out << YAML::EndMap; // CanvasComponent
   }
 
@@ -199,7 +208,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "IgnoreParentGroups" << YAML::Value << cg.IgnoreParentGroups;
     out << YAML::Key << "PrefabDirty" << YAML::Value << cg.PrefabDirty;
 
-    cg.EditDirty = false;
+    if (s_ClearEditFlags) cg.EditDirty = false;
     out << YAML::EndMap; // CanvasGroupComponent
   }
 
@@ -215,7 +224,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "AtlasRegion" << YAML::Value << pc.AtlasRegion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << pc.PrefabDirty;
 
-    pc.EditDirty = false;
+    if (s_ClearEditFlags) pc.EditDirty = false;
     out << YAML::EndMap; // PanelComponent
   }
 
@@ -239,7 +248,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "RaycastTarget" << YAML::Value << tc.RaycastTarget;
     out << YAML::Key << "PrefabDirty" << YAML::Value << tc.PrefabDirty;
 
-    tc.EditDirty = false;
+    if (s_ClearEditFlags) tc.EditDirty = false;
     out << YAML::EndMap; // TextComponent
   }
 
@@ -257,7 +266,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "HandlePath" << YAML::Value << sc.HandlePath;
     out << YAML::Key << "PrefabDirty" << YAML::Value << sc.PrefabDirty;
 
-    sc.EditDirty = false;
+    if (s_ClearEditFlags) sc.EditDirty = false;
     out << YAML::EndMap; // SliderComponent
   }
 
@@ -282,7 +291,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "TextColor" << YAML::Value << dc.TextColor;
     out << YAML::Key << "PrefabDirty" << YAML::Value << dc.PrefabDirty;
 
-    dc.EditDirty = false;
+    if (s_ClearEditFlags) dc.EditDirty = false;
     out << YAML::EndMap; // DropdownComponent
   }
 
@@ -298,7 +307,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "AtlasRegion" << YAML::Value << bv.AtlasRegion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << bv.PrefabDirty;
 
-    bv.EditDirty = false;
+    if (s_ClearEditFlags) bv.EditDirty = false;
     if (std::any_of(bv.Events.begin(), bv.Events.end(), [](const UIEventList &l) { return !l.Empty(); })) {
       out << YAML::Key << "Events" << YAML::Value << YAML::BeginMap;
       for (size_t i = 0; i < bv.Events.size(); ++i) {
@@ -349,7 +358,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "TintChildren" << YAML::Value << sel.TintChildren;
     out << YAML::Key << "PrefabDirty" << YAML::Value << sel.PrefabDirty;
 
-    sel.EditDirty = false;
+    if (s_ClearEditFlags) sel.EditDirty = false;
     out << YAML::EndMap; // SelectableComponent
   }
   if (entity.HasComponent<EventSystemComponent>()) {
@@ -365,7 +374,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "FirstSelected" << YAML::Value << el.FirstSelected.uuid();
     out << YAML::Key << "PrefabDirty" << YAML::Value << el.PrefabDirty;
 
-    el.EditDirty = false;
+    if (s_ClearEditFlags) el.EditDirty = false;
     out << YAML::EndMap; // EventListenerComponent
   }
   if (entity.HasComponent<SpriteRendererComponent>()) {
@@ -380,7 +389,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "AtlasRegion" << YAML::Value << src.AtlasRegion;
     out << YAML::Key << "PrefabDirty" << YAML::Value << src.PrefabDirty;
 
-    src.EditDirty = false;
+    if (s_ClearEditFlags) src.EditDirty = false;
     out << YAML::EndMap; // SpriteRendererComponent
   }
 
@@ -394,7 +403,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Fade" << YAML::Value << crc.Fade;
     out << YAML::Key << "PrefabDirty" << YAML::Value << crc.PrefabDirty;
 
-    crc.EditDirty = false;
+    if (s_ClearEditFlags) crc.EditDirty = false;
     out << YAML::EndMap; // CircleRendererComponent
   }
 
@@ -436,7 +445,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "BackgroundColor" << YAML::Value << cameraComponent.BackgroundColor;
     out << YAML::Key << "PrefabDirty" << YAML::Value << cameraComponent.PrefabDirty;
 
-    cameraComponent.EditDirty = false;
+    if (s_ClearEditFlags) cameraComponent.EditDirty = false;
     out << YAML::EndMap; // CameraComponent
   }
 
@@ -448,7 +457,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "BodyType" << YAML::Value << (int)rb2d.Type;
     out << YAML::Key << "FixedRotation" << YAML::Value << rb2d.FixedRotation;
     out << YAML::Key << "PrefabDirty" << YAML::Value << rb2d.PrefabDirty;
-    rb2d.EditDirty = false;
+    if (s_ClearEditFlags) rb2d.EditDirty = false;
     out << YAML::EndMap; // Rigidbody2DComponent
   }
 
@@ -467,7 +476,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "RestitutionThreshold" << YAML::Value
         << bc2d.RestitutionThreshold;
     out << YAML::Key << "PrefabDirty" << YAML::Value << bc2d.PrefabDirty;
-    bc2d.EditDirty = false;
+    if (s_ClearEditFlags) bc2d.EditDirty = false;
     out << YAML::EndMap; // BoxCollider2DComponent
   }
 
@@ -485,7 +494,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "RestitutionThreshold" << YAML::Value
         << cc2d.RestitutionThreshold;
     out << YAML::Key << "PrefabDirty" << YAML::Value << cc2d.PrefabDirty;
-    cc2d.EditDirty = false;
+    if (s_ClearEditFlags) cc2d.EditDirty = false;
     out << YAML::EndMap; // CircleCollider2DComponent
   }
 
@@ -505,7 +514,15 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
       out << YAML::BeginSeq; // Fields Start
       const FieldMap &fieldMap =
           scriptEngine.GetInitializedFields(entity.GetUUID(), sc.ScriptID);
-      for (auto &[fieldID, field] : fieldMap) {
+      // Sorted by field ID: the map's own order can differ between runs, and the same scene
+      // must always serialize the same way (scene diffs, undo-history matching).
+      std::vector<uint64_t> fieldOrder;
+      fieldOrder.reserve(fieldMap.size());
+      for (const auto &entry : fieldMap)
+        fieldOrder.push_back(entry.first);
+      std::sort(fieldOrder.begin(), fieldOrder.end());
+      for (const uint64_t fieldID : fieldOrder) {
+        const auto &field = fieldMap.at(fieldID);
         out << YAML::BeginMap; // Field Map Start
         out << YAML::Key << "FieldID" << YAML::Value << fieldID;
         out << YAML::Key << "FieldName" << YAML::Value << field.Field.Name;
@@ -582,7 +599,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
             default:
               break;
           }
-          sc.EditDirty = false;
+          if (s_ClearEditFlags) sc.EditDirty = false;
         }
         out << YAML::EndMap; // Field Map End
       }
@@ -590,7 +607,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
       out << YAML::EndMap; // ScriptComponent End
       out << YAML::EndMap; // Script Component End
     }
-    container.EditDirty = false;
+    if (s_ClearEditFlags) container.EditDirty = false;
     out << YAML::EndSeq; // ScriptComponentContainer end
   }
 
@@ -603,6 +620,10 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity) {
     out << YAML::Key << "Children" << YAML::Value;
     out << YAML::BeginSeq;
     for (auto &child : rc.Children) {
+      if (!includeChildren) { // flat: just the child IDs (editor snapshots)
+        out << (uint64_t)child;
+        continue;
+      }
       Entity e = scene->GetEntityByUUID(child);
       if (!e) { // a stale child ID; skipping it keeps the save valid instead of crashing
         CE_API_WARN("Skipping missing child {} of entity {}", child.uuid(), entity.GetUUID().uuid());
@@ -777,6 +798,10 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
 
     osc.PrefabDirty = objectStateComponent["PrefabDirty"].as<bool>(false);
     osc.PrefabAdded = objectStateComponent["PrefabAdded"].as<bool>(false);
+    osc.ComponentOrder.clear();
+    if (auto order = objectStateComponent["ComponentOrder"]; order && order.IsSequence())
+      for (const auto &key : order)
+        osc.ComponentOrder.push_back(key.as<std::string>(""));
   }
 
   auto prefabLinkComponent = entity["PrefabLinkComponent"];
@@ -815,8 +840,11 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
   auto canvasComponent = entity["CanvasComponent"];
   if (canvasComponent) {
     auto &cv = deserializedEntity.GetOrAddComponent<CanvasComponent>();
-    cv.RenderMode = (CanvasRenderMode)canvasComponent["RenderMode"].as<int>(0);
+    cv.RenderMode = (CanvasRenderMode)std::clamp(canvasComponent["RenderMode"].as<int>(0), 0, 1);
     cv.SortOrder = canvasComponent["SortOrder"].as<int32_t>(0);
+    cv.RenderCamera = canvasComponent["RenderCamera"].as<AssetHandle>(AssetHandle(0));
+    cv.WorldSize = canvasComponent["WorldSize"].as<glm::vec2>(glm::vec2{800.0f, 600.0f});
+    cv.PixelsPerUnit = canvasComponent["PixelsPerUnit"].as<float>(100.0f);
     cv.ScaleMode = (CanvasScaleMode)canvasComponent["ScaleMode"].as<int>((int)CanvasScaleMode::ScaleWithScreenSize);
     cv.ScaleFactor = canvasComponent["ScaleFactor"].as<float>(1.0f);
     cv.ReferenceResolution = canvasComponent["ReferenceResolution"].as<glm::vec2>(glm::vec2{1920.0f, 1080.0f});

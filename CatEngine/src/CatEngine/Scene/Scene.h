@@ -13,7 +13,6 @@
 
 
 #include <entt.hpp>
-#include <vector>
 
 
 class b2World;
@@ -23,6 +22,7 @@ namespace CatEngine {
 class Entity;
 
 struct TextComponent;
+struct CanvasComponent;
 
 class Scene : public Asset {
 public:
@@ -41,6 +41,11 @@ public:
   Entity CreateDropdown(UUID parent = 0);
 
   void DeleteEntity(Entity entity);
+
+  // Undo/redo only: removes exactly this entity, right now, with none of DeleteEntity's
+  // bookkeeping (children, parent links and prefab override records are the caller's job).
+  void DestroyEntityRaw(UUID id);
+  void SetRootOrder(const std::vector<UUID> &roots); // roots that still exist, in this order
 
   void SetEntityLocked(Entity entity, bool locked);
   void SetEntityChildLockedRecursive(Entity child, bool parentLocked);
@@ -76,7 +81,22 @@ public:
   Entity FindEntityByName(const std::string_view &name);
   Entity GetEntityByUUID(UUID entityID);
 
-  bool ComputeCanvasToWorld(glm::mat4 &out);
+  // The canvas space a UI entity (or a canvas itself) lives in. Null if it isn't laid out.
+  const UICanvasSpace *GetCanvasSpace(UUID uiEntity) const;
+  bool ComputeCanvasToWorld(UUID uiEntity, glm::mat4 &out) const;
+
+  // World-space bounds of an entity (and its children): UI rects through their canvas, sprites,
+  // circles and colliders by their quads, anything else by its position. False if empty.
+  bool ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax);
+  // Draws the whole scene, UI included, through the given camera into whatever is bound.
+  // Used for asset thumbnails; lays the UI out on its own virtual canvas first.
+  void RenderPreview(const glm::mat4 &projection, const glm::mat4 &cameraTransform);
+  void PreparePreview(); // transforms + UI layout only, e.g. before ComputeEntityBounds
+  // A world-space ray onto a UI entity's canvas plane, in that canvas's units.
+  bool RayToCanvas(UUID uiEntity, const glm::vec3 &origin, const glm::vec3 &dir, glm::vec2 &out) const;
+  // Runtime pointer (game-view pixels, Y up) into a UI entity's canvas: unchanged for camera
+  // canvases, unprojected through the game camera onto the plane for world-space ones.
+  bool ViewToCanvas(UUID uiEntity, const glm::vec2 &viewPixel, glm::vec2 &out) const;
   float GetUIScale(const UUID &id) const;
 
   Entity FindEventSystem();       // first active EventSystemComponent, or empty
@@ -124,7 +144,7 @@ public:
   std::vector<UUID> &GetRootEntities() { return m_RootEntities; }
 
   const UIScreenRect *GetUIRect(UUID entityID) const;
-  Entity PickUI(const glm::vec2 &canvasPoint); // editor picking: topmost visible graphic
+  Entity PickUI(const glm::vec3 &rayOrigin, const glm::vec3 &rayDir); // editor: topmost graphic hit, any canvas
 
   void SetPrefabScene(const bool &isPrefab) { m_IsPrefabScene = isPrefab; }
   bool IsPrefabScene() const { return m_IsPrefabScene; }
@@ -172,7 +192,8 @@ private:
   void UpdateUITints(float dt);
   const UIDrawItem *FindUIDrawItem(UUID id) const;
   glm::vec4 UITintFor(const UIDrawItem &item) const;
-  void DrawUIList(const glm::mat4 &toWorld);
+  void DrawUIList(UIDrawPass pass);
+  void DrawWorldCanvases(); // inside the game camera's world pass
 
   void DrawUICanvases(EditorCamera &camera);
   void DrawUICanvases();
@@ -181,7 +202,9 @@ private:
   void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld);
   void DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
                   const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld);
-  void DrawOpenDropdown(const glm::mat4 &canvasToWorld);
+  void DrawOpenDropdown(UIDrawPass pass);
+  glm::vec2 CameraCanvasLayoutSize(Entity camera, const CanvasComponent &canvas) const;
+  glm::mat4 CameraCanvasToWorld(Entity camera, const glm::vec2 &layoutSize, bool virtualCanvas) const;
 
   // Before layout: sliders position their fill/handle, dropdowns update their caption.
   void DriveUIControls();
@@ -225,6 +248,10 @@ private:
   glm::vec2 m_UILayoutSize{1920.0f, 1080.0f}; // size used by the most recent layout pass
   static constexpr float kVirtualPixelsPerUnit = 200.0f; // 1920x1080 -> 9.6 x 5.4 world units
   glm::vec2 m_UIViewOrigin{0.0f};
+  std::unordered_map<UUID, UICanvasSpace> m_CanvasSpaces;
+  UUID m_LayoutCanvas = 0;            // canvas being laid out (tags draw items)
+  glm::mat4 m_GameViewProjection{1.0f}; // the game camera, for world-space canvas input
+  glm::vec2 m_GameViewSize{1.0f};
 
   bool m_EventSystemActive = false;
 

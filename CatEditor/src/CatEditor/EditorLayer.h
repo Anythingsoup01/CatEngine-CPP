@@ -7,6 +7,8 @@
 
 #include "Panels/SceneViewportPanel.h"
 
+#include "CatEngine/Editor/EditorHistory.h"
+
 #include "CatEngine/Editor/PanelManager.h"
 
 namespace CatEngine {
@@ -46,8 +48,66 @@ private:
 
   void UI_Viewport();
   void UI_Gizmos();
+  void UI_StatusBar();
+  void UI_ViewportOverlay(); // compass (top right) + the tool sidebar (left)
+  void UI_ViewportToolbar();
+
+  // ---- Viewport tools (Unity's Q/W/E/R/T) ----
+  enum class ViewportTool { Hand, Move, Rotate, Scale, Rect };
+  void SetViewportTool(ViewportTool tool);
+  ViewportTool m_Tool = ViewportTool::Move;
+  // The strip can be dragged around the viewport (offset from its top-left corner).
+  glm::vec2 m_ToolbarOffset{0.0f};
+  // Selecting UI switches to the Rect tool; selecting something else switches back, unless the
+  // user picked a tool themselves in between.
+  void UpdateToolForSelection();
+  UUID m_ToolSelection = 0;
+  bool m_ToolAutoRect = false;
+  ViewportTool m_ToolBeforeAutoRect = ViewportTool::Move;
+  bool m_GizmoWorldSpace = false;
+  bool m_SnapEnabled = false; // Ctrl inverts it while dragging
+  float m_SnapMove = 0.5f, m_SnapRotate = 45.0f, m_SnapScale = 0.1f;
+
+  // ---- Camera navigation: right-drag looks + WASDQE flies, middle-drag / Hand tool pans ----
+  void UpdateEditorCameraInput(float dt);
+  bool m_CameraNavigating = false; // pauses the camera's own orbit/zoom input meanwhile
+  bool m_HandPanning = false;
+  glm::vec2 m_LastMouse{0.0f};
+  // Set by F: right-drag then orbits the framed item (Shift+right-drag still turns in place).
+  // Any move away (WASD, panning, recentering) ends it.
+  bool m_OrbitFocus = false;
+
+  // ---- 2D / 3D view mode: which plane the editor grid lies on (XY / XZ) ----
+  enum class ViewMode { Mode2D, Mode3D };
+  ViewMode m_ViewMode = ViewMode::Mode2D;
+  void SetViewMode(ViewMode mode, bool snapCamera = true);
+  void DrawEditorGrid();
+  // A right *click* (no drag) cancels the orbit; a right drag orbits.
+  glm::vec2 m_RightPressPos{0.0f};
+  bool m_RightDragged = false;
+
+  // ---- Undo / redo ----
+  EditorHistory m_History;
+  bool m_HistoryBeginPending = false; // the journal starts once a newly opened scene has run a frame
+  void PerformUndo(bool redo);
+
+  // ---- Editor camera ----
+  // World-space bounds of an entity (and its children): UI rects through the canvas, sprites,
+  // circles and colliders by their quads, anything else by its position. False if empty.
+  bool ComputeWorldBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax);
+  void FrameEntity(Entity e, bool resetRotation = false);
+  void FrameSelection();                                   // F: everything selected
+  glm::vec3 GridPoint(const glm::vec3 &p) const;           // p dropped onto the 2D/3D grid plane
+  bool MouseOnGrid(glm::vec3 &out);                        // where the cursor's ray meets that plane
+  void RecenterCamera();                                   // Home / the overlay button
+  void StoreSceneCamera();   // remembers where the camera is for the open scene (not prefabs)
+  void RestoreSceneCamera(); // after opening: the saved view, or framed for prefabs
+  bool m_FramePrefabPending = false; // a just-opened prefab is framed once its UI is laid out
+  bool m_OverlayHovered = false;     // clicks on the overlay don't pick entities
   void UI_Toolbar();
   void UI_MenuBar();
+  void UI_HelpPopups();
+  bool m_OpenShortcutsPopup = false, m_OpenAboutPopup = false;
 
   void SetEditorScene(AssetHandle handle, const Ref<Scene> &scene, bool isPrefab);
 
@@ -77,9 +137,12 @@ private:
   void OnOverlayRender();
   void OnUIOverlay(Entity selectedEntity);
 
-  bool MouseToCanvas(glm::vec2 &out);
-  bool ScreenToCanvas(const glm::vec2 &screen, glm::vec2 &out);
-  float CanvasUnitsPerScreenPixel();             // for screen-constant handle sizes and snap distances
+  // Canvas-space helpers work in the canvas of `uiEntity` (canvases can be on different cameras
+  // or in the world, each with its own space).
+  bool MouseRay(const glm::vec2 &screen, glm::vec3 &origin, glm::vec3 &dir);
+  bool MouseToCanvas(UUID uiEntity, glm::vec2 &out);
+  bool ScreenToCanvas(UUID uiEntity, const glm::vec2 &screen, glm::vec2 &out);
+  float CanvasUnitsPerScreenPixel(UUID uiEntity); // for screen-constant handle sizes and snap distances
   const UIScreenRect *FindParentUIRect(Entity e); // the rect this element is laid out in
 
   bool CanEditUIRect(Entity e);
@@ -151,7 +214,7 @@ private:
   AssetHandle m_CurrentSceneHandle = 0;
 
   Entity m_HoveredEntity;
-  Entity m_CopiedEntity;
+  std::vector<UUID> m_Clipboard; // copied entities, by ID (undo recreates handles)
 
   SceneViewportPanel m_SceneViewportPanel;
   SceneViewportPanel m_SceneCameraPanel;

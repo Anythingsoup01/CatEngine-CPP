@@ -5,6 +5,8 @@
 #include <spdlog/fmt/ostr.h>
 #pragma warning(pop)
 
+#include "Diagnostics.h"
+
 namespace CatEngine {
 class Log {
 public:
@@ -65,4 +67,19 @@ private:
 #define CE_CLI_WARN(...)
 #define CE_CLI_INFO(...)
 #define CE_CLI_TRACE(...)
+#endif
+
+// A recoverable check. Where CE_API_ASSERT stops the program, a failed CE_API_CHECK logs the
+// message (with file:line), prints it to the console, shows it on the editor status bar, and
+// carries on, so the caller's fallback path runs. Use it wherever continuing is safe.
+//   CE_API_CHECK(format != ImageFormat::NONE, "Unsupported format {}", (int)format);
+#ifdef CE_SCRIPT_COMPILATION
+#define CE_API_CHECK(x, ...) ((void)0)
+#else
+#define CE_API_CHECK(x, ...)                                                                       \
+  do {                                                                                             \
+    if (!(x))                                                                                      \
+      ::CatEngine::Diagnostics::ReportCheck(#x, __FILE__, __LINE__,                                \
+                                            ::spdlog::fmt_lib::format(__VA_ARGS__));               \
+  } while (0)
 #endif

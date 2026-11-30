@@ -1,6 +1,5 @@
 #pragma once
 
-#include <filesystem>
 namespace CatEngine {
 
 // Will rely on the AssetBrowserPanel for the Scene Instance

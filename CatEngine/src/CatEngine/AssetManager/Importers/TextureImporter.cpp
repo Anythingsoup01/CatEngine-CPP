@@ -5,7 +5,6 @@
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
 #include "CatEngine/Types/TextureTypes.h"
 
-#include <cstdint>
 #include <stb_image.h>
 
 #include "CatEngine/Project/Project.h"
@@ -24,7 +23,7 @@ static int ImageFormatToChannels(const ImageFormat &format) {
     break;
   }
 
-  CE_API_ASSERT(false, "ImageFormat not supported!");
+  CE_API_CHECK(false, "ImageFormat not supported!");
   return 0;
 }
 
@@ -120,7 +119,7 @@ Ref<Texture2D> TextureImporter::ImportIconTexture(const std::filesystem::path &f
     data.Data = stbi_load(filePath.c_str(), &width, &height, &channels, 0);
   }
   if (!data) {
-    CE_API_ASSERT(false, "Failed to load texture from filepath {}",
+    CE_API_CHECK(false, "Failed to load texture from filepath {}",
                   filePath.string());
     return nullptr;
   }

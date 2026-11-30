@@ -43,7 +43,7 @@ static uint32_t ShaderDataTypeSize(ShaderDataType type) {
   case ShaderDataType::Bool:
     return 1;
   default:
-    CE_API_ASSERT(false, "Unknown ShaderDataType!");
+    CE_API_CHECK(false, "Unknown ShaderDataType!");
     return 0;
   }
 }
@@ -87,7 +87,7 @@ struct BufferElements {
     case ShaderDataType::Bool:
       return 1;
     default:
-      CE_API_ASSERT(false, "Unknown ShaderDataType!");
+      CE_API_CHECK(false, "Unknown ShaderDataType!");
       return 0;
     }
   }

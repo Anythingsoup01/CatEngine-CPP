@@ -4,6 +4,16 @@
 #include "CatEngine/Scene/Scene.h"
 
 namespace CatEngine {
+
+// Unity Game-view sizes: free (fill the panel), a fixed aspect ratio (letterboxed), or a fixed
+// resolution (rendered at that size and shown scaled down to fit, never up).
+struct ViewportSizePreset {
+  enum class Kind { Free, Aspect, Resolution };
+  const char *Name;
+  Kind Type;
+  float Width = 0.0f, Height = 0.0f; // the ratio for Aspect, pixels for Resolution
+};
+
 class SceneViewportPanel {
 public:
   SceneViewportPanel() = default;
@@ -40,14 +50,35 @@ public:
     return m_Framebuffer->ReadPixel(attachmentIndex, x, y);
   }
 
+  // Screen rect the image is shown in. With a preset this is the letterboxed area, and it can
+  // be smaller than GetWidth/GetHeight (the render resolution) when the image is scaled down.
   const glm::vec2 *GetPanelBounds() { return m_PanelBounds; }
+
+  // Shows the size-preset toolbar (only the camera preview uses it). `settingsKey` names the
+  // panel in imgui.ini, where the chosen preset is remembered.
+  void EnableSizePresets(const std::string &settingsKey);
+  static const std::vector<ViewportSizePreset> &GetSizePresets();
 
 private:
   Ref<Framebuffer> m_Framebuffer;
   Ref<Scene> m_Scene;
 
+  void DrawSizePresetToolbar();
+
   bool m_IsActive = true;
   bool m_MouseCaptured = false;
+
+  void SaveSizeSettings();
+
+  bool m_SizePresetsEnabled = false;
+  std::string m_SettingsKey;
+  // Like the Camera component's output shape: a mode plus its own editable values. Presets
+  // only fill the values in.
+  ViewportSizePreset::Kind m_SizeMode = ViewportSizePreset::Kind::Free;
+  glm::vec2 m_Ratio{16.0f, 9.0f};       // W:H for Aspect mode
+  glm::ivec2 m_Resolution{1920, 1080};  // pixels for Resolution mode
+  bool m_PresetRestored = false;
+  float m_DisplayScale = 1.0f; // shown size / rendered size
 
   bool m_PanelFocused, m_PanelHovered;
 

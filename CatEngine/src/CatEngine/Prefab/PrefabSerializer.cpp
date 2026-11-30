@@ -6,7 +6,6 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include <fstream>
 
 namespace CatEngine {
 

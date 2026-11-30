@@ -3,10 +3,6 @@
 #include "CatEngine/Core/UUID.h"
 #include "CatEngine/Scene/Components/UI/UIEvents.h"
 
-#include <functional>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
 
 namespace CatEngine {
 

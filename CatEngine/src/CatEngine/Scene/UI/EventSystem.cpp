@@ -69,13 +69,25 @@ UUID EventSystem::FirstNavigationTarget() {
   return FindTabTarget(0, true);
 }
 
+glm::vec2 EventSystem::PointerFor(UUID uiEntity) const {
+  glm::vec2 local;
+  return m_Context->ViewToCanvas(uiEntity, m_Pointer, local) ? local : m_Pointer;
+}
+
 UUID EventSystem::Raycast(const glm::vec2 &p) {
   const auto &list = m_Context->GetUIDrawList();
   for (auto it = list.rbegin(); it != list.rend(); ++it) {
     if (!it->BlocksRaycasts)
       continue;
+    // Canvases the game doesn't show (on a camera that isn't rendering) can't be clicked.
+    const UICanvasSpace *space = m_Context->GetCanvasSpace(it->Entity);
+    if (!space || !(space->World || space->VisibleInGame))
+      continue;
+    glm::vec2 local;
+    if (!m_Context->ViewToCanvas(it->Entity, p, local))
+      continue;
     const UIScreenRect *r = m_Context->GetUIRect(it->Entity);
-    if (!r || p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
+    if (!r || local.x < r->Min.x || local.x > r->Max.x || local.y < r->Min.y || local.y > r->Max.y)
       continue;
     Entity e = m_Context->GetEntityByUUID(it->Entity);
     if (e && IsRaycastTarget(e))
@@ -177,7 +189,8 @@ bool EventSystem::SliderFromPointer(Entity e) {
     return false;
   auto &s = e.GetComponent<SliderComponent>();
   const glm::vec2 size = r->GetSize();
-  float t = s.IsHorizontal() ? (m_Pointer.x - r->Min.x) / size.x : (m_Pointer.y - r->Min.y) / size.y;
+  const glm::vec2 pointer = PointerFor(e.GetUUID());
+  float t = s.IsHorizontal() ? (pointer.x - r->Min.x) / size.x : (pointer.y - r->Min.y) / size.y;
   if (s.IsReversed())
     t = 1.0f - t;
 
@@ -308,9 +321,10 @@ bool EventSystem::ProcessDropdownPointer(int b, bool pressedNow, bool releasedNo
   if (!e)
     return false;
 
-  const int item = inside ? m_Context->GetDropdownItemAt(m_OpenDropdown, m_Pointer) : -1;
+  const glm::vec2 pointer = PointerFor(m_OpenDropdown);
+  const int item = inside ? m_Context->GetDropdownItemAt(m_OpenDropdown, pointer) : -1;
   UIScreenRect list;
-  const bool inList = inside && m_Context->GetDropdownListRect(m_OpenDropdown, list) && list.Contains(m_Pointer);
+  const bool inList = inside && m_Context->GetDropdownListRect(m_OpenDropdown, list) && list.Contains(pointer);
   if (inList)
     m_DropdownHover = item;
 
@@ -382,9 +396,10 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
   m_RawHit = inside ? Raycast(m_Pointer) : UUID(0); // against last frame's layout
   if (inside && m_OpenDropdown != 0) {
     UIScreenRect list;
-    if (m_Context->GetDropdownListRect(m_OpenDropdown, list) && list.Contains(m_Pointer)) {
+    const glm::vec2 pointer = PointerFor(m_OpenDropdown);
+    if (m_Context->GetDropdownListRect(m_OpenDropdown, list) && list.Contains(pointer)) {
       m_RawHit = m_OpenDropdown; // the open list covers everything under it
-      m_DropdownHover = m_Context->GetDropdownItemAt(m_OpenDropdown, m_Pointer);
+      m_DropdownHover = m_Context->GetDropdownItemAt(m_OpenDropdown, pointer);
     }
   }
 

@@ -258,6 +258,8 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
                                  mainCamera->BackgroundColor);
     RenderCommand::SetViewport(view.Origin.x, view.Origin.y, view.Size.x, view.Size.y);
 
+    m_GameViewProjection = mainCamera->Camera.GetProjection() * glm::inverse(cameraTransform);
+    m_GameViewSize = glm::vec2(view.Size);
     Renderer2D::BeginScene(mainCamera->Camera.GetProjection(), cameraTransform);
     const auto &rootEntities = GetRootEntities();
     for (auto entityID : rootEntities) {
@@ -265,6 +267,7 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
       if (rootEntity)
         DrawEntityRecursive(rootEntity, glm::mat4(1.0f));
     }
+    DrawWorldCanvases(); // world-space UI is part of what this camera sees
     Renderer2D::EndScene();
   }
 
@@ -357,6 +360,8 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
                                  mainCamera->BackgroundColor);
     RenderCommand::SetViewport(view.Origin.x, view.Origin.y, view.Size.x, view.Size.y);
 
+    m_GameViewProjection = mainCamera->Camera.GetProjection() * glm::inverse(cameraTransform);
+    m_GameViewSize = glm::vec2(view.Size);
     Renderer2D::BeginScene(mainCamera->Camera.GetProjection(), cameraTransform);
     const auto &rootEntities = GetRootEntities();
     for (auto entityID : rootEntities) {
@@ -364,6 +369,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
       if (rootEntity)
         DrawEntityRecursive(rootEntity, glm::mat4(1.0f));
     }
+    DrawWorldCanvases(); // world-space UI is part of what this camera sees
     Renderer2D::EndScene();
   }
 
@@ -624,7 +630,9 @@ bool Scene::GetDropdownListRect(UUID id, UIScreenRect &out) const {
   const float height = d.ItemHeight * item->Scale * (float)d.Options.size();
   out.Min = {rect->Min.x, rect->Min.y - height};
   out.Max = {rect->Max.x, rect->Min.y};
-  if (out.Min.y < 0.0f && rect->Max.y + height <= m_UILayoutSize.y) { // no room below: open upward
+  const UICanvasSpace *space = GetCanvasSpace(id);
+  const float canvasTop = space ? space->LayoutSize.y : m_UILayoutSize.y;
+  if (out.Min.y < 0.0f && rect->Max.y + height <= canvasTop) { // no room below: open upward
     out.Min.y = rect->Max.y;
     out.Max.y = rect->Max.y + height;
   }
@@ -666,9 +674,9 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
       viewportSize = {(float)m_ViewportWidth, (float)m_ViewportHeight};
     }
   }
-  m_UILayoutSize = viewportSize;
-
-  const UIScreenRect rootRect{glm::vec2{0.0f}, viewportSize};
+  m_UILayoutSize = viewportSize; // the game view: what the rendering camera's canvases fill
+  m_CanvasSpaces.clear();
+  const Entity primary = GetPrimaryCameraEntity();
 
   struct Bucket { int32_t SortOrder; std::vector<UIDrawItem> Items; };
   std::vector<Bucket> buckets;
@@ -682,7 +690,34 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
       continue;
 
     const auto &canvas = canvasView.get<CanvasComponent>(id);
-    const float scale = canvas.ComputeScaleFactor(viewportSize);
+    UICanvasSpace space;
+    space.Canvas = canvasEntity.GetUUID();
+
+    if (canvas.RenderMode == CanvasRenderMode::WorldSpace) {
+      // Sized in canvas units, placed by the entity's Transform, centred on it.
+      space.World = true;
+      space.LayoutSize = glm::max(canvas.WorldSize, glm::vec2(1.0f));
+      space.Scale = 1.0f;
+      const float unit = 1.0f / std::max(canvas.PixelsPerUnit, 0.001f);
+      space.CanvasToWorld = canvasEntity.GetWorldTransform() *
+                            glm::translate(glm::mat4(1.0f), glm::vec3(-space.LayoutSize * 0.5f * unit, 0.0f)) *
+                            glm::scale(glm::mat4(1.0f), glm::vec3(unit, unit, 1.0f));
+    } else {
+      // On a chosen camera, or the primary one. Only the primary camera's canvases are in the
+      // game view; the rest lay out against their own camera's shape.
+      Entity camera = canvas.RenderCamera != 0 ? GetEntityByUUID(canvas.RenderCamera) : Entity{};
+      if (!camera || !camera.HasComponent<CameraComponent>())
+        camera = primary;
+      const bool onPrimary = !camera || camera == primary;
+      space.Camera = camera ? camera.GetUUID() : UUID(0);
+      space.VisibleInGame = onPrimary;
+      space.LayoutSize = onPrimary ? viewportSize : CameraCanvasLayoutSize(camera, canvas);
+      space.Scale = canvas.ComputeScaleFactor(space.LayoutSize);
+      space.CanvasToWorld = CameraCanvasToWorld(camera, space.LayoutSize, onPrimary && m_UIVirtualCanvas);
+    }
+    m_CanvasSpaces[space.Canvas] = space;
+
+    const UIScreenRect rootRect{glm::vec2{0.0f}, space.LayoutSize};
     m_UIRects[canvasEntity.GetUUID()] = rootRect;
 
     buckets.push_back({canvas.SortOrder, {}});
@@ -694,11 +729,13 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
     // A CanvasGroup on the canvas entity itself applies to everything under it.
     const UIGroupState rootGroup = ResolveGroup(canvasEntity, UIGroupState{});
 
+    m_LayoutCanvas = space.Canvas;
     const auto children = canvasEntity.GetComponent<RelationshipComponent>().Children;
     for (UUID childUUID : children)
       if (Entity child = GetEntityByUUID(childUUID))
-        UpdateUINodeRecursive(child, rootRect, scale, rootGroup, 0, items);
+        UpdateUINodeRecursive(child, rootRect, space.Scale, rootGroup, 0, items);
   }
+  m_LayoutCanvas = 0;
 
   std::stable_sort(buckets.begin(), buckets.end(),
                    [](const Bucket &a, const Bucket &b) { return a.SortOrder < b.SortOrder; });
@@ -735,7 +772,7 @@ void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect,
     m_UIRects[entity.GetUUID()] = currentRect;
     // Pre-order: parents draw before children.
     out.push_back({entity.GetUUID(), canvasScale, group.Alpha, group.Interactable,
-                   group.BlocksRaycasts, selfTint});
+                   group.BlocksRaycasts, selfTint, m_LayoutCanvas});
   }
 
   if (!entity.HasComponent<RelationshipComponent>())
@@ -761,10 +798,20 @@ float Scene::GetUIScale(const UUID &id) const {
   return (item && item->Scale > 0.0001f) ? item->Scale : 1.0f;
 }
 
-Entity Scene::PickUI(const glm::vec2 &p) {
+Entity Scene::PickUI(const glm::vec3 &rayOrigin, const glm::vec3 &rayDir) {
+  std::unordered_map<UUID, std::optional<glm::vec2>> hits; // per canvas, computed once
   for (auto it = m_UIDrawList.rbegin(); it != m_UIDrawList.rend(); ++it) {
+    auto [slot, fresh] = hits.try_emplace(it->Canvas);
+    if (fresh) {
+      glm::vec2 point;
+      if (RayToCanvas(it->Entity, rayOrigin, rayDir, point))
+        slot->second = point;
+    }
     const UIScreenRect *r = GetUIRect(it->Entity);
-    if (!r || p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
+    if (!slot->second || !r)
+      continue;
+    const glm::vec2 p = *slot->second;
+    if (p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
       continue;
     Entity e = GetEntityByUUID(it->Entity);
     if (e && (e.HasComponent<PanelComponent>() || e.HasComponent<ButtonVisualComponent>() ||
@@ -854,15 +901,31 @@ glm::vec4 Scene::UITintFor(const UIDrawItem &item) const {
   return tint;
 }
 
-void Scene::DrawUIList(const glm::mat4 &toWorld) {
+// Which canvases a pass draws, and through which matrix: the editor draws every canvas in
+// the world (dimming camera canvases the game won't show), the game draws the rendering
+// camera's canvases flat over its output and world-space canvases with the world.
+static bool PassIncludes(UIDrawPass pass, const UICanvasSpace &space) {
+  switch (pass) {
+    case UIDrawPass::Editor:     return true;
+    case UIDrawPass::GameScreen: return !space.World && space.VisibleInGame;
+    case UIDrawPass::GameWorld:  return space.World;
+  }
+  return false;
+}
+
+void Scene::DrawUIList(UIDrawPass pass) {
   for (const UIDrawItem &item : m_UIDrawList) {
     Entity e = GetEntityByUUID(item.Entity);
     const UIScreenRect *rect = GetUIRect(item.Entity);
-    if (!e || !rect)
+    const UICanvasSpace *space = GetCanvasSpace(item.Entity);
+    if (!e || !rect || !space || !PassIncludes(pass, *space))
       continue;
 
+    const glm::mat4 toWorld = pass == UIDrawPass::GameScreen ? glm::mat4(1.0f) : space->CanvasToWorld;
     const int id = (int)e.GetEntityID();
-    const glm::vec4 tint = UITintFor(item);
+    glm::vec4 tint = UITintFor(item);
+    if (pass == UIDrawPass::Editor && !space->World && !space->VisibleInGame)
+      tint.a *= 0.35f; // on a camera that isn't rendering: shown, but masked
 
     if (e.HasComponent<PanelComponent>()) {
       const auto &p = e.GetComponent<PanelComponent>();
@@ -876,10 +939,15 @@ void Scene::DrawUIList(const glm::mat4 &toWorld) {
       DrawUIText(*rect, e.GetComponent<TextComponent>(), item.Scale, tint, id, toWorld);
   }
 
-  DrawOpenDropdown(toWorld); // last: an open list covers everything
+  DrawOpenDropdown(pass); // last: an open list covers everything
 }
 
-void Scene::DrawOpenDropdown(const glm::mat4 &toWorld) {
+void Scene::DrawWorldCanvases() {
+  if (!m_UIDrawList.empty())
+    DrawUIList(UIDrawPass::GameWorld);
+}
+
+void Scene::DrawOpenDropdown(UIDrawPass pass) {
   if (!m_EventSystemActive)
     return;
   const UUID open = EventSystem::Get().GetOpenDropdown();
@@ -888,6 +956,10 @@ void Scene::DrawOpenDropdown(const glm::mat4 &toWorld) {
   const UIDrawItem *item = open ? FindUIDrawItem(open) : nullptr;
   if (!e || !item || !e.HasComponent<DropdownComponent>() || !GetDropdownListRect(open, list))
     return;
+  const UICanvasSpace *space = GetCanvasSpace(open);
+  if (!space || !PassIncludes(pass, *space))
+    return;
+  const glm::mat4 toWorld = pass == UIDrawPass::GameScreen ? glm::mat4(1.0f) : space->CanvasToWorld;
 
   const auto &d = e.GetComponent<DropdownComponent>();
   const int id = (int)e.GetEntityID();
@@ -924,11 +996,8 @@ void Scene::DrawUICanvases(EditorCamera &camera) {
   if (m_UIDrawList.empty())
     return;
 
-  glm::mat4 canvasToWorld;
-  ComputeCanvasToWorld(canvasToWorld);
-
   Renderer2D::BeginScene(camera);
-  DrawUIList(canvasToWorld);
+  DrawUIList(UIDrawPass::Editor);
   Renderer2D::EndScene();
 }
 
@@ -942,42 +1011,157 @@ void Scene::DrawUICanvases() {
       glm::ortho(0.0f, m_UILayoutSize.x, 0.0f, m_UILayoutSize.y, -1.0f, 1.0f);
 
   Renderer2D::BeginScene(projection, glm::mat4(1.0f));
-  DrawUIList(glm::mat4(1.0f));
+  DrawUIList(UIDrawPass::GameScreen);
   Renderer2D::EndScene();
 }
 
-bool Scene::ComputeCanvasToWorld(glm::mat4 &out) {
-  Entity camEntity = GetPrimaryCameraEntity();
+glm::vec2 Scene::CameraCanvasLayoutSize(Entity camera, const CanvasComponent &canvas) const {
+  // A camera that isn't rendering has no live output size, so use its own output shape.
+  const glm::vec2 ref = glm::max(canvas.ReferenceResolution, glm::vec2(1.0f));
+  const auto &cc = camera.GetComponent<CameraComponent>();
+  switch (cc.AspectMode) {
+    case CameraAspectMode::Pixels:
+      return glm::max(cc.Resolution, glm::vec2(1.0f));
+    case CameraAspectMode::Ratio:
+      return {ref.y * cc.AspectRatio.x / std::max(cc.AspectRatio.y, 0.001f), ref.y};
+    default:
+      return {ref.y * std::max(cc.Camera.GetAspectRatio(), 0.01f), ref.y};
+  }
+}
 
-  if (m_UIVirtualCanvas || !camEntity) {
-    // Canvas centered on the world origin, in the z = 0 plane.
+// A camera canvas fills its camera's view. With no usable camera (none, or perspective) it sits
+// centred on the world origin instead, as before.
+glm::mat4 Scene::CameraCanvasToWorld(Entity camEntity, const glm::vec2 &layoutSize, bool virtualCanvas) const {
+  const bool usable = camEntity && camEntity.HasComponent<CameraComponent>() &&
+                      camEntity.GetComponent<CameraComponent>().Camera.GetProjectionType() ==
+                          SceneCamera::ProjectionType::Orthographic;
+  if (virtualCanvas || !usable) {
     const float s = 1.0f / kVirtualPixelsPerUnit;
-    out = glm::translate(glm::mat4(1.0f), glm::vec3(-m_UILayoutSize * 0.5f * s, 0.0f)) *
-          glm::scale(glm::mat4(1.0f), glm::vec3(s, s, 1.0f));
-    return true;
+    return glm::translate(glm::mat4(1.0f), glm::vec3(-layoutSize * 0.5f * s, 0.0f)) *
+           glm::scale(glm::mat4(1.0f), glm::vec3(s, s, 1.0f));
   }
 
   auto &cam = camEntity.GetComponent<CameraComponent>().Camera;
   const glm::mat4 invProj = glm::inverse(cam.GetProjection());
-
   auto unproject = [&](glm::vec2 ndc) {
     const glm::vec4 p = invProj * glm::vec4(ndc, 0.0f, 1.0f);
     return glm::vec2(p) / p.w;
   };
 
-  // Visible rectangle in camera space
+  // Visible rectangle in camera space; a uniform scale from its vertical extent, so a panel
+  // width change can't distort the canvas.
   const glm::vec2 lo = unproject({-1.0f, -1.0f});
   const glm::vec2 hi = unproject({ 1.0f,  1.0f});
-
-  // Uniform scale from the camera's vertical extent, so panel width changes can't distort it.
-  const float s = (hi.y - lo.y) / m_UILayoutSize.y;
+  const float s = (hi.y - lo.y) / layoutSize.y;
   const glm::vec2 center = (lo + hi) * 0.5f;
-  const glm::vec2 origin = center - m_UILayoutSize * s * 0.5f;
+  const glm::vec2 origin = center - layoutSize * s * 0.5f;
 
-  out = camEntity.GetWorldTransform() *
-        glm::translate(glm::mat4(1.0f), glm::vec3(origin, 0.0f)) *
-        glm::scale(glm::mat4(1.0f), glm::vec3(s, s, 1.0f));
+  return Entity(camEntity).GetWorldTransform() *
+         glm::translate(glm::mat4(1.0f), glm::vec3(origin, 0.0f)) *
+         glm::scale(glm::mat4(1.0f), glm::vec3(s, s, 1.0f));
+}
+
+bool Scene::ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax) {
+  bool any = false;
+  auto add = [&](const glm::vec3 &p) {
+    outMin = any ? glm::min(outMin, p) : p;
+    outMax = any ? glm::max(outMax, p) : p;
+    any = true;
+  };
+  std::function<void(Entity)> visit = [&](Entity e) {
+    if (!e)
+      return;
+    glm::mat4 canvasToWorld(1.0f);
+    const UIScreenRect *rect = e.HasComponent<RectTransformComponent>() && ComputeCanvasToWorld(e.GetUUID(), canvasToWorld)
+                                   ? GetUIRect(e.GetUUID()) : nullptr;
+    if (rect && !e.HasComponent<CanvasComponent>()) { // a camera canvas spans the screen: not "the object"
+      for (glm::vec2 c : {rect->Min, rect->Max, glm::vec2(rect->Min.x, rect->Max.y), glm::vec2(rect->Max.x, rect->Min.y)})
+        add(glm::vec3(canvasToWorld * glm::vec4(c, 0.0f, 1.0f)));
+    } else if (!rect && e.HasComponent<TransformComponent>()) {
+      const glm::mat4 world = e.GetWorldTransform();
+      if (e.HasComponent<SpriteRendererComponent>() || e.HasComponent<CircleRendererComponent>() ||
+          e.HasComponent<BoxCollider2DComponent>() || e.HasComponent<CircleCollider2DComponent>()) {
+        for (glm::vec2 c : {glm::vec2(-0.5f, -0.5f), glm::vec2(0.5f, -0.5f), glm::vec2(0.5f, 0.5f), glm::vec2(-0.5f, 0.5f)})
+          add(glm::vec3(world * glm::vec4(c, 0.0f, 1.0f)));
+      } else {
+        add(glm::vec3(world[3]));
+      }
+    }
+    if (includeChildren)
+      for (UUID child : std::vector<UUID>(e.GetComponent<RelationshipComponent>().Children))
+        visit(GetEntityByUUID(child));
+  };
+  visit(root);
+  return any;
+}
+
+void Scene::PreparePreview() {
+  UpdateTransforms();
+  m_UIVirtualCanvas = true; // no game camera in an asset: the UI sits on its virtual canvas
+  UpdateUILayout();
+}
+
+void Scene::RenderPreview(const glm::mat4 &projection, const glm::mat4 &cameraTransform) {
+  PreparePreview();
+  Renderer2D::BeginScene(projection, cameraTransform);
+  for (auto entityID : GetRootEntities())
+    if (Entity root = GetEntityByUUID(entityID))
+      DrawEntityRecursive(root, glm::mat4(1.0f));
+  DrawUIList(UIDrawPass::Editor);
+  Renderer2D::EndScene();
+}
+
+const UICanvasSpace *Scene::GetCanvasSpace(UUID uiEntity) const {
+  UUID canvas = uiEntity;
+  if (!m_CanvasSpaces.contains(canvas)) {
+    const UIDrawItem *item = FindUIDrawItem(uiEntity);
+    if (!item)
+      return nullptr;
+    canvas = item->Canvas;
+  }
+  auto it = m_CanvasSpaces.find(canvas);
+  return it != m_CanvasSpaces.end() ? &it->second : nullptr;
+}
+
+bool Scene::ComputeCanvasToWorld(UUID uiEntity, glm::mat4 &out) const {
+  const UICanvasSpace *space = GetCanvasSpace(uiEntity);
+  if (!space)
+    return false;
+  out = space->CanvasToWorld;
   return true;
+}
+
+static bool RayOntoCanvasPlane(const glm::mat4 &toWorld, const glm::vec3 &origin, const glm::vec3 &dir, glm::vec2 &out) {
+  const glm::vec3 planePoint = glm::vec3(toWorld * glm::vec4(0, 0, 0, 1));
+  const glm::vec3 planeNormal = glm::normalize(glm::vec3(toWorld * glm::vec4(0, 0, 1, 0)));
+  const float denom = glm::dot(planeNormal, dir);
+  if (std::abs(denom) < 1e-6f)
+    return false; // edge-on
+  const float t = glm::dot(planeNormal, planePoint - origin) / denom;
+  const glm::vec4 local = glm::inverse(toWorld) * glm::vec4(origin + dir * t, 1.0f);
+  out = {local.x, local.y};
+  return true;
+}
+
+bool Scene::RayToCanvas(UUID uiEntity, const glm::vec3 &origin, const glm::vec3 &dir, glm::vec2 &out) const {
+  const UICanvasSpace *space = GetCanvasSpace(uiEntity);
+  return space && RayOntoCanvasPlane(space->CanvasToWorld, origin, dir, out);
+}
+
+bool Scene::ViewToCanvas(UUID uiEntity, const glm::vec2 &viewPixel, glm::vec2 &out) const {
+  const UICanvasSpace *space = GetCanvasSpace(uiEntity);
+  if (!space)
+    return false;
+  if (!space->World) {
+    out = viewPixel; // camera canvases are laid out in the game view's pixels
+    return true;
+  }
+  const glm::vec2 ndc = viewPixel / glm::max(m_GameViewSize, glm::vec2(1.0f)) * 2.0f - 1.0f;
+  const glm::mat4 inv = glm::inverse(m_GameViewProjection);
+  glm::vec4 n = inv * glm::vec4(ndc, -1.0f, 1.0f), f = inv * glm::vec4(ndc, 1.0f, 1.0f);
+  n /= n.w;
+  f /= f.w;
+  return RayOntoCanvasPlane(space->CanvasToWorld, glm::vec3(n), glm::vec3(f - n), out);
 }
 
 void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld) {
@@ -1339,6 +1523,29 @@ void Scene::DeleteEditTimeEntity(Entity entity) {
   m_EntityMap.erase(entityID);
   m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), entityID), m_RootEntities.end());
   m_Registry.destroy(entity);
+}
+
+void Scene::DestroyEntityRaw(UUID id) {
+  auto it = m_EntityMap.find(id);
+  if (it == m_EntityMap.end())
+    return;
+  const entt::entity handle = it->second;
+  m_EntityMap.erase(it);
+  m_RootEntities.erase(std::remove(m_RootEntities.begin(), m_RootEntities.end(), id), m_RootEntities.end());
+  if (m_Registry.valid(handle))
+    m_Registry.destroy(handle);
+}
+
+void Scene::SetRootOrder(const std::vector<UUID> &roots) {
+  std::vector<UUID> ordered;
+  for (UUID id : roots)
+    if (m_EntityMap.contains(id) && GetEntityByUUID(id).GetComponent<RelationshipComponent>().Parent == 0)
+      ordered.push_back(id);
+  // Anything at the root that the list didn't mention keeps its place at the end.
+  for (UUID id : m_RootEntities)
+    if (std::find(ordered.begin(), ordered.end(), id) == ordered.end() && m_EntityMap.contains(id))
+      ordered.push_back(id);
+  m_RootEntities = std::move(ordered);
 }
 
 void Scene::DeleteEntity(Entity entity) {

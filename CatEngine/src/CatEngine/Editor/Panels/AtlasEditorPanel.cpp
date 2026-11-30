@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/Editor/ImGui/CEImGui.h"
 
 #include "AtlasEditorPanel.h"
 
@@ -64,7 +65,7 @@ void AtlasEditorPanel::DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::ve
   const size_t count = atlas->PreviewGrid(m_Slice).size();
   ImGui::TextDisabled("Will create %zu region(s).", count);
   if (count == 0)
-    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "Nothing fits: cell size is larger than the texture or offset.");
+    ImGui::TextColored(EditorTheme::Warning, "Nothing fits: cell size is larger than the texture or offset.");
 
   ImGui::BeginDisabled(count == 0);
   if (ImGui::Button("Slice")) {
@@ -101,7 +102,7 @@ void AtlasEditorPanel::DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::ve
   ImGui::EndDisabled();
   if (m_Dirty) {
     ImGui::SameLine();
-    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "Unsaved changes");
+    ImGui::TextColored(EditorTheme::Warning, "Unsaved changes");
   }
   ImGui::Separator();
 }

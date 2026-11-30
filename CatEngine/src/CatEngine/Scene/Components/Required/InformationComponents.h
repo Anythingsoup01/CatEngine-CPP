@@ -1,6 +1,5 @@
 #pragma once
 
-#include <string>
 
 #include "CatEngine/Core/UUID.h"
 
@@ -78,6 +77,10 @@ struct ObjectStateComponent {
   bool PrefabAdded = false;
 
   std::vector<std::string> DeletedComponents;
+
+  // Inspector order of the entity's components, by drawer key ("Panel", "Text", "Scripts"...).
+  // Empty = the default order; keys missing from it are shown after, in the default order.
+  std::vector<std::string> ComponentOrder;
 
   ObjectStateComponent() = default;
   ObjectStateComponent(const ObjectStateComponent &) = default;

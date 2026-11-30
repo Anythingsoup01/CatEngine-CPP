@@ -74,7 +74,7 @@ Entities:
             AnchorMin: [0, 0]
             AnchorMax: [1, 1]
             Pivot: [0.5, 0.5]
-            Position: [3.23514581, 0]
+            Position: [0, 0]
             Size: [0, 0]
             Rotation: 0
             PrefabDirty: false
@@ -181,6 +181,9 @@ Entities:
                   Text: New Text
                   Font: 14591099846610057756
                   FontSize: 24
+                  AutoSize: false
+                  MinFontSize: 10
+                  MaxFontSize: 72
                   Color: [0.200000003, 0.200000003, 0.200000003, 1]
                   Alignment: 1
                   VerticalAlignment: 1
@@ -301,6 +304,9 @@ Entities:
                   Text: Option A
                   Font: 0
                   FontSize: 20
+                  AutoSize: false
+                  MinFontSize: 10
+                  MaxFontSize: 72
                   Color: [0.200000003, 0.200000003, 0.200000003, 1]
                   Alignment: 0
                   VerticalAlignment: 1
@@ -350,6 +356,9 @@ Entities:
                   Text: v
                   Font: 0
                   FontSize: 20
+                  AutoSize: false
+                  MinFontSize: 10
+                  MaxFontSize: 72
                   Color: [0.200000003, 0.200000003, 0.200000003, 1]
                   Alignment: 1
                   VerticalAlignment: 1

@@ -202,7 +202,7 @@ void Renderer2D::BeginScene(const Camera &camera, const glm::mat4 &transform) {
   CE_PROFILE_FUNCTION();
 
   if (m_SceneActive)
-    CE_API_ASSERT(false, "No end scene!");
+    CE_API_CHECK(false, "No end scene!");
 
   m_SceneActive = true;
 
@@ -218,7 +218,7 @@ void Renderer2D::BeginScene(const EditorCamera &camera) {
   CE_PROFILE_FUNCTION();
 
   if (m_SceneActive)
-    CE_API_ASSERT(false, "No end scene!");
+    CE_API_CHECK(false, "No end scene!");
 
   m_SceneActive = true;
 
@@ -233,7 +233,7 @@ void Renderer2D::EndScene() {
   CE_PROFILE_FUNCTION();
 
   if (!m_SceneActive)
-    CE_API_ASSERT(false, "No begin scene!");
+    CE_API_CHECK(false, "No begin scene!");
 
   m_SceneActive = false;
   Flush();
@@ -319,6 +319,9 @@ void Renderer2D::DrawCircle(const glm::mat4 &transform,
 
 void Renderer2D::DrawLine(const glm::vec3 &p0, const glm::vec3 &p1,
                           const glm::vec4 &color, int entityID) {
+  // Flush a full line buffer instead of writing past its end (quads already do this).
+  if (s_Data.LineVertexCount + 2 > Renderer2DData::MaxVertices)
+    NextBatch();
   s_Data.LineVertexBufferPtr->Position = p0;
   s_Data.LineVertexBufferPtr->Color = color;
   s_Data.LineVertexBufferPtr->EntityID = entityID;
@@ -415,7 +418,7 @@ void Renderer2D::SubmitQuad(const glm::mat4 &transform, const Ref<Texture2D> &te
                             const glm::vec4 &color, float tiling, int entityID) {
   CE_PROFILE_FUNCTION();
   if (!m_SceneActive)
-    CE_API_ASSERT(false, "No begin scene!");
+    CE_API_CHECK(false, "No begin scene!");
 
   // 1. Capacity first: a flush resets the texture slots.
   if (s_Data.QuadIndexCount >= Renderer2DData::MaxIndices)

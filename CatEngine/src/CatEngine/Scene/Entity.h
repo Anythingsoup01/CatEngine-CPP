@@ -4,7 +4,6 @@
 
 #include "Components/Components.h" // IWYU pragma: keep
 
-#include <cstdint>
 #include <entt.hpp>
 
 namespace CatEngine {

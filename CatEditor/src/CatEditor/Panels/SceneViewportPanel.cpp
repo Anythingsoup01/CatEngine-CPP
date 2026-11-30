@@ -3,7 +3,209 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+
 namespace CatEngine {
+
+namespace {
+
+using Kind = ViewportSizePreset::Kind;
+
+// Remembered sizes, by panel, persisted in imgui.ini as
+//   [CatViewport][Main Camera (preview)]
+//   Mode=1
+//   Width=16
+//   Height=9
+// (An older "Preset=<name>" line is still understood.)
+struct SavedSize {
+  int Mode = 0;
+  float Width = 16.0f, Height = 9.0f;
+  std::string LegacyPreset;
+};
+std::unordered_map<std::string, SavedSize> s_SavedSizes;
+
+void RegisterSettingsHandler() {
+  static bool registered = false;
+  if (registered || !ImGui::GetCurrentContext())
+    return;
+  registered = true;
+
+  ImGuiSettingsHandler handler;
+  handler.TypeName = "CatViewport";
+  handler.TypeHash = ImHashStr("CatViewport");
+  handler.ReadOpenFn = [](ImGuiContext *, ImGuiSettingsHandler *, const char *name) -> void * {
+    return &s_SavedSizes[name];
+  };
+  handler.ReadLineFn = [](ImGuiContext *, ImGuiSettingsHandler *, void *entry, const char *line) {
+    auto &saved = *static_cast<SavedSize *>(entry);
+    int i;
+    float f;
+    if (std::sscanf(line, "Mode=%d", &i) == 1) saved.Mode = i;
+    else if (std::sscanf(line, "Width=%f", &f) == 1) saved.Width = f;
+    else if (std::sscanf(line, "Height=%f", &f) == 1) saved.Height = f;
+    else if (std::strncmp(line, "Preset=", 7) == 0) saved.LegacyPreset = line + 7;
+  };
+  handler.WriteAllFn = [](ImGuiContext *, ImGuiSettingsHandler *h, ImGuiTextBuffer *buf) {
+    for (const auto &[key, saved] : s_SavedSizes)
+      buf->appendf("[%s][%s]\nMode=%d\nWidth=%g\nHeight=%g\n\n", h->TypeName, key.c_str(), saved.Mode,
+                   saved.Width, saved.Height);
+  };
+  ImGui::AddSettingsHandler(&handler);
+}
+
+// The largest rect of `aspect` (w/h) that fits in `avail`.
+ImVec2 FitAspect(ImVec2 avail, float aspect) {
+  if (avail.x <= 0.0f || avail.y <= 0.0f || aspect <= 0.0f)
+    return {0.0f, 0.0f};
+  return (avail.x / avail.y > aspect) ? ImVec2(avail.y * aspect, avail.y) : ImVec2(avail.x, avail.x / aspect);
+}
+
+} // namespace
+
+const std::vector<ViewportSizePreset> &SceneViewportPanel::GetSizePresets() {
+  static const std::vector<ViewportSizePreset> s_Presets = {
+      {"Free Aspect", Kind::Free},
+      {"16:9 Landscape", Kind::Aspect, 16, 9},
+      {"16:10 Landscape", Kind::Aspect, 16, 10},
+      {"21:9 Ultrawide", Kind::Aspect, 21, 9},
+      {"4:3 Landscape", Kind::Aspect, 4, 3},
+      {"5:4 Landscape", Kind::Aspect, 5, 4},
+      {"9:16 Portrait", Kind::Aspect, 9, 16},
+      {"3:4 Portrait", Kind::Aspect, 3, 4},
+      {"3840x2160 (4K UHD)", Kind::Resolution, 3840, 2160},
+      {"2560x1440 (QHD)", Kind::Resolution, 2560, 1440},
+      {"1920x1080 (Full HD)", Kind::Resolution, 1920, 1080},
+      {"1280x720 (HD)", Kind::Resolution, 1280, 720},
+      {"1080x1920 (Full HD Portrait)", Kind::Resolution, 1080, 1920},
+      {"800x600 (SVGA)", Kind::Resolution, 800, 600},
+  };
+  return s_Presets;
+}
+
+void SceneViewportPanel::EnableSizePresets(const std::string &settingsKey) {
+  m_SizePresetsEnabled = true;
+  m_SettingsKey = settingsKey;
+  RegisterSettingsHandler(); // before imgui.ini is read on the first frame
+}
+
+void SceneViewportPanel::SaveSizeSettings() {
+  SavedSize &saved = s_SavedSizes[m_SettingsKey];
+  saved.Mode = (int)m_SizeMode;
+  saved.Width = m_SizeMode == Kind::Resolution ? (float)m_Resolution.x : m_Ratio.x;
+  saved.Height = m_SizeMode == Kind::Resolution ? (float)m_Resolution.y : m_Ratio.y;
+  saved.LegacyPreset.clear();
+  ImGui::MarkIniSettingsDirty();
+}
+
+void SceneViewportPanel::DrawSizePresetToolbar() {
+  const auto &presets = GetSizePresets();
+
+  // imgui.ini is read on the first NewFrame, after EnableSizePresets, so restore here.
+  if (!m_PresetRestored) {
+    m_PresetRestored = true;
+    if (auto it = s_SavedSizes.find(m_SettingsKey); it != s_SavedSizes.end()) {
+      const SavedSize &saved = it->second;
+      if (!saved.LegacyPreset.empty()) {
+        for (const auto &p : presets)
+          if (saved.LegacyPreset == p.Name) {
+            m_SizeMode = p.Type;
+            if (p.Type == Kind::Aspect) m_Ratio = {p.Width, p.Height};
+            if (p.Type == Kind::Resolution) m_Resolution = {(int)p.Width, (int)p.Height};
+          }
+      } else {
+        m_SizeMode = (Kind)std::clamp(saved.Mode, 0, 2);
+        if (m_SizeMode == Kind::Aspect) m_Ratio = {saved.Width, saved.Height};
+        if (m_SizeMode == Kind::Resolution) m_Resolution = {(int)saved.Width, (int)saved.Height};
+      }
+    }
+  }
+
+  // What the menu shows: the matching preset's name, or the custom values.
+  auto matches = [&](const ViewportSizePreset &p) {
+    if (p.Type != m_SizeMode) return false;
+    if (p.Type == Kind::Free) return true;
+    if (p.Type == Kind::Aspect) return p.Width == m_Ratio.x && p.Height == m_Ratio.y;
+    return (int)p.Width == m_Resolution.x && (int)p.Height == m_Resolution.y;
+  };
+  char preview[64];
+  std::snprintf(preview, sizeof(preview), "%s", "Custom");
+  for (const auto &p : presets)
+    if (matches(p))
+      std::snprintf(preview, sizeof(preview), "%s", p.Name);
+  if (std::strcmp(preview, "Custom") == 0) {
+    if (m_SizeMode == Kind::Aspect) std::snprintf(preview, sizeof(preview), "Custom Ratio (%g:%g)", m_Ratio.x, m_Ratio.y);
+    else std::snprintf(preview, sizeof(preview), "Custom (%dx%d)", m_Resolution.x, m_Resolution.y);
+  }
+
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, 3.0f));
+  ImGui::SetNextItemWidth(std::min(200.0f, ImGui::GetContentRegionAvail().x * 0.45f));
+  if (ImGui::BeginCombo("##SizePreset", preview, ImGuiComboFlags_HeightLarge)) {
+    auto section = [](const char *title) {
+      ImGui::Spacing();
+      ImGui::TextDisabled("%s", title);
+      ImGui::Separator();
+    };
+    bool changed = false;
+    for (size_t i = 0; i < presets.size(); ++i) {
+      const ViewportSizePreset &p = presets[i];
+      if (i == 1) section("Aspect Ratios");
+      if (p.Type == Kind::Resolution && presets[i - 1].Type != Kind::Resolution) {
+        // Custom entries close each group: they keep the current values and make them editable.
+        if (ImGui::Selectable("Custom Ratio...", m_SizeMode == Kind::Aspect && std::strncmp(preview, "Custom", 6) == 0)) {
+          m_SizeMode = Kind::Aspect;
+          changed = true;
+        }
+        section("Fixed Resolutions");
+      }
+      if (ImGui::Selectable(p.Name, matches(p))) {
+        m_SizeMode = p.Type;
+        if (p.Type == Kind::Aspect) m_Ratio = {p.Width, p.Height};
+        if (p.Type == Kind::Resolution) m_Resolution = {(int)p.Width, (int)p.Height};
+        changed = true;
+      }
+    }
+    if (ImGui::Selectable("Custom Resolution...", m_SizeMode == Kind::Resolution && std::strncmp(preview, "Custom", 6) == 0)) {
+      m_SizeMode = Kind::Resolution;
+      changed = true;
+    }
+    if (changed)
+      SaveSizeSettings();
+    ImGui::EndCombo();
+  }
+
+  // The values themselves, editable like the Camera component's Ratio / Resolution.
+  bool edited = false;
+  if (m_SizeMode == Kind::Aspect) {
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(48.0f);
+    edited |= ImGui::DragFloat("##RatioW", &m_Ratio.x, 0.05f, 0.1f, 100.0f, "%g");
+    ImGui::SameLine(0.0f, 4.0f);
+    ImGui::TextDisabled(":");
+    ImGui::SameLine(0.0f, 4.0f);
+    ImGui::SetNextItemWidth(48.0f);
+    edited |= ImGui::DragFloat("##RatioH", &m_Ratio.y, 0.05f, 0.1f, 100.0f, "%g");
+    m_Ratio = glm::clamp(m_Ratio, glm::vec2(0.1f), glm::vec2(100.0f));
+  } else if (m_SizeMode == Kind::Resolution) {
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(56.0f);
+    edited |= ImGui::DragInt("##ResW", &m_Resolution.x, 1.0f, 16, 8192);
+    ImGui::SameLine(0.0f, 4.0f);
+    ImGui::TextDisabled("x");
+    ImGui::SameLine(0.0f, 4.0f);
+    ImGui::SetNextItemWidth(56.0f);
+    edited |= ImGui::DragInt("##ResH", &m_Resolution.y, 1.0f, 16, 8192);
+    m_Resolution = glm::clamp(m_Resolution, glm::ivec2(16), glm::ivec2(8192));
+  }
+  if (edited)
+    SaveSizeSettings();
+
+  // What the game is actually rendered at, and how it's shown (Unity's "Scale").
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  if (m_PanelWidth > 0 && m_PanelHeight > 0)
+    ImGui::TextDisabled("%ux%u   Scale %.2fx", m_PanelWidth, m_PanelHeight, m_DisplayScale);
+  ImGui::PopStyleVar();
+}
+
 SceneViewportPanel::SceneViewportPanel(const FramebufferSpecification &spec) {
   m_Framebuffer = Framebuffer::Create(spec);
 }
@@ -30,14 +232,6 @@ void SceneViewportPanel::OnImGuiRender() {
       ImGui::FocusWindow(ImGui::GetCurrentWindow());
   }
 
-  auto viewportMinRegion = ImGui::GetWindowContentRegionMin();
-  auto viewportMaxRegion = ImGui::GetWindowContentRegionMax();
-  auto viewportOffset = ImGui::GetWindowPos();
-  m_PanelBounds[0] = {viewportMinRegion.x + viewportOffset.x,
-                      viewportMinRegion.y + viewportOffset.y};
-  m_PanelBounds[1] = {viewportMaxRegion.x + viewportOffset.x,
-                      viewportMaxRegion.y + viewportOffset.y};
-
   m_PanelFocused = ImGui::IsWindowFocused();
   m_PanelHovered = ImGui::IsWindowHovered();
 
@@ -55,19 +249,62 @@ void SceneViewportPanel::OnImGuiRender() {
   // Never while any button is down either: the panel's tab belongs to the dock node, so
   // dragging the tab reads as "focused but not hovered", and clearing focus mid-drag cancelled
   // the tab drag (and with it moving/redocking the panel). Same for window moves and splitters.
-  if (m_PanelFocused && !m_PanelHovered && !m_MouseCaptured && !ImGui::IsAnyMouseDown() &&
+  // And never on account of an active widget: IsWindowHovered() reports false while one of the
+  // window's own items is held, so on the frame a button (the size-preset combo) was released
+  // the panel looked "not hovered" and dropping focus here cleared the active item, which
+  // cancelled the click before the combo could open.
+  const bool cursorInside = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+  if (m_PanelFocused && !cursorInside && !m_MouseCaptured && !ImGui::IsAnyMouseDown() &&
+      !ImGui::IsAnyItemActive() &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
     ImGui::SetWindowFocus(nullptr);
     m_PanelFocused = false;
   }
 
-  ImVec2 viewportPanelSize = ImGui::GetContentRegionAvail();
-  m_PanelWidth = (uint32_t)viewportPanelSize.x;
-  m_PanelHeight = (uint32_t)viewportPanelSize.y;
+  if (m_SizePresetsEnabled)
+    DrawSizePresetToolbar();
 
+  // The area the image may use, and from the preset: the render size and the shown rect.
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  ImVec2 render = avail; // framebuffer size
+  ImVec2 shown = avail;  // on-screen size
+  switch (m_SizePresetsEnabled ? m_SizeMode : Kind::Free) {
+    case Kind::Free:
+      break;
+    case Kind::Aspect:
+      render = shown = FitAspect(avail, m_Ratio.x / m_Ratio.y);
+      break;
+    case Kind::Resolution: {
+      const glm::vec2 res(m_Resolution);
+      render = {res.x, res.y};
+      // Scaled to fit the panel, up or down. (It was capped at 1x, which left a small
+      // resolution, 800x600 or 720p in a big panel, sitting in a wide border.)
+      const float scale = std::min(avail.x / res.x, avail.y / res.y);
+      shown = {res.x * scale, res.y * scale};
+      break;
+    }
+  }
+  // A camera with its own fixed ratio/resolution then letterboxes itself inside this, centred
+  // (CameraComponent::Resolve), and its UI input is offset to match (Scene::m_UIViewOrigin).
+  render = {std::max(std::floor(render.x), 1.0f), std::max(std::floor(render.y), 1.0f)};
+  shown = {std::floor(shown.x), std::floor(shown.y)};
+  m_DisplayScale = render.x > 0.0f ? shown.x / render.x : 1.0f;
+
+  m_PanelWidth = (uint32_t)render.x;
+  m_PanelHeight = (uint32_t)render.y;
+
+  // Centred, with letterbox bars around it when it doesn't fill the panel.
+  const ImVec2 imageMin(origin.x + std::floor((avail.x - shown.x) * 0.5f),
+                        origin.y + std::floor((avail.y - shown.y) * 0.5f));
+  m_PanelBounds[0] = {imageMin.x, imageMin.y};
+  m_PanelBounds[1] = {imageMin.x + shown.x, imageMin.y + shown.y};
+  if (shown.x < avail.x || shown.y < avail.y)
+    ImGui::GetWindowDrawList()->AddRectFilled(origin, ImVec2(origin.x + avail.x, origin.y + avail.y),
+                                              IM_COL32(16, 16, 18, 255));
+
+  ImGui::SetCursorScreenPos(imageMin);
   uint32_t textureID = m_Framebuffer->GetColorAttachmentRendererID(0);
-  ImGui::Image((void *)(uint64_t)textureID,
-               {(float)m_PanelWidth, (float)m_PanelHeight}, ImVec2(0, 1),
-               ImVec2(1, 0));
+  ImGui::Image((ImTextureID)(uint64_t)textureID, shown, ImVec2(0, 1), ImVec2(1, 0));
 }
 } // namespace CatEngine

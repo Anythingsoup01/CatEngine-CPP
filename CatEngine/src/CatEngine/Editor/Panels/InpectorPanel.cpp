@@ -14,6 +14,7 @@
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Prefab/PrefabManager.h"
+#include "CatEngine/Scene/SceneSnapshot.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Texture.h"
 
@@ -41,16 +42,15 @@ static bool DrawTextureHandleField(const char *label, AssetHandle &handle) {
 
   ImGui::PushID(label);
   ImGui::BeginGroup();
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine(110.0f);
+  ImGuiDraw::PropertyLabel(label);
 
   const bool hasClear = texture != 0;
   const float clearW = hasClear ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
   const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
 
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.17f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.21f, 0.25f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.17f, 0.18f, 0.21f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
   ImGui::Button((text + "##Slot").c_str(), ImVec2(fieldW, 0.0f));
   ImGui::PopStyleColor(3);
 
@@ -164,7 +164,26 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
         ImGui::BeginDisabled();
       }
 
+      // Several selected: edit the primary, and copy each changed field to the others that
+      // have the same component (other fields are left as they are), like Unity.
+      std::vector<UUID> others;
+      if (auto hierarchy = PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel"))
+        for (UUID id : hierarchy->GetSelection())
+          if (id != m_EntitySelection.GetUUID())
+            others.push_back(id);
+      std::string before;
+      if (!others.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::PrefabTint);
+        ImGui::TextWrapped("Editing %zu entities. Changes apply to every one that has the component.", others.size() + 1);
+        ImGui::PopStyleColor();
+        ImGui::Spacing();
+        before = SceneSnapshot::Capture(m_EntitySelection);
+      }
+
       DrawComponents(m_EntitySelection, locked);
+
+      if (!others.empty() && m_Context->GetEntityByUUID(m_EntitySelection.GetUUID()))
+        SceneSnapshot::PropagateEdits(m_Context, before, SceneSnapshot::Capture(m_EntitySelection), others);
 
 
       const bool isUI = m_EntitySelection.HasComponent<RectTransformComponent>();
@@ -351,9 +370,9 @@ void InspectorPanel::DrawComponents(Entity selection, bool locked) {
     char nameBuffer[256] = {};
     std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", nameComponent.Name.c_str());
 
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.14f, 0.15f, 0.18f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.18f, 0.20f, 0.24f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.13f, 0.16f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, EditorTheme::Field);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, EditorTheme::FieldHovered);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, EditorTheme::FieldActive);
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::InputText("##ENTITY_NAME", nameBuffer, sizeof(nameBuffer))) {
       nameComponent.Name = nameBuffer;
@@ -489,7 +508,7 @@ void InspectorPanel::DrawComponents(Entity selection, bool locked) {
             }
             ImGuiTreeNodeFlags delFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
             if (ImGui::TreeNodeEx("Deleted Entities##PrefabDeletedGroup", delFlags)) {
-              ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.92f, 0.45f, 0.45f, 1.0f));
+              ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);
               for (const std::string &deletedEntry : deletedIt->second) {
                 ImGui::BulletText("%s", deletedEntry.c_str());
               }
@@ -852,13 +871,13 @@ void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetH
 
   const bool textureChanged = s_AtlasMetaDataBuffer.RootTexture != currentMetaData.RootTexture;
   if (textureChanged)
-    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f),
+    ImGui::TextColored(EditorTheme::Warning,
                        "Applying a new texture re-clamps regions to its size on load.");
 
   const std::vector<std::string> problems = atlas->Validate();
   if (!problems.empty()) {
     const std::string header = "Problems (" + std::to_string(problems.size()) + ")###AtlasProblems";
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
     const bool open = ImGui::TreeNodeEx(header.c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
     ImGui::PopStyleColor();
     if (open) {
@@ -1143,7 +1162,7 @@ void InspectorPanel::DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &h
   ImGuiDraw::StaticString("Asc / Desc / Line", metrics);
 
   if (font->GetMissingCodepointCount() > 0)
-    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%d characters in the charset aren't in this font.",
+    ImGui::TextColored(EditorTheme::Warning, "%d characters in the charset aren't in this font.",
                        font->GetMissingCodepointCount());
 
   // ---- Preview ----
@@ -1206,7 +1225,7 @@ void InspectorPanel::DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &h
   const bool isDirty = settingsChanged || (s_FontMetaDataBuffer.AssetName != currentMetaData.AssetName);
 
   if (settingsChanged)
-    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "Applying rebakes the font.");
+    ImGui::TextColored(EditorTheme::Warning, "Applying rebakes the font.");
 
   ImGui::Spacing();
   ImGui::Separator();

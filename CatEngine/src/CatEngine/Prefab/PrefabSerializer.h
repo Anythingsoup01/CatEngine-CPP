@@ -4,7 +4,6 @@
 
 #include "CatEngine/Scene/Entity.h"
 
-#include <filesystem>
 
 namespace CatEngine {
 

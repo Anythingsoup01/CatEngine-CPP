@@ -51,6 +51,8 @@ public:
 
   virtual void Resize(uint32_t width, uint32_t height) = 0;
   virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) = 0;
+  // The whole RGBA8 colour attachment, bottom row first (as stored). The framebuffer must be bound.
+  virtual void ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) = 0;
 
   virtual void ClearAttachment(uint32_t attachmentIndex, int value) = 0;
 

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <memory>
 
 #ifdef CE_PLATFORM_WINDOWS
 #ifdef CE_DEBUG
@@ -17,7 +16,6 @@
 #elif defined(CE_PLATFORM_LINUX)
 #ifdef CE_DEBUG
 #define CE_PROFILE
-#include <signal.h>
 #define CE_API_ASSERT(x, ...)                                                  \
   if (!(x)) {                                                                  \
     CatEngine::Log::GetAPILogger()->critical(__VA_ARGS__);                     \

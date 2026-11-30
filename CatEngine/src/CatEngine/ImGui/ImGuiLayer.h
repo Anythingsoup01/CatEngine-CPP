@@ -39,6 +39,9 @@ public:
   }
   void SetDarkThemeColors();
   void SetDefaultEditorStyle();
+  void LoadEditorFont();
+
+  static constexpr float kEditorFontSize = 16.0f; // pixels
 
 private:
   bool m_BlockKeyboardEvents = true;

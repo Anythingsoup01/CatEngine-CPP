@@ -15,8 +15,6 @@
 #include "CatEngine/Physics/Physics2D.h"
 
 #include "CatEngine/Scene/Components/Components.h"
-#include <cstdint>
-#include <cstring>
 
 #include <cxxabi.h>
 
@@ -48,10 +46,10 @@ static bool Input_IsKeyReleased(KeyCode keyCode) {
 
 static bool Object_HasComponent(UUID entityID, const char *componentType) {
   const Entity &entity = GetEntity(entityID);
-  CE_API_ASSERT(s_EntityHasComponentFuncs.find(componentType) !=
-                    s_EntityHasComponentFuncs.end(),
-                "Component not found: {}", componentType);
-  return s_EntityHasComponentFuncs.at(componentType)(entity);
+  // Unknown names (a typo in a script) answer false instead of throwing from .at().
+  auto it = s_EntityHasComponentFuncs.find(componentType);
+  CE_API_CHECK(it != s_EntityHasComponentFuncs.end(), "HasComponent: unknown component type '{}'", componentType);
+  return it != s_EntityHasComponentFuncs.end() && it->second(entity);
 }
 
 std::string GetCleanClassName(const std::string& mangledName) {

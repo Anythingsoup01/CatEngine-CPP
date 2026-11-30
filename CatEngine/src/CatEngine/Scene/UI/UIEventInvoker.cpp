@@ -198,6 +198,11 @@ void RemapTargets(Entity root, const std::unordered_map<UUID, UUID> &map) {
         if (auto it = map.find(call.Target); call.Target != 0 && it != map.end())
           call.Target = it->second;
   }
+  if (root.HasComponent<CanvasComponent>()) {
+    UUID &camera = root.GetComponent<CanvasComponent>().RenderCamera;
+    if (auto it = map.find(camera); camera != 0 && it != map.end())
+      camera = it->second;
+  }
   const std::vector<UUID> children = root.GetComponent<RelationshipComponent>().Children;
   for (UUID id : children)
     RemapTargets(root.GetScene()->GetEntityByUUID(id), map);

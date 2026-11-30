@@ -8,7 +8,51 @@
 
 namespace CatEngine {
 
-ConsolePanel::ConsolePanel(const Ref<Scene> &context) {}
+namespace {
+// "Clear on Play" persists in imgui.ini as [CatConsole][Settings] ClearOnPlay=1.
+bool *s_ClearOnPlaySetting = nullptr;
+bool s_ClearOnPlayLoaded = false, s_ClearOnPlayValue = false;
+
+void RegisterConsoleSettings() {
+  static bool registered = false;
+  if (registered || !ImGui::GetCurrentContext())
+    return;
+  registered = true;
+  ImGuiSettingsHandler h;
+  h.TypeName = "CatConsole";
+  h.TypeHash = ImHashStr("CatConsole");
+  h.ReadOpenFn = [](ImGuiContext *, ImGuiSettingsHandler *, const char *) -> void * { return (void *)1; };
+  h.ReadLineFn = [](ImGuiContext *, ImGuiSettingsHandler *, void *, const char *line) {
+    int v;
+    if (std::sscanf(line, "ClearOnPlay=%d", &v) == 1) {
+      s_ClearOnPlayLoaded = true;
+      s_ClearOnPlayValue = v != 0;
+    }
+  };
+  h.WriteAllFn = [](ImGuiContext *, ImGuiSettingsHandler *handler, ImGuiTextBuffer *buf) {
+    if (s_ClearOnPlaySetting)
+      buf->appendf("[%s][Settings]\nClearOnPlay=%d\n\n", handler->TypeName, *s_ClearOnPlaySetting ? 1 : 0);
+  };
+  ImGui::AddSettingsHandler(&h);
+}
+} // namespace
+
+ConsolePanel::ConsolePanel() {
+  RegisterConsoleSettings(); // before imgui.ini is read on the first frame
+  s_ClearOnPlaySetting = &m_ClearOnPlay;
+}
+
+ConsolePanel::ConsolePanel(const Ref<Scene> &context) : ConsolePanel() { m_Context = context; }
+
+void ConsolePanel::Clear() {
+  m_ConsoleBuffer.clear();
+  m_TraceBuffer.clear();
+  m_LogBuffer.clear();
+  m_WarningBuffer.clear();
+  m_ErrorBuffer.clear();
+  m_CriticalBuffer.clear();
+  Diagnostics::Clear(); // the status bar shows what the console holds
+}
 
 static std::vector<const char *> s_LogLevels = {"All",     "Trace", "Log",
                                                 "Warning", "Error", "Critical"};
@@ -22,35 +66,28 @@ void ConsolePanel::OnImGuiRender(bool &isOpen) {
         ImGui::FocusWindow(ImGui::GetCurrentWindow());
     }
 
-    float buttonWidth = 60.0f;
-    float comboWidth = ImGui::CalcTextSize("Log Level   Critical  ").x;
-    float spacing = 8.0f;
-    float rightPadding = 10.0f;
-    float totalWidth = buttonWidth + spacing + comboWidth;
-
-    // Align the Clear button and Combo box to the top right
-    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - totalWidth - rightPadding);
-    if (ImGui::Button("Clear", ImVec2(buttonWidth, 0))) {
-      m_ConsoleBuffer.clear();
-      m_TraceBuffer.clear();
-      m_LogBuffer.clear();
-      m_WarningBuffer.clear();
-      m_ErrorBuffer.clear();
-      m_CriticalBuffer.clear();
+    // imgui.ini was read on the first frame; pick up the saved toggle once.
+    if (s_ClearOnPlayLoaded) {
+      m_ClearOnPlay = s_ClearOnPlayValue;
+      s_ClearOnPlayLoaded = false;
     }
 
-    ImGui:: SameLine();
+    // Toolbar: Clear, Clear on Play, then the level filter filling the rest.
+    if (ImGui::Button("Clear"))
+      Clear();
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Clear on Play", &m_ClearOnPlay))
+      ImGui::MarkIniSettingsDirty();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Clear the console whenever play mode starts");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::Combo("##LogLevel", &m_LogLevel, s_LogLevels.data(), (int)s_LogLevels.size());
 
-    if (ImGuiDraw::Combo("Log Level", m_LogLevel, s_LogLevels)) {
-    }
+    // The status bar now lives under the whole editor, so the log takes all the height.
+    ImVec2 contentRegionSize = ImVec2(0, 0);
 
-    ImGui::Spacing();
-
-    // TODO: Work on a status bar
-    ImVec2 contentRegionSize =
-        ImVec2(0, ImGui::GetContentRegionAvail().y - 15.0f);
-
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.18f, 0.18f, 0.18f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::Field);
     if (ImGui::BeginChild("ConsoleLogRegion", contentRegionSize, true,
                           ImGuiWindowFlags_HorizontalScrollbar)) {
 
@@ -64,27 +101,31 @@ void ConsolePanel::OnImGuiRender(bool &isOpen) {
 
           if (line.rfind("[TRACE]:", 0) == 0) {
             ImGui::PushStyleColor(ImGuiCol_Text,
-                                  ImVec4(0.0f, 1.0f, 0.0f, 1.0f)); // Green
+                                  EditorTheme::Success); // Green
             ImGui::TextUnformatted(line.c_str());
             ImGui::PopStyleColor();
           } else if (line.rfind("[LOG]:", 0) == 0) {
             ImGui::PushStyleColor(ImGuiCol_Text,
-                                  ImVec4(1.0f, 1.0f, 1.0f, 1.0f)); // White
+                                  EditorTheme::Text); // White
             ImGui::TextUnformatted(line.c_str());
             ImGui::PopStyleColor();
           } else if (line.rfind("[WARNING]:", 0) == 0) {
             ImGui::PushStyleColor(ImGuiCol_Text,
-                                  ImVec4(1.0f, 1.0f, 0.0f, 1.0f)); // Yellow
+                                  EditorTheme::Warning); // Yellow
             ImGui::TextUnformatted(line.c_str());
             ImGui::PopStyleColor();
           } else if (line.rfind("[ERROR]:", 0) == 0) {
             ImGui::PushStyleColor(ImGuiCol_Text,
-                                  ImVec4(1.0f, 0.0f, 0.0f, 1.0f)); // Red
+                                  EditorTheme::Error); // Red
+            ImGui::TextUnformatted(line.c_str());
+            ImGui::PopStyleColor();
+          } else if (line.rfind("[CHECK]:", 0) == 0) {
+            ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);
             ImGui::TextUnformatted(line.c_str());
             ImGui::PopStyleColor();
           } else if (line.rfind("[CRITICAL]:", 0) == 0) {
             ImGui::PushStyleColor(
-                ImGuiCol_Text, ImVec4(0.5f, 0.0f, 0.0f, 1.0f)); // Dark red text
+                ImGuiCol_Text, EditorTheme::Critical); // Dark red text
             ImGui::TextUnformatted(line.c_str());
             ImGui::PopStyleColor();
           } else {
@@ -106,16 +147,16 @@ void ConsolePanel::OnImGuiRender(bool &isOpen) {
         RenderParsedBuffer(m_ConsoleBuffer);
         break;
       case 1: // Trace (Green)
-        RenderSolidBuffer(m_TraceBuffer, ImVec4(0.0f, 1.0f, 0.0f, 1.0f));
+        RenderSolidBuffer(m_TraceBuffer, EditorTheme::Success);
         break;
       case 2: // Log (White)
-        RenderSolidBuffer(m_LogBuffer, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        RenderSolidBuffer(m_LogBuffer, EditorTheme::Text);
         break;
       case 3: // Warning (Yellow)
-        RenderSolidBuffer(m_WarningBuffer, ImVec4(1.0f, 1.0f, 0.0f, 1.0f));
+        RenderSolidBuffer(m_WarningBuffer, EditorTheme::Warning);
         break;
-      case 4: // Error (Red)
-        RenderSolidBuffer(m_ErrorBuffer, ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
+      case 4: // Error (and failed checks)
+        RenderParsedBuffer(m_ErrorBuffer);
         break;
       case 5: // Critical (Dark Red text with Red background)
         RenderParsedBuffer(m_CriticalBuffer);
@@ -144,34 +185,47 @@ void ConsolePanel::OnImGuiRender(bool &isOpen) {
   ImGui::End();
 }
 
+// Every line also goes to the status bar, which shows the latest one and counts them.
 void ConsolePanel::WriteTrace(const std::string &trace) {
   std::string formatted = "[TRACE]: " + trace + "\n";
   m_ConsoleBuffer.append(formatted);
   m_TraceBuffer.append(formatted);
+  Diagnostics::Post(DiagnosticLevel::Trace, trace);
 }
 
 void ConsolePanel::WriteLog(const std::string &log) {
   std::string formatted = "[LOG]: " + log + "\n";
   m_ConsoleBuffer.append(formatted);
   m_LogBuffer.append(formatted);
+  Diagnostics::Post(DiagnosticLevel::Info, log);
 }
 
 void ConsolePanel::WriteWarning(const std::string &warning) {
   std::string formatted = "[WARNING]: " + warning + "\n";
   m_ConsoleBuffer.append(formatted);
   m_WarningBuffer.append(formatted);
+  Diagnostics::Post(DiagnosticLevel::Warning, warning);
 }
 
 void ConsolePanel::WriteError(const std::string &error) {
   std::string formatted = "[ERROR]: " + error + "\n";
   m_ConsoleBuffer.append(formatted);
   m_ErrorBuffer.append(formatted);
+  Diagnostics::Post(DiagnosticLevel::Error, error);
 }
 
 void ConsolePanel::WriteCritical(const std::string &critical) {
   std::string formatted = "[CRITICAL]: " + critical + "\n";
   m_ConsoleBuffer.append(formatted);
   m_CriticalBuffer.append(formatted);
+  Diagnostics::Post(DiagnosticLevel::Error, critical);
+}
+
+void ConsolePanel::WriteCheck(const std::string &check) {
+  std::string formatted = "[CHECK]: " + check + "\n";
+  m_ConsoleBuffer.append(formatted);
+  m_ErrorBuffer.append(formatted); // shows under the Error filter too
+  Diagnostics::Post(DiagnosticLevel::Check, check);
 }
 
 } // namespace CatEngine

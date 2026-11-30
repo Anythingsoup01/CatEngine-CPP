@@ -19,7 +19,7 @@ static b2BodyType Rigidbody2DTypeToBox2DType(Rigidbody2DComponent::BodyType body
     return b2_dynamicBody;
   }
 
-  CE_API_ASSERT(false, "Unknown body type!");
+  CE_API_CHECK(false, "Unknown body type!");
   return b2_staticBody;
 }
 

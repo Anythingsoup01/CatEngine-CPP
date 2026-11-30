@@ -18,7 +18,7 @@ static GLenum ImageFormatToGLDataFormat(ImageFormat format) {
       break;
   }
 
-  CE_API_ASSERT(false, "Image Format Not Supported!");
+  CE_API_CHECK(false, "Image Format Not Supported!");
   return 0;
 }
 
@@ -32,7 +32,7 @@ static GLenum ImageFormatToGLInternalFormat(ImageFormat format) {
       break;
   }
 
-  CE_API_ASSERT(false, "Image Format Not Supported!");
+  CE_API_CHECK(false, "Image Format Not Supported!");
   return 0;
 }
 
@@ -46,7 +46,7 @@ static ImageFormat GLInternalFormatToImageFormat(GLenum type) {
       break;
   }
 
-  CE_API_ASSERT(false, "GL Image Format Not Supported!");
+  CE_API_CHECK(false, "GL Image Format Not Supported!");
   return ImageFormat::NONE;
 }
 
@@ -61,8 +61,9 @@ TextureParameterToOpenGLTextureParameter(const TextureParameter &param) {
     break;
   }
 
-  CE_API_ASSERT(false, "TextureParameter Not supported!");
-  return 0;
+  // Reported, but never passed on as 0: glTexParameter rejects it with GL_INVALID_ENUM.
+  CE_API_CHECK(false, "Texture filter not set or not supported; using Linear");
+  return GL_LINEAR;
 }
 
 static GLenum
@@ -80,8 +81,8 @@ TextureWrapToOpenGLTextureParameter(const TextureWrapParameter &param) {
     break;
   }
 
-  CE_API_ASSERT(false, "TextureParameter Not supported!");
-  return 0;
+  CE_API_CHECK(false, "Texture wrap mode not set or not supported; using Clamp To Edge");
+  return GL_CLAMP_TO_EDGE;
 }
 } // namespace OpenGLTextureUtils
 
@@ -124,9 +125,12 @@ OpenGLTexture2D::OpenGLTexture2D(const TextureSpecification &specification,
 void OpenGLTexture2D::SetData(Buffer data) {
   CE_PROFILE_FUNCTION();
   uint32_t bpc = m_Specification.Format == ImageFormat::RGBA8 ? 4 : 3;
-  CE_API_ASSERT(data.Size ==
-                    m_Specification.Width * m_Specification.Height * bpc,
-                "Data must be entire texture");
+  // A short buffer would have the GPU read past its end, so skip the upload instead.
+  const uint64_t expected = (uint64_t)m_Specification.Width * m_Specification.Height * bpc;
+  CE_API_CHECK(data.Size == expected, "Texture data is {} bytes, expected {} ({}x{}); upload skipped", data.Size,
+               expected, m_Specification.Width, m_Specification.Height);
+  if (data.Size != expected)
+    return;
   glTextureSubImage2D(m_RendererID, 0, 0, 0, m_Specification.Width,
                       m_Specification.Height, m_DataFormat, GL_UNSIGNED_BYTE,
                       data.Data);

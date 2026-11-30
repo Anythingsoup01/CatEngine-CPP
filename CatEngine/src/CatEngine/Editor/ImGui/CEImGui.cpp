@@ -1,530 +1,399 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "CEImGui.h"
 
-#include <imgui.h>
 #include <imgui_internal.h>
-
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <glm/gtc/type_ptr.hpp>
 
 namespace CatEngine {
 
-std::vector<std::string> names = {"name", "x", "y", "z", "a"};
+namespace {
 
-static float GetOffset(const size_t &size) {
-  if (size >= 50) {
-    return 150;
+constexpr const char *kFloatFormat = "%g"; // 0.5, 10, 1.25: no trailing zeros
+constexpr float kLabelGap = 6.0f;          // between the label column and the field
+
+bool IsHiddenLabel(const std::string &label) { return label.rfind("##", 0) == 0; }
+
+bool Clamps(float min, float max) { return min < max; }
+
+// The label column of a row. Draws `label` trimmed to the column, makes the whole column a
+// drag handle when `scrubbable`, and returns how far it was dragged this frame (pixels).
+// Leaves the cursor at the start of the field.
+float LabelColumn(const std::string &label, bool scrubbable, const char *tooltip = nullptr) {
+  if (IsHiddenLabel(label)) {
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    return 0.0f;
   }
-  if (size >= 40) {
-    return 120;
-  }
-  if (size >= 30) {
-    return 90;
-  }
-  if (size >= 20) {
-    return 60;
-  }
-  if (size >= 10) {
-    return 30;
-  }
-  return 0;
+
+  const float width = ImGuiDraw::LabelWidth();
+  const float height = ImGui::GetFrameHeight();
+  const ImVec2 pos = ImGui::GetCursorScreenPos();
+
+  ImGui::InvisibleButton("##Label", ImVec2(std::max(width - kLabelGap, 1.0f), height));
+  const bool hovered = ImGui::IsItemHovered();
+  const bool active = ImGui::IsItemActive();
+  if (scrubbable && (hovered || active))
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+  if (tooltip && hovered && !active)
+    ImGui::SetTooltip("%s", tooltip);
+
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  const ImVec4 &color = (active || (scrubbable && hovered)) ? EditorTheme::Text : EditorTheme::TextLabel;
+  ImGui::PushStyleColor(ImGuiCol_Text, color);
+  const ImVec2 textMin(pos.x, pos.y + ImGui::GetStyle().FramePadding.y);
+  const ImVec2 textMax(pos.x + width - kLabelGap, pos.y + height);
+  ImGui::RenderTextEllipsis(dl, textMin, textMax, textMax.x, label.c_str(), nullptr, nullptr);
+  ImGui::PopStyleColor();
+
+  // Full label on hover when it didn't fit.
+  if (!tooltip && hovered && !active && ImGui::CalcTextSize(label.c_str()).x > width - kLabelGap)
+    ImGui::SetTooltip("%s", label.c_str());
+
+  const float dragged = (scrubbable && active) ? ImGui::GetIO().MouseDelta.x : 0.0f;
+
+  ImGui::SameLine(0.0f, 0.0f);
+  ImGui::SetCursorScreenPos(ImVec2(pos.x + width, pos.y));
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  return dragged;
 }
 
-template <typename T> static bool ImGuiColorEdit(T &values) {
-  static_assert(false);
-  return false;
+// Scrubbing speed follows the drag step, with Shift for fine and Ctrl for coarse control.
+float ScrubScale() {
+  const ImGuiIO &io = ImGui::GetIO();
+  return io.KeyShift ? 0.1f : (io.KeyCtrl ? 10.0f : 1.0f);
 }
 
-template <> bool ImGuiColorEdit<glm::vec4>(glm::vec4 &values) {
-  bool triggered = false;
-  ImGui::PushMultiItemsWidths(4, (ImGui::GetColumnWidth() * .95f));
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{3, 0});
+// The coloured X/Y/Z/W tag in front of a vector component. Draggable to scrub that component.
+float AxisTag(const char *letter, const ImVec4 &color, float height) {
+  const float width = ImGui::CalcTextSize(letter).x + 8.0f;
+  const ImVec2 pos = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton("##Axis", ImVec2(width, height));
+  const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+  if (hovered || active)
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
 
-  if (ImGui::ColorEdit4("##CO", glm::value_ptr(values),
-                        ImGuiColorEditFlags_NoInputs))
-    triggered = true;
+  ImVec4 fill = color;
+  if (hovered || active) {
+    fill.x = std::min(fill.x * 1.15f, 1.0f);
+    fill.y = std::min(fill.y * 1.15f, 1.0f);
+    fill.z = std::min(fill.z * 1.15f, 1.0f);
+  }
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + height), ImGui::GetColorU32(fill), rounding,
+                    ImDrawFlags_RoundCornersLeft);
+  const ImVec2 ts = ImGui::CalcTextSize(letter);
+  dl->AddText(ImVec2(pos.x + (width - ts.x) * 0.5f, pos.y + (height - ts.y) * 0.5f), IM_COL32(255, 255, 255, 235),
+              letter);
 
-  ImGui::PopStyleVar(1);
-  return triggered;
+  ImGui::SameLine(0.0f, 0.0f);
+  return active ? ImGui::GetIO().MouseDelta.x : 0.0f;
 }
 
-template <> bool ImGuiColorEdit<glm::vec3>(glm::vec3 &values) {
-  bool triggered = false;
-  ImGui::PushMultiItemsWidths(3, (ImGui::GetColumnWidth() * .95f));
-  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{3, 0});
+template <int N>
+bool VectorRow(const std::string &label, float *v, float step, float min, float max) {
+  static const char *kLetters[4] = {"X", "Y", "Z", "W"};
+  static const ImVec4 *kColors[4] = {&EditorTheme::AxisX, &EditorTheme::AxisY, &EditorTheme::AxisZ,
+                                     &EditorTheme::AxisW};
+  bool changed = false;
+  ImGui::PushID(label.c_str());
+  LabelColumn(label, false);
 
-  if (ImGui::ColorEdit3("##CO", glm::value_ptr(values),
-                        ImGuiColorEditFlags_NoInputs))
-    triggered = true;
+  const float spacing = 4.0f;
+  const float avail = ImGui::GetContentRegionAvail().x;
+  const float each = std::max((avail - spacing * (N - 1)) / N, 24.0f);
+  const float height = ImGui::GetFrameHeight();
 
-  ImGui::PopStyleVar(1);
-  return triggered;
-}
-
-template <typename T>
-bool ImGuiDragFloat(T &values, float step, float min, float max) {
-  static_assert(false);
-  return false;
-}
-
-template <>
-bool ImGuiDragFloat<glm::vec4>(glm::vec4 &values, float step, float min,
-                               float max) {
-  bool triggered = false;
-  for (int i = 0; i < 4; i++) {
-    ImGui::TableSetColumnIndex(i + 1);
+  for (int i = 0; i < N; ++i) {
     ImGui::PushID(i);
-    ImGui::PushItemWidth(-1.0f);
-    ImGui::Text("%s", names[i + 1].c_str());
-    ImGui::SameLine();
-    if (ImGui::DragFloat("##", &values[i], step, min, max, "%.2f"))
-      triggered = true;
-    ImGui::PopItemWidth();
+    if (i > 0)
+      ImGui::SameLine(0.0f, spacing);
+    const float startX = ImGui::GetCursorPosX();
+
+    if (const float d = AxisTag(kLetters[i], *kColors[i], height); d != 0.0f) {
+      v[i] += d * step * ScrubScale();
+      if (Clamps(min, max))
+        v[i] = std::clamp(v[i], min, max);
+      changed = true;
+    }
+    // The field takes what's left of this component's share after the tag.
+    ImGui::SetNextItemWidth(std::max(each - (ImGui::GetCursorPosX() - startX), 8.0f));
+    if (ImGui::DragFloat("##v", &v[i], step, min, max, kFloatFormat))
+      changed = true;
     ImGui::PopID();
   }
-  return triggered;
-}
-
-template <>
-bool ImGuiDragFloat<glm::vec3>(glm::vec3 &values, float step, float min,
-                               float max) {
-  bool triggered = false;
-  for (int i = 0; i < 3; i++) {
-    ImGui::TableSetColumnIndex(i + 1);
-    ImGui::PushID(i);
-    ImGui::PushItemWidth(-1.0f);
-    ImGui::Text("%s", names[i + 1].c_str());
-    ImGui::SameLine();
-    if (ImGui::DragFloat("##", &values[i], step, min, max, "%.2f"))
-      triggered = true;
-    ImGui::PopItemWidth();
-    ImGui::PopID();
-  }
-  return triggered;
-}
-
-template <>
-bool ImGuiDragFloat<glm::vec2>(glm::vec2 &values, float step, float min,
-                               float max) {
-  bool triggered = false;
-  for (int i = 0; i < 2; i++) {
-    ImGui::TableSetColumnIndex(i + 1);
-    ImGui::PushID(i);
-    ImGui::PushItemWidth(-1.0f);
-    ImGui::Text("%s", names[i + 1].c_str());
-    ImGui::SameLine();
-    if (ImGui::DragFloat("##", &values[i], step, min, max, "%.2f"))
-      triggered = true;
-    ImGui::PopItemWidth();
-    ImGui::PopID();
-  }
-  return triggered;
-}
-
-template <>
-bool ImGuiDragFloat<float>(float &value, float step, float min, float max) {
-  bool triggered = false;
-  ImGui::TableSetColumnIndex(1);
-  ImGui::PushID(0);
-  ImGui::PushItemWidth(-1.0f);
-  if (ImGui::DragFloat("##", &value, step, min, max, "%.2f"))
-    triggered = true;
-  ImGui::PopItemWidth();
   ImGui::PopID();
-  return triggered;
+  return changed;
 }
 
-template <typename T> bool ImGuiDragInt(T &values, int step, int min, int max) {
-  static_assert(false);
-  return false;
-}
+bool ColorRow(const std::string &label, float *col, bool alpha) {
+  bool changed = false;
+  ImGui::PushID(label.c_str());
+  LabelColumn(label, false);
 
-template <> bool ImGuiDragInt<int>(int &value, int step, int min, int max) {
-  bool triggered = false;
-  ImGui::TableSetColumnIndex(1);
-  ImGui::PushItemWidth(-1.0f);
-  ImGui::PushID(0);
-  if (ImGui::DragInt("##", &value, step, min, max))
-    triggered = true;
-  ImGui::PopItemWidth();
+  // A full-width swatch, like Unity's colour field. The checkerboard shows through on alpha.
+  const ImVec4 current(col[0], col[1], col[2], alpha ? col[3] : 1.0f);
+  const ImGuiColorEditFlags swatchFlags =
+      (alpha ? ImGuiColorEditFlags_AlphaPreviewHalf : ImGuiColorEditFlags_NoAlpha) | ImGuiColorEditFlags_NoTooltip;
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+  if (ImGui::ColorButton("##Swatch", current, swatchFlags, ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight())))
+    ImGui::OpenPopup("##Picker");
+  ImGui::PopStyleVar();
+  if (ImGui::IsItemHovered()) {
+    if (alpha)
+      ImGui::SetTooltip("R %.2f  G %.2f  B %.2f  A %.2f", col[0], col[1], col[2], col[3]);
+    else
+      ImGui::SetTooltip("R %.2f  G %.2f  B %.2f", col[0], col[1], col[2]);
+  }
+
+  // Dropping a colour from another field works like ImGui's own colour widgets.
+  if (ImGui::BeginDragDropTarget()) {
+    const char *type = alpha ? IMGUI_PAYLOAD_TYPE_COLOR_4F : IMGUI_PAYLOAD_TYPE_COLOR_3F;
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload(type)) {
+      std::memcpy(col, p->Data, sizeof(float) * (alpha ? 4 : 3));
+      changed = true;
+    }
+    ImGui::EndDragDropTarget();
+  }
+
+  if (ImGui::BeginPopup("##Picker")) {
+    const ImGuiColorEditFlags pickerFlags = ImGuiColorEditFlags_PickerHueBar | ImGuiColorEditFlags_DisplayRGB |
+                                            ImGuiColorEditFlags_DisplayHex |
+                                            (alpha ? ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf
+                                                   : ImGuiColorEditFlags_NoAlpha);
+    ImGui::SetNextItemWidth(220.0f);
+    changed |= alpha ? ImGui::ColorPicker4("##Picker", col, pickerFlags) : ImGui::ColorPicker3("##Picker", col, pickerFlags);
+    ImGui::EndPopup();
+  }
   ImGui::PopID();
-  return triggered;
+  return changed;
 }
+
+} // namespace
+
+// ---------------------------------------------------------------------------- layout
+
+float ImGuiDraw::LabelWidth() {
+  // About 40% of the row like Unity, but never so narrow labels vanish or so wide fields do.
+  const float row = ImGui::GetContentRegionAvail().x;
+  return std::clamp(row * 0.4f, 90.0f, 180.0f);
+}
+
+void ImGuiDraw::PropertyLabel(const std::string &label, const char *tooltip) {
+  ImGui::PushID(label.c_str());
+  LabelColumn(label, false, tooltip);
+  ImGui::PopID();
+}
+
+// ---------------------------------------------------------------------------- colours
 
 bool ImGuiDraw::ColorEdit4(const std::string &label, glm::vec4 &values) {
-  ImGui::PushID(label.c_str());
-  ImGui::Columns(2);
-  ImGui::SetColumnWidth(0, (ImGui::GetWindowWidth() / 2) +
-                               GetOffset(label.size()));
-  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10.f);
-  ImGui::Text("%s", label.c_str());
-  ImGui::NextColumn();
-
-  bool triggered = ImGuiColorEdit<glm::vec4>(values);
-
-  ImGui::EndColumns();
-
-  ImGui::PopID();
-  return triggered;
+  return ColorRow(label, glm::value_ptr(values), true);
 }
 
 bool ImGuiDraw::ColorEdit3(const std::string &label, glm::vec3 &values) {
-  ImGui::PushID(label.c_str());
-  ImGui::Columns(1);
-  ImGui::SetColumnWidth(0, (ImGui::GetWindowWidth() / 4) +
-                               GetOffset(label.size()));
-  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10.f);
-  ImGui::Text("%s", label.c_str());
-  ImGui::NextColumn();
-
-  bool triggered = ImGuiColorEdit<glm::vec3>(values);
-
-  ImGui::EndColumns();
-
-  ImGui::PopID();
-  return triggered;
+  return ColorRow(label, glm::value_ptr(values), false);
 }
 
-bool ImGuiDraw::Vec4(const std::string &label, glm::vec4 &values, float step,
-                     float min, float max) {
-  bool triggered = false;
+// ---------------------------------------------------------------------------- numbers
+
+bool ImGuiDraw::Vec4(const std::string &label, glm::vec4 &values, float step, float min, float max) {
+  return VectorRow<4>(label, glm::value_ptr(values), step, min, max);
+}
+
+bool ImGuiDraw::Vec3(const std::string &label, glm::vec3 &values, float step, float min, float max) {
+  return VectorRow<3>(label, glm::value_ptr(values), step, min, max);
+}
+
+bool ImGuiDraw::Vec2(const std::string &label, glm::vec2 &values, float step, float min, float max) {
+  return VectorRow<2>(label, glm::value_ptr(values), step, min, max);
+}
+
+bool ImGuiDraw::Vec1(const std::string &label, float &value, float step, float min, float max) {
+  bool changed = false;
   ImGui::PushID(label.c_str());
-  if (ImGui::BeginTable("##", 5)) {
-
-    for (int i = 0; i < 5; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    if (ImGuiDragFloat<glm::vec4>(values, step, min, max))
-      triggered = true;
-    ImGui::EndTable();
+  // Drag the label to scrub, like Unity.
+  if (const float d = LabelColumn(label, true); d != 0.0f) {
+    value += d * step * ScrubScale();
+    if (Clamps(min, max))
+      value = std::clamp(value, min, max);
+    changed = true;
   }
-
+  if (ImGui::DragFloat("##v", &value, step, min, max, kFloatFormat))
+    changed = true;
   ImGui::PopID();
-  return triggered;
+  return changed;
 }
 
-bool ImGuiDraw::Vec3(const std::string &label, glm::vec3 &values, float step,
-                     float min, float max) {
-  bool triggered = false;
+bool ImGuiDraw::Int1(const std::string &label, int &value, int step, int min, int max) {
+  bool changed = false;
   ImGui::PushID(label.c_str());
 
-  if (ImGui::BeginTable("##", 4)) {
-
-    for (int i = 0; i < 4; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
+  // Scrubbing accumulates fractions so a slow drag still moves an int.
+  static float s_Remainder = 0.0f;
+  if (const float d = LabelColumn(label, true); d != 0.0f) {
+    s_Remainder += d * 0.25f * (float)std::max(step, 1) * ScrubScale();
+    const int whole = (int)s_Remainder;
+    s_Remainder -= (float)whole;
+    if (whole != 0) {
+      value += whole;
+      if (min < max)
+        value = std::clamp(value, min, max);
+      changed = true;
     }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    if (ImGuiDragFloat<glm::vec3>(values, step, min, max))
-      triggered = true;
-    ImGui::EndTable();
   }
-
+  if (ImGui::DragInt("##v", &value, (float)step, min, max))
+    changed = true;
   ImGui::PopID();
-
-  return triggered;
+  return changed;
 }
 
-bool ImGuiDraw::Vec2(const std::string &label, glm::vec2 &values, float step,
-                     float min, float max) {
-  bool triggered = false;
+// ---------------------------------------------------------------------------- choices
+
+bool ImGuiDraw::Combo(const std::string &label, int &selection, const std::vector<const char *> &list) {
   ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 3)) {
-
-    for (int i = 0; i < 3; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    if (ImGuiDragFloat<glm::vec2>(values, step, min, max))
-      triggered = true;
-    ImGui::EndTable();
-  }
-
+  LabelColumn(label, false);
+  const bool changed = ImGui::Combo("##v", &selection, list.data(), (int)list.size(), 12);
   ImGui::PopID();
-  return triggered;
+  return changed;
 }
 
-bool ImGuiDraw::Vec1(const std::string &label, float &value, float step,
-                     float min, float max) {
-  bool triggered = false;
+bool ImGuiDraw::Combo(const std::string &label, std::string &currString, const std::vector<std::string> &list) {
+  bool changed = false;
   ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    if (ImGuiDragFloat<float>(value, step, min, max))
-      triggered = true;
-    ImGui::EndTable();
-  }
-
-  ImGui::PopID();
-
-  return triggered;
-}
-
-bool ImGuiDraw::Int1(const std::string &label, int &value, int step, int min,
-                     int max) {
-  bool triggered = false;
-  ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    if (ImGuiDragInt<int>(value, step, min, max))
-      triggered = true;
-    ImGui::EndTable();
-  }
-
-  ImGui::PopID();
-
-  return triggered;
-}
-
-bool ImGuiDraw::Combo(const std::string &label, int &selection,
-                      const std::vector<const char *> &list) {
-  bool triggered = false;
-  ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-    ImGui::PushItemWidth(-1.0f);
-    if (ImGui::Combo("##", &selection, list.data(), list.size()))
-      triggered = true;
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
-  }
-
-  ImGui::PopID();
-
-  return triggered;
-}
-
-bool ImGuiDraw::Combo(const std::string &label, std::string &currString,
-                      const std::vector<std::string> &list) {
-  bool triggered = false;
-  ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-    ImGui::PushItemWidth(-1.0f);
-    if (ImGui::BeginCombo("##", currString.c_str())) {
-      for (auto entry : list) {
-        bool is_selected = (currString == entry);
-
-        if (ImGui::Selectable(entry.c_str(), &is_selected)) {
-          currString = entry;
-        }
-
-        if (is_selected)
-          ImGui::SetItemDefaultFocus();
-
+  LabelColumn(label, false);
+  const char *preview = (currString.empty() || IsHiddenLabel(currString)) ? "None" : currString.c_str();
+  if (ImGui::BeginCombo("##v", preview, ImGuiComboFlags_HeightLarge)) {
+    for (const std::string &entry : list) {
+      const bool selected = currString == entry;
+      // "##..." entries are placeholders (e.g. an empty choice) and show as "None".
+      const char *shown = IsHiddenLabel(entry) ? "None" : entry.c_str();
+      ImGui::PushID(entry.c_str());
+      if (ImGui::Selectable(shown, selected) && !selected) {
+        currString = entry;
+        changed = true; // only on an actual change (it used to report true while open)
       }
-
-      triggered = true;
-      ImGui::EndCombo();
+      if (selected)
+        ImGui::SetItemDefaultFocus();
+      ImGui::PopID();
     }
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
+    ImGui::EndCombo();
   }
-
   ImGui::PopID();
-
-  return triggered;
+  return changed;
 }
 
 bool ImGuiDraw::CheckBox(const std::string &label, bool &active) {
-  bool triggered = false;
   ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-    if (ImGui::Checkbox("##", &active))
-      triggered = true;
-    ImGui::EndTable();
-  }
-
+  LabelColumn(label, false);
+  const bool changed = ImGui::Checkbox("##v", &active);
   ImGui::PopID();
-  return triggered;
+  return changed;
 }
+
+// ---------------------------------------------------------------------------- fields
 
 void ImGuiDraw::DataField(const std::string &label, const std::string &componentName) {
   ImGui::PushID(label.c_str());
-
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-
-    ImGui::PushItemWidth(-1.0f);
-    ImGui::Button(componentName.c_str());
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
-  }
-
+  LabelColumn(label, false);
+  // Looks like a field (recessed, left-aligned), behaves like a button for drop targets.
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
+  ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+  const std::string shown = componentName.empty() ? "None" : componentName;
+  ImGui::Button((shown + "##Field").c_str(), ImVec2(-FLT_MIN, 0.0f));
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(3);
   ImGui::PopID();
 }
 
 bool ImGuiDraw::TextEdit(const std::string &label, std::string &text) {
   ImGui::PushID(label.c_str());
-  bool interacted = false;
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-
-    ImGui::PushItemWidth(-1.0f);
-    if (ImGui::InputText("##", &text, ImGuiInputTextFlags_EnterReturnsTrue)) {
-      interacted = true;
-    }
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
-  }
-
+  LabelColumn(label, false);
+  const bool changed = ImGui::InputText("##v", &text);
   ImGui::PopID();
-  return interacted;
+  return changed;
 }
 
 bool ImGuiDraw::MultiLineTextEdit(const std::string &label, std::string &text, float height) {
   ImGui::PushID(label.c_str());
-  bool interacted = false;
-  if (ImGui::BeginTable("##", 2)) {
-
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-
-    ImGui::PushItemWidth(-1.0f);
-    if (ImGui::InputTextMultiline("##", &text, ImVec2(-1.0, height), ImGuiInputTextFlags_EnterReturnsTrue)) {
-      interacted = true;
-    }
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
-  }
-
+  LabelColumn(label, false);
+  const bool changed = ImGui::InputTextMultiline("##v", &text, ImVec2(-FLT_MIN, height));
   ImGui::PopID();
-  return interacted;
+  return changed;
 }
+
+// ---------------------------------------------------------------------------- read-only
 
 void ImGuiDraw::StaticString(const std::string &label, const std::string &str) {
   ImGui::PushID(label.c_str());
+  LabelColumn(label, false);
 
-  if (ImGui::BeginTable("##", 2)) {
+  // Read-only value: dimmed, trimmed to the row, full text on hover.
+  const ImVec2 pos = ImGui::GetCursorScreenPos();
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float height = ImGui::GetFrameHeight();
+  ImGui::Dummy(ImVec2(width, height));
+  const bool clipped = ImGui::CalcTextSize(str.c_str()).x > width;
+  if (clipped && ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", str.c_str());
 
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-
-    ImGui::PushItemWidth(-1.0f);
-    ImGui::Text("%s", str.c_str());
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
-  }
-
+  ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::TextDisabled);
+  const ImVec2 textMin(pos.x, pos.y + ImGui::GetStyle().FramePadding.y);
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textMin, ImVec2(pos.x + width, pos.y + height), pos.x + width,
+                            str.c_str(), nullptr, nullptr);
+  ImGui::PopStyleColor();
   ImGui::PopID();
 }
 
-void ImGuiDraw::StaticInt(const std::string &label, const int &i) {
-  ImGui::PushID(label.c_str());
+void ImGuiDraw::StaticInt(const std::string &label, const int &i) { StaticString(label, std::to_string(i)); }
 
-  if (ImGui::BeginTable("##", 2)) {
+// ---------------------------------------------------------------------------- icon buttons
 
-    for (int i = 0; i < 2; i++) {
-      ImGui::TableSetupColumn(names[i].c_str(),
-                              ImGuiTableColumnFlags_WidthStretch);
-    }
-
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%s", label.c_str());
-    ImGui::TableSetColumnIndex(1);
-
-    ImGui::PushItemWidth(-1.0f);
-    ImGui::Text("%i", i);
-    ImGui::PopItemWidth();
-    ImGui::EndTable();
-  }
-
-  ImGui::PopID();
+namespace {
+// The shared square: hit area, hover/press backdrop. Returns the clicked state and the rect.
+bool IconSquare(const char *id, float size, const ImVec4 &hoverColor, const ImVec4 &activeColor, ImVec2 &min,
+                ImVec2 &max) {
+  if (size <= 0.0f)
+    size = ImGui::GetFrameHeight();
+  const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
+  min = ImGui::GetItemRectMin();
+  max = ImGui::GetItemRectMax();
+  if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+    ImGui::GetWindowDrawList()->AddRectFilled(min, max, ImGui::GetColorU32(ImGui::IsItemActive() ? activeColor : hoverColor),
+                                              ImGui::GetStyle().FrameRounding);
+  return clicked;
 }
+} // namespace
+
+bool ImGuiDraw::IconButton(const char *id, ImTextureID texture, float size, ImVec2 uv0, ImVec2 uv1, const ImVec4 &tint) {
+  ImVec2 min, max;
+  const bool clicked = IconSquare(id, size, EditorTheme::IconHovered, EditorTheme::IconActive, min, max);
+  const float side = max.x - min.x;
+  const float icon = std::min(side - 4.0f, ImGui::GetFontSize()); // inset, never bigger than the text
+  const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+  ImGui::GetWindowDrawList()->AddImage(texture, ImVec2(c.x - icon * 0.5f, c.y - icon * 0.5f),
+                                       ImVec2(c.x + icon * 0.5f, c.y + icon * 0.5f), uv0, uv1,
+                                       ImGui::GetColorU32(tint));
+  return clicked;
+}
+
+bool ImGuiDraw::CloseButton(const char *id, float size) {
+  ImVec2 min, max;
+  const bool clicked = IconSquare(id, size, EditorTheme::DangerHovered, EditorTheme::DangerActive, min, max);
+  const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+  // Same visual weight as the icons beside it: an x spanning about half the square.
+  const float side = max.x - min.x;
+  const float r = std::min(side - 4.0f, ImGui::GetFontSize()) * 0.28f;
+  const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+  const ImU32 col = ImGui::GetColorU32(hot ? EditorTheme::Text : EditorTheme::TextLabel);
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col, 1.6f);
+  dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), col, 1.6f);
+  return clicked;
+}
+
 } // namespace CatEngine

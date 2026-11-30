@@ -81,7 +81,7 @@ static GLenum CatEngineFBTextureFormatToGL(FramebufferTextureFormat format) {
   case FramebufferTextureFormat::RED_INTEGER:
     return GL_RED_INTEGER;
   default:
-    CE_API_ASSERT(false, "Invalid Format!");
+    CE_API_CHECK(false, "Invalid Format!");
     return 0;
   }
 }
@@ -144,7 +144,7 @@ void OpenGLFramebuffer::Invalidate() {
             (int)i);
         break;
       default:
-        CE_API_ASSERT(false, "ONLY COLOR ATTACHEMTS REQUIRED!");
+        CE_API_CHECK(false, "ONLY COLOR ATTACHEMTS REQUIRED!");
       }
     }
   }
@@ -161,7 +161,7 @@ void OpenGLFramebuffer::Invalidate() {
           m_Specification.Height);
       break;
     default:
-      CE_API_ASSERT(false, "ONLY DEPTH STENCILS REQUIRED!");
+      CE_API_CHECK(false, "ONLY DEPTH STENCILS REQUIRED!");
       break;
     }
   }
@@ -176,7 +176,7 @@ void OpenGLFramebuffer::Invalidate() {
     glDrawBuffer(GL_NONE);
   }
 
-  CE_API_ASSERT(glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
+  CE_API_CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
                     GL_FRAMEBUFFER_COMPLETE,
                 "Framebuffer is incomplete!");
 
@@ -209,6 +209,16 @@ int OpenGLFramebuffer::ReadPixel(uint32_t attachmentIndex, int x, int y) {
   int pixelData;
   glReadPixels(x, y, 1, 1, GL_RED_INTEGER, GL_INT, &pixelData);
   return pixelData;
+}
+
+void OpenGLFramebuffer::ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) {
+  CE_API_CHECK(attachmentIndex < m_ColorAttachments.size(), "No colour attachment {}", attachmentIndex);
+  if (attachmentIndex >= m_ColorAttachments.size())
+    return;
+  rgba.resize((size_t)m_Specification.Width * m_Specification.Height * 4);
+  glReadBuffer(GL_COLOR_ATTACHMENT0 + attachmentIndex);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, m_Specification.Width, m_Specification.Height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
 }
 
 void OpenGLFramebuffer::ClearAttachment(uint32_t attachmentIndex, int value) {

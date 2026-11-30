@@ -18,7 +18,7 @@ static Ref<Texture2D> ImportIconTexture(const std::filesystem::path &filePath) {
     data.Data = stbi_load(filePath.c_str(), &width, &height, &channels, 0);
   }
   if (!data) {
-    CE_API_ASSERT(false, "Failed to load texture from filepath {}",
+    CE_API_CHECK(false, "Failed to load texture from filepath {}",
                   filePath.string());
     return nullptr;
   }

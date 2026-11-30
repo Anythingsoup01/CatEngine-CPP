@@ -23,7 +23,7 @@ static GLenum ShaderDataTypeToGLBaseType(ShaderDataType type) {
   case ShaderDataType::Bool:
     return GL_BOOL;
   default:
-    CE_API_ASSERT(false, "Unknown ShaderDataType!");
+    CE_API_CHECK(false, "Unknown ShaderDataType!");
     return 0;
   }
 }
@@ -50,7 +50,7 @@ void OpenGLVertexArray::Unbind() const {
 }
 void OpenGLVertexArray::AddVertexBuffer(const Ref<VertexBuffer> &vertexBuffer) {
   CE_PROFILE_FUNCTION();
-  CE_API_ASSERT(vertexBuffer->GetLayout().GetElements().size(),
+  CE_API_CHECK(vertexBuffer->GetLayout().GetElements().size(),
                 "Vertex Buffer has no layout!");
 
   glBindVertexArray(m_RendererID);
@@ -103,7 +103,7 @@ void OpenGLVertexArray::AddVertexBuffer(const Ref<VertexBuffer> &vertexBuffer) {
       break;
     }
     default:
-      CE_API_ASSERT(false, "Unknown ShaderDataType!");
+      CE_API_CHECK(false, "Unknown ShaderDataType!");
     }
   }
 

@@ -486,10 +486,21 @@ void EditorAssetManager::LoadEngineAssets() {
     meta.FilePath.clear(); // no asset file on disk
     m_EngineRegistry[handle] = std::move(meta);
 
-    // An explicit Default.* wins; otherwise the first font alphabetically.
-    if (!m_DefaultFont || path.stem() == "Default")
-      m_DefaultFont = handle;
   }
+
+  // The default Text font: Default.* if there is one, else the first *-Regular / *Regular font
+  // (so a family like OpenSans-*.ttf defaults to its regular weight, not Bold), else the first.
+  auto pick = [&](auto &&match) {
+    for (const auto &path : fonts)
+      if (match(path.stem().string()))
+        return EngineAssetHandle(path);
+    return AssetHandle(0);
+  };
+  m_DefaultFont = pick([](const std::string &s) { return s == "Default"; });
+  if (!m_DefaultFont)
+    m_DefaultFont = pick([](const std::string &s) { return s.ends_with("-Regular") || s.ends_with("Regular"); });
+  if (!m_DefaultFont && !fonts.empty())
+    m_DefaultFont = EngineAssetHandle(fonts.front());
 }
 
 std::vector<AssetHandle> EditorAssetManager::GetEngineFonts() const {

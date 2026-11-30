@@ -3,8 +3,6 @@
 
 #include <stb_truetype.h>
 
-#include <algorithm>
-#include <fstream>
 
 namespace CatEngine {
 
@@ -156,7 +154,7 @@ Ref<Texture2D> FontBaker::CreateAtlasTexture(const FontBakeResult &bake) {
   spec.Format = ImageFormat::RGBA8;
   spec.MinFilter = TextureParameter::Linear;
   spec.MagFilter = TextureParameter::Linear;
-  spec.WrapOption = TextureWrapParameter::Repeat; // switch to clamp-to-edge if your enum has it
+  spec.WrapOption = TextureWrapParameter::ClampToEdge; // no bleeding from the atlas's far edge
 
   Ref<Texture2D> texture = Texture2D::Create(spec);
   texture->SetData(Buffer(rgba.data(), rgba.size() * sizeof(uint32_t)));

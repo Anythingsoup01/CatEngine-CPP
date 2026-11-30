@@ -3,7 +3,6 @@
 #include "CatEngine/Core/UUID.h"
 
 #include "CatEngine/Types/TextureTypes.h"
-#include <cstdint>
 
 namespace CatEngine {
 using AssetHandle = UUID;
@@ -63,7 +62,7 @@ static std::string TextureParameterToString(const TextureParameter &param) {
     break;
   }
 
-  CE_API_ASSERT(false, "Texture Parameter not Found!");
+  CE_API_CHECK(false, "Texture Parameter not Found!");
   return "NONE";
 }
 
@@ -82,7 +81,7 @@ TextureWrapParameterToString(const TextureWrapParameter &param) {
     break;
   }
 
-  CE_API_ASSERT(false, "Texture Wrap Parameter not Found!");
+  CE_API_CHECK(false, "Texture Wrap Parameter not Found!");
   return "NONE";
 }
 
@@ -98,7 +97,7 @@ static std::string ImageFormatToString(const ImageFormat &format) {
     break;
   }
 
-  CE_API_ASSERT(false, "Image Format not Found!");
+  CE_API_CHECK(false, "Image Format not Found!");
   return "NONE";
 }
 
@@ -108,7 +107,7 @@ static TextureParameter StringToTextureParameter(const std::string &param) {
   if (param == "Nearest")
     return TextureParameter::Nearest;
 
-  CE_API_ASSERT(false, "Texture Parameter not Found!");
+  CE_API_CHECK(false, "Texture Parameter not Found!");
   return TextureParameter::NONE;
 }
 
@@ -123,7 +122,7 @@ StringToTextureWrapParameter(const std::string &param) {
   if (param == "ClampToEdge")
     return TextureWrapParameter::ClampToEdge;
 
-  CE_API_ASSERT(false, "Texture Parameter not Found!");
+  CE_API_CHECK(false, "Texture Parameter not Found!");
   return TextureWrapParameter::NONE;
 }
 
@@ -135,7 +134,7 @@ static ImageFormat StringToImageFormat(const std::string &param) {
   if (param == "RGBA8")
     return ImageFormat::RGBA8;
 
-  CE_API_ASSERT(false, "Texture Parameter not Found!");
+  CE_API_CHECK(false, "Texture Parameter not Found!");
   return ImageFormat::NONE;
 }
 

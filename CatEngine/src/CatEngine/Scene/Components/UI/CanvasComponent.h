@@ -1,12 +1,18 @@
 #pragma once
 
+#include "CatEngine/Core/UUID.h"
+
 #include <glm/glm.hpp>
 
 namespace CatEngine {
 
 enum class CanvasRenderMode : uint8_t {
-  ScreenSpaceOverlay = 0, // Drawn over everything, fills the viewport
-  // ScreenSpaceCamera, WorldSpace: add later
+  // Drawn over one camera's output, filling it (Unity's Screen Space - Camera / Overlay). Only
+  // visible in the game when that camera is the one rendering (the primary camera); canvases on
+  // other cameras are hidden in the game and shown dimmed in the editor.
+  Camera = 0,
+  // Placed in the world by the entity's Transform and drawn with the scene, seen by any camera.
+  WorldSpace = 1,
 };
 
 enum class CanvasScaleMode : uint8_t {
@@ -21,8 +27,16 @@ enum class CanvasScreenMatchMode : uint8_t {
 };
 
 struct CanvasComponent {
-  CanvasRenderMode RenderMode = CanvasRenderMode::ScreenSpaceOverlay;
+  CanvasRenderMode RenderMode = CanvasRenderMode::Camera;
   int32_t SortOrder = 0; // Higher draws on top of lower
+
+  // Camera mode: the camera entity the canvas belongs to. 0 = whichever camera is primary.
+  UUID RenderCamera = 0;
+
+  // World Space mode: the canvas is WorldSize canvas units across, PixelsPerUnit of them to a
+  // world unit, centred on the entity (moved/rotated/scaled by its Transform).
+  glm::vec2 WorldSize{800.0f, 600.0f};
+  float PixelsPerUnit = 100.0f;
 
   CanvasScaleMode ScaleMode = CanvasScaleMode::ScaleWithScreenSize;
   float ScaleFactor = 1.0f; // Used by ConstantPixelSize

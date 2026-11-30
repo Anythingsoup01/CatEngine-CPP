@@ -9,6 +9,14 @@
 
 namespace CatEngine {
 
+// Everything that places the editor camera; saved per scene (see ProjectConfig::SceneCameras).
+struct EditorCameraState {
+  glm::vec3 FocalPoint{0.0f};
+  float Distance = 10.0f;
+  float Pitch = 0.0f, Yaw = 0.0f;
+  bool View3D = false; // the editor's 2D/3D mode (grid on XY or XZ) for this scene
+};
+
 class EditorCamera : public Camera {
 public:
   EditorCamera() = default;
@@ -36,9 +44,32 @@ public:
   glm::quat GetOrientation() const;
 
   float GetPitch() const { return m_Pitch; }
+  float GetFOV() const { return m_FOV; } // degrees, vertical
   float GetYaw() const { return m_Yaw; }
 
   void AllowEvents(bool allow) { m_AllowEvents = allow; }
+
+  EditorCameraState GetState() const { return {m_FocalPoint, m_Distance, m_Pitch, m_Yaw}; }
+  void SetState(const EditorCameraState &state);
+  const glm::vec3 &GetFocalPoint() const { return m_FocalPoint; }
+
+  // Looks at `center` from just far enough that a sphere of `radius` fits the view (both the
+  // vertical and horizontal field of view). `resetRotation` also faces straight down -Z.
+  void Frame(const glm::vec3 &center, float radius, bool resetRotation = false);
+
+  // Drags the view by a screen-pixel delta so the point under the cursor stays under it (at the
+  // focal distance), whatever the zoom.
+  void PanPixels(const glm::vec2 &pixelDelta);
+  // Moves the camera (and what it looks at) by a world-space offset.
+  void Move(const glm::vec3 &offset);
+  // Fly-through look: turns the camera where it stands (not around its focal point).
+  void FlyLook(const glm::vec2 &pixelDelta);
+  // Orbit: turns around the focal point, which stays put.
+  void Orbit(const glm::vec2 &pixelDelta);
+
+  // 2D: the camera faces down -Z and can't turn (Alt+left-drag pans instead of rotating).
+  void SetRotationLocked(bool locked);
+  bool IsRotationLocked() const { return m_RotationLocked; }
 
 private:
   void UpdateProjection();
@@ -58,6 +89,7 @@ private:
 
 private:
   bool m_AllowEvents;
+  bool m_RotationLocked = false;
 
   float m_FOV = 45.f, m_AspectRatio = 1.778f, m_NearClip = 0.1f,
         m_FarClip = 1000.f;

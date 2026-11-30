@@ -2,8 +2,6 @@
 
 #include "UITypes.h"
 
-#include <cmath>
-#include <string>
 
 namespace CatEngine {
 

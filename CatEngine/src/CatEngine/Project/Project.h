@@ -4,6 +4,7 @@
 #include "CatEngine/AssetManager/AssetManagerBase.h"
 #include "CatEngine/AssetManager/EditorAssetManager.h"
 #include "CatEngine/AssetManager/RuntimeAssetManager.h"
+#include "CatEngine/Renderer/EditorCamera.h"
 
 namespace CatEngine {
 struct ProjectConfig {
@@ -11,6 +12,8 @@ struct ProjectConfig {
   std::vector<AssetHandle> OpenScenes;
   std::filesystem::path AssetDirectory;
   std::filesystem::path LastLoadedAssetPath; // Relative to the asset directory
+  // Where the editor camera was in each scene (prefabs aren't stored; they're framed on open).
+  std::unordered_map<AssetHandle, EditorCameraState> SceneCameras;
 };
 
 class Project {
@@ -51,6 +54,7 @@ public:
       }
     }
     s_ActiveProject->m_Config.OpenScenes.push_back(sceneHandle);
+    SaveActive(); // the last opened scene is remembered right away, not on the next Ctrl+S
   }
 
   // With this scene layout, users can only close the current scene
@@ -67,6 +71,13 @@ public:
       }
     } else if (scenes.size() > 1) // At least one scene is required to be open
       scenes.pop_back();
+    SaveActive();
+  }
+
+  // Writes the active project back to the .catproj it was loaded from / last saved to.
+  static void SaveActive() {
+    if (s_ActiveProject && !s_ActiveProject->m_ProjectFilePath.empty())
+      Save(s_ActiveProject->m_ProjectFilePath);
   }
 
   static std::vector<AssetHandle> &GetOpenScenes() {
@@ -93,6 +104,7 @@ public:
 private:
   ProjectConfig m_Config;
   std::filesystem::path m_ActiveProjectDirectory;
+  std::filesystem::path m_ProjectFilePath; // the .catproj, for SaveActive
   inline static Ref<Project> s_ActiveProject = CreateRef<Project>();
 
   Ref<AssetManagerBase> m_AssetManager;

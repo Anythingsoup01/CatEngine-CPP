@@ -7,7 +7,6 @@
 
 #include <yaml-cpp/yaml.h>
 
-#include <filesystem>
 
 namespace CatEngine {
 
@@ -20,7 +19,12 @@ public:
   static bool Deserialize(const std::filesystem::path &path, Ref<Scene> scene);
 
   // Per-entity, so prefabs and tools can reuse them.
-  static void SerializeEntity(YAML::Emitter &out, Entity entity);
+  // includeChildren = false writes the child list as bare IDs instead of nested entities.
+  static void SerializeEntity(YAML::Emitter &out, Entity entity, bool includeChildren = true);
+
+  // Set false while taking editor snapshots: serializing normally clears every component's
+  // EditDirty ("unsaved") marker, which a snapshot must not do.
+  static inline bool s_ClearEditFlags = true;
   static void DeserializeEntity(YAML::Node &node, UUID parent, Ref<Scene> scene);
 
 private:

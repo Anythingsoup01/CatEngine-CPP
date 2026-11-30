@@ -20,6 +20,7 @@ Ref<Project> Project::Load(const std::filesystem::path &filePath) {
   ProjectSerializer serializer;
   if (serializer.Deserialize(filePath)) {
     s_ActiveProject->m_ActiveProjectDirectory = filePath.parent_path();
+    s_ActiveProject->m_ProjectFilePath = filePath;
     std::shared_ptr<EditorAssetManager> editorAssetManager = std::make_shared<EditorAssetManager>();
     s_ActiveProject->m_AssetManager = editorAssetManager;
     editorAssetManager->Init();
@@ -34,6 +35,7 @@ bool Project::Save(const std::filesystem::path &filePath) {
   ProjectSerializer serializer;
   if (serializer.Serialize(filePath)) {
     s_ActiveProject->m_ActiveProjectDirectory = filePath.parent_path();
+    s_ActiveProject->m_ProjectFilePath = filePath;
     return true;
   }
 

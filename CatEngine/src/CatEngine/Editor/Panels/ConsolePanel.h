@@ -8,7 +8,7 @@ namespace CatEngine {
 
 class ConsolePanel : public EditorPanel {
 public:
-  ConsolePanel() = default;
+  ConsolePanel();
   ConsolePanel(const Ref<Scene> &context);
 
   virtual void SetSceneContext(const Ref<Scene> &context) override { m_Context = context; }
@@ -22,11 +22,18 @@ public:
   void WriteWarning(const std::string &warning);
   void WriteError(const std::string &error);
   void WriteCritical(const std::string &critical);
+  void WriteCheck(const std::string &check); // a failed CE_API_CHECK
+
+  void Clear();
+  // Cleared when play mode starts (the toggle in the console's toolbar).
+  bool ClearOnPlay() const { return m_ClearOnPlay; }
+  void OnPlayStarted() { if (m_ClearOnPlay) Clear(); }
 
 private:
 private:
   Ref<Scene> m_Context;
   int m_LogLevel = 0;
+  bool m_ClearOnPlay = false;
   std::string m_ConsoleBuffer;
   std::string m_TraceBuffer;
   std::string m_LogBuffer;

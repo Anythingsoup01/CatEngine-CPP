@@ -1,7 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Fonts.h"
 
-#include <algorithm>
 
 namespace CatEngine {
 

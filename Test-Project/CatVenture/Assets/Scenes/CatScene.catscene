@@ -1,32 +1,4 @@
 Entities:
-  - Entity: 14172811605645856356
-    TagComponent:
-      Tag: None
-      PrefabDirty: false
-    LayerComponent:
-      Layer: Default
-      PrefabDirty: false
-    NameComponent:
-      Name: GameObject
-      PrefabDirty: false
-    ObjectStateComponent:
-      Locked: false
-      SelfLocked: false
-      HierarchyLocked: false
-      Active: true
-      SelfActive: true
-      HierarchyActive: true
-      PrefabDirty: false
-      PrefabAdded: false
-    TransformComponent:
-      LocalPosition: [0, 0, 0]
-      LocalRotation: [0, -0, 0]
-      LocalScale: [1, 1, 1]
-      PrefabDirty: false
-    RelationshipComponent:
-      ParentID: 0
-      Children:
-        []
   - Entity: 1480008899337404242
     TagComponent:
       Tag: None
@@ -185,7 +157,7 @@ Entities:
       LastKnownVersion: 2
       PrefabDirty: false
     TransformComponent:
-      LocalPosition: [-2.29999995, 1.31278419, 0]
+      LocalPosition: [-5.60679388, 1.10145235, 0.129638672]
       LocalRotation: [0, 0, 0]
       LocalScale: [1, 1, 1]
       PrefabDirty: false
@@ -415,7 +387,7 @@ Entities:
       LastKnownVersion: 0
       PrefabDirty: false
     TransformComponent:
-      LocalPosition: [0, 1.16889572, 0]
+      LocalPosition: [0.0144594535, 1.16889572, 0]
       LocalRotation: [0, 0, 0]
       LocalScale: [1, 1, 1]
       PrefabDirty: false
@@ -474,12 +446,12 @@ Entities:
             LocalScale: [1, 1, 1]
             PrefabDirty: false
           SpriteRendererComponent:
-            Color: [1, 1, 1, 1]
+            Color: [1, 0.934131742, 0, 1]
             Texture: 9011015729964880298
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
-            PrefabDirty: false
+            PrefabDirty: true
           RelationshipComponent:
             ParentID: 1906291442003911672
             Children:
@@ -501,7 +473,7 @@ Entities:
       Active: true
       SelfActive: true
       HierarchyActive: true
-      PrefabDirty: false
+      PrefabDirty: true
       PrefabAdded: false
     PrefabLinkComponent:
       PrefabID: 9561738718146454690
@@ -513,9 +485,9 @@ Entities:
       LocalScale: [1, 1, 1]
       PrefabDirty: false
     RectTransformComponent:
-      AnchorPreset: 10
-      AnchorMin: [0, 0]
-      AnchorMax: [0.99000001, 1]
+      AnchorPreset: 4
+      AnchorMin: [0.5, 0.5]
+      AnchorMax: [0.5, 0.5]
       Pivot: [0.5, 0.5]
       Position: [0, 0]
       Size: [0, 0]
@@ -524,12 +496,15 @@ Entities:
     CanvasComponent:
       RenderMode: 0
       SortOrder: 0
+      RenderCamera: 15963121025977250469
+      WorldSize: [800, 600]
+      PixelsPerUnit: 100
       ScaleMode: 1
       ScaleFactor: 1
       ReferenceResolution: [1920, 1080]
       ScreenMatchMode: 0
       MatchWidthOrHeight: 1
-      PrefabDirty: false
+      PrefabDirty: true
     RelationshipComponent:
       ParentID: 0
       Children:
@@ -562,10 +537,10 @@ Entities:
             AnchorMin: [0, 0]
             AnchorMax: [1, 1]
             Pivot: [0.5, 0.5]
-            Position: [3.23514581, 0]
+            Position: [0, 0]
             Size: [0, 0]
             Rotation: 0
-            PrefabDirty: false
+            PrefabDirty: true
           PanelComponent:
             Color: [1, 1, 1, 0.899999976]
             Texture: 0
@@ -713,10 +688,10 @@ Entities:
             AnchorMin: [0.5, 0.5]
             AnchorMax: [0.5, 0.5]
             Pivot: [0.5, 0.5]
-            Position: [0, 0]
+            Position: [-31.1021729, -47.7496338]
             Size: [160, 30]
             Rotation: 0
-            PrefabDirty: false
+            PrefabDirty: true
           PanelComponent:
             Color: [1, 1, 1, 1]
             Texture: 0
@@ -1156,3 +1131,91 @@ Entities:
       ParentID: 0
       Children:
         []
+  - Entity: 4601935956809681243
+    TagComponent:
+      Tag: None
+      PrefabDirty: false
+    LayerComponent:
+      Layer: Default
+      PrefabDirty: false
+    NameComponent:
+      Name: Item (Prefab)
+      PrefabDirty: false
+    ObjectStateComponent:
+      Locked: false
+      SelfLocked: false
+      HierarchyLocked: false
+      Active: true
+      SelfActive: true
+      HierarchyActive: true
+      PrefabDirty: false
+      PrefabAdded: false
+    PrefabLinkComponent:
+      PrefabID: 6860324237650516918
+      LastKnownVersion: 0
+      PrefabDirty: false
+    TransformComponent:
+      LocalPosition: [-2.00943017, 1.15951669, 0.191589385]
+      LocalRotation: [0, 0, 0]
+      LocalScale: [1, 1, 1]
+      PrefabDirty: false
+    Rigidbody2DComponent:
+      BodyType: 1
+      FixedRotation: false
+      PrefabDirty: false
+    BoxCollider2DComponent:
+      Offset: [0, 0]
+      Size: [0.5, 0.5]
+      Rotation: 0
+      ShowColliderBounds: false
+      IsTrigger: true
+      Density: 1
+      Friction: 0.5
+      Restitution: 0
+      RestitutionThreshold: 0.5
+      PrefabDirty: false
+    ScriptComponentContainer:
+      - ScriptComponent:
+          ScriptID: 4273638238
+          ClassName: CollectableItem
+          PrefabDirty: false
+          Fields:
+            []
+    RelationshipComponent:
+      ParentID: 0
+      Children:
+        - Entity: 13790761384224735681
+          TagComponent:
+            Tag: None
+            PrefabDirty: false
+          LayerComponent:
+            Layer: Default
+            PrefabDirty: false
+          NameComponent:
+            Name: Item Sprite
+            PrefabDirty: false
+          ObjectStateComponent:
+            Locked: false
+            SelfLocked: false
+            HierarchyLocked: false
+            Active: true
+            SelfActive: true
+            HierarchyActive: true
+            PrefabDirty: false
+            PrefabAdded: false
+          TransformComponent:
+            LocalPosition: [0, 0, 0]
+            LocalRotation: [0, 0, 0]
+            LocalScale: [1, 1, 1]
+            PrefabDirty: false
+          SpriteRendererComponent:
+            Color: [1, 1, 1, 1]
+            Texture: 9011015729964880298
+            Tiling: 1
+            Atlas: 0
+            AtlasRegion: ""
+            PrefabDirty: false
+          RelationshipComponent:
+            ParentID: 4601935956809681243
+            Children:
+              []

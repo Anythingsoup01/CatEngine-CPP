@@ -18,6 +18,7 @@ src/CatEngine/Renderer/Buffer.cpp
 src/CatEngine/Scripting/ScriptGlue.cpp
 src/CatEngine/Scripting/ScriptEngine.cpp
 src/CatEngine/Editor/PanelManager.cpp
+src/CatEngine/Editor/EditorHistory.cpp
 src/CatEngine/Editor/IconManager.cpp
 src/CatEngine/Editor/ImGui/CEImGui.cpp
 src/CatEngine/Editor/Panels/SceneHierarchyPanel.cpp
@@ -26,6 +27,7 @@ src/CatEngine/Editor/Panels/AssetBrowserPanel.cpp
 src/CatEngine/Editor/Panels/AtlasEditorPanel.cpp
 src/CatEngine/Editor/Panels/InpectorPanel.cpp
 src/CatEngine/Editor/Panels/DrawComponents.cpp
+src/CatEngine/Editor/ThumbnailCache.cpp
 src/CatEngine/ImGui/ImGuiBuild.cpp
 src/CatEngine/ImGui/ImGuiLayer.cpp
 src/CatEngine/AssetManager/AssetPostprocessor.cpp
@@ -63,12 +65,14 @@ src/CatEngine/Project/Project.cpp
 src/CatEngine/Project/ProjectSerializer.cpp
 src/CatEngine/Scene/Scene.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
+src/CatEngine/Scene/SceneSnapshot.cpp
 src/CatEngine/Scene/UI/EventSystem.cpp
 src/CatEngine/Scene/UI/UIEventInvoker.cpp
 src/CatEngine/Scene/Components/Components.cpp
 src/CatEngine/Scene/SceneCamera.cpp
 src/CatEngine/Scene/Entity.cpp
 src/CatEngine/Core/Hash.cpp
+src/CatEngine/Core/Diagnostics.cpp
 src/CatEngine/Core/Input.cpp
 src/CatEngine/Core/Window.cpp
 src/CatEngine/Core/System.cpp

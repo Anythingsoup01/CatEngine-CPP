@@ -9,7 +9,7 @@ namespace CatEngine {
 void Log::Init() {
 
   if (s_APILogger != nullptr || s_CLILogger != nullptr) {
-    CE_API_ASSERT(false, "Logger already Initialized!");
+    CE_API_CHECK(false, "Logger already Initialized!");
   }
 
   spdlog::set_pattern("%^[%T] %n: %v%$");

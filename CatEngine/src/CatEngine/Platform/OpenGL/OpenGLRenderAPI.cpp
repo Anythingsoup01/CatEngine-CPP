@@ -23,7 +23,7 @@ void OpenGLMessageCallback(unsigned source, unsigned type, unsigned id,
     return;
   }
 
-  CE_API_ASSERT(false, "Unknown severity level!");
+  CE_API_CHECK(false, "Unknown severity level!");
 }
 
 void OpenGLRenderAPI::Init() {
@@ -88,5 +88,9 @@ void OpenGLRenderAPI::DrawLines(const Ref<VertexArray> &vertexArray,
 void OpenGLRenderAPI::SetLineThickness(float thickness) {
   CE_PROFILE_FUNCTION();
   glLineWidth(thickness);
+}
+
+void OpenGLRenderAPI::SetDepthTest(bool enabled) {
+  enabled ? glEnable(GL_DEPTH_TEST) : glDisable(GL_DEPTH_TEST);
 }
 } // namespace CatEngine

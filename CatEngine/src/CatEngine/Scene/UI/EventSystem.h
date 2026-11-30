@@ -52,6 +52,8 @@ private:
 
   UUID FirstNavigationTarget();
   UUID Raycast(const glm::vec2 &p);
+  // The pointer in the canvas space of `uiEntity` (world-space canvases unproject it).
+  glm::vec2 PointerFor(UUID uiEntity) const;
   bool IsRaycastTarget(Entity e);
   bool CanInteract(Entity e);
   void BuildChain(UUID leaf, std::vector<UUID> &out); // leaf -> root, laid-out entities only

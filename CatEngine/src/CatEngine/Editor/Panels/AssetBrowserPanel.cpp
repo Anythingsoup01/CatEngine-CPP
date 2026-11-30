@@ -11,6 +11,7 @@
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Editor/IconManager.h"
+#include "CatEngine/Editor/ThumbnailCache.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Prefab/PrefabManager.h"
@@ -30,6 +31,7 @@ void AssetBrowserPanel::SetSceneContext(const Ref<Scene> &context) {
 }
 
 void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
+  ThumbnailCache::Update(); // at most one new prefab preview per frame
   if (ImGui::Begin("Assets", &isOpen)) {
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
       // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
@@ -83,8 +85,10 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
   ImGui::BeginChild("AssetBrowserGrid", ImVec2(0, 0), false,
                     ImGuiWindowFlags_None);
   {
-    static float padding = 5.f;
-    float cellSize = m_ThumbnailSize + padding;
+    // A cell is one tile (thumbnail + its padding on both sides) plus a gap. It used to be
+    // thumbnail + 5, narrower than the tile itself, so tiles overflowed and sat off-centre.
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(kTilePadding, kTilePadding));
+    const float cellSize = TileWidth() + kTileGap;
 
     float panelWidth = ImGui::GetContentRegionAvail().x;
     int columnCount = (int)(panelWidth / cellSize);
@@ -102,6 +106,10 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
       if (directoryEntry.path().extension() == ".h")
         continue;
 
+      // Build tooling output, not assets.
+      if (filenameString == "compile_commands.json")
+        continue;
+
       if (strncmp(filenameString.c_str(), ".", 1) == 0)
         continue;
 
@@ -111,6 +119,7 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
         continue;
 
       ImGui::PushID(filenameString.c_str());
+      CenterTile();
       if (AssetTypes::IsAssetExtension(path.extension().string())) {
         std::filesystem::path fullPath = std::filesystem::absolute(path);
         uint32_t fileHash = Hash::GenerateFNVHash(fullPath.generic_string());
@@ -133,6 +142,7 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
       ImGui::PopID();
     }
     ImGui::Columns(1);
+    ImGui::PopStyleVar();
   }
   ImGui::EndChild();
 
@@ -200,6 +210,11 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
     if (Ref<Texture2D> root = AssetManager::GetAsset<Texture2D>(atlas->GetTexture()))
       icon = root;
   }
+
+  // Prefabs show a rendered preview (the file icon until it's ready).
+  if (asset->GetType() == AssetType::Prefab)
+    if (Ref<Texture2D> preview = ThumbnailCache::Get(handle))
+      icon = preview;
 
   // Fonts show their baked glyph atlas. It is rarely square, so it is fitted, not stretched.
   bool fitIcon = false;
@@ -413,7 +428,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle) {
         s_RenamingHandle = 0;
       }
     } else {
-      ImGui::Text("%s", metaData.AssetName.c_str());
+      TileLabel(metaData.AssetName);
     }
 
     if (atlasCreated)
@@ -583,7 +598,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
         s_RenamingEntryPath.clear();
       }
     } else {
-      ImGui::TextWrapped("%s", fileName.c_str());
+      TileLabel(fileName);
     }
 
     if (createTexture2D) {
@@ -629,6 +644,7 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
     ImGui::PushID(i);
 
     const ImGuiChildFlags flags = ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
+    CenterTile();
     if (ImGui::BeginChild(ImGui::GetID("##Region"), ImVec2(0, 0), flags)) {
       const ImVec2 start = ImGui::GetCursorPos();
 
@@ -674,12 +690,63 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
       // Keep labels aligned however the image was centered.
       ImGui::SetCursorPos(ImVec2(start.x, start.y + m_ThumbnailSize + style.FramePadding.y * 2.0f +
                                               style.ItemSpacing.y));
-      ImGui::TextWrapped("%s", r.Name.c_str());
+      TileLabel(r.Name);
     }
     ImGui::EndChild();
     ImGui::PopID();
     ImGui::NextColumn(); // one grid cell per region
   }
+}
+
+// A tile's name: centred under the icon, wrapped to two lines at the tile's width, "..." after
+// that, the full name on hover when it was cut.
+void AssetBrowserPanel::TileLabel(const std::string &text) const {
+  const float width = TileWidth();
+  const float lineH = ImGui::GetTextLineHeight();
+  const ImVec2 origin = ImGui::GetCursorScreenPos();
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+
+  // First line: as many whole words as fit (or as many characters, for one long word).
+  const char *begin = text.c_str(), *end = begin + text.size();
+  const char *split = end;
+  if (ImGui::CalcTextSize(begin, end).x > width) {
+    split = begin;
+    for (const char *p = begin; p <= end; ++p) {
+      if (ImGui::CalcTextSize(begin, p).x > width)
+        break;
+      if (p == end || *p == ' ' || *p == '_' || *p == '-' || *p == '.')
+        split = p;
+    }
+    if (split == begin) // no break point fits: cut mid-word
+      for (split = begin; split < end && ImGui::CalcTextSize(begin, split + 1).x <= width; ++split) {}
+  }
+
+  auto centred = [&](const char *a, const char *b, float y) {
+    const float w = std::min(ImGui::CalcTextSize(a, b).x, width);
+    const ImVec2 min(origin.x + std::floor((width - w) * 0.5f), y);
+    ImGui::RenderTextEllipsis(dl, min, ImVec2(origin.x + width, y + lineH), origin.x + width, a, b, nullptr);
+  };
+  centred(begin, split, origin.y);
+  int lines = 1;
+  const char *rest = split;
+  while (rest < end && *rest == ' ')
+    ++rest;
+  if (rest < end) {
+    centred(rest, end, origin.y + lineH); // ellipsised if it still doesn't fit
+    lines = 2;
+  }
+
+  ImGui::Dummy(ImVec2(width, lineH * (float)lines));
+  const bool cut = lines == 2 && ImGui::CalcTextSize(rest, end).x > width;
+  if (cut && ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", text.c_str());
+}
+
+// Centres the next tile in the current grid cell.
+void AssetBrowserPanel::CenterTile() const {
+  const float avail = ImGui::GetContentRegionAvail().x;
+  if (avail > TileWidth())
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((avail - TileWidth()) * 0.5f));
 }
 
 void AssetBrowserPanel::MoveAssetTarget(

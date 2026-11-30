@@ -46,6 +46,8 @@ public:
     s_RenderAPI->SetLineThickness(thickness);
   }
 
+  static inline void SetDepthTest(bool enabled) { s_RenderAPI->SetDepthTest(enabled); }
+
 private:
   static inline Scope<RenderAPI> s_RenderAPI = nullptr;
 };

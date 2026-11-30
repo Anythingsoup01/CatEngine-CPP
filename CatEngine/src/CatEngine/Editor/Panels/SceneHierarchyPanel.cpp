@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "SceneHierarchyPanel.h"
 
 #include "CatEngine/Core/Application.h"
@@ -20,11 +21,92 @@
 
 
 namespace CatEngine {
+// ---- Selection ----
+
+void SceneHierarchyPanel::SelectOnly(Entity entity) {
+  m_SelectionContext = entity;
+  m_Selection.clear();
+  if (entity)
+    m_Selection.push_back(entity.GetUUID());
+  m_RangeAnchor = entity ? entity.GetUUID() : UUID(0);
+}
+
+std::vector<UUID> SceneHierarchyPanel::GetSelection() const {
+  std::vector<UUID> out;
+  if (!m_Context)
+    return out;
+  for (UUID id : m_Selection)
+    if (m_Context->GetEntityByUUID(id))
+      out.push_back(id);
+  return out;
+}
+
+std::vector<UUID> SceneHierarchyPanel::GetSelectionRoots() const {
+  const std::vector<UUID> all = GetSelection();
+  std::vector<UUID> out;
+  for (UUID id : all) {
+    Entity e = m_Context->GetEntityByUUID(id);
+    bool ancestorSelected = false;
+    for (UUID p = e.GetComponent<RelationshipComponent>().Parent; p != 0 && !ancestorSelected;) {
+      ancestorSelected = std::find(all.begin(), all.end(), p) != all.end();
+      Entity pe = m_Context->GetEntityByUUID(p);
+      p = pe ? pe.GetComponent<RelationshipComponent>().Parent : UUID(0);
+    }
+    if (!ancestorSelected)
+      out.push_back(id);
+  }
+  return out;
+}
+
+bool SceneHierarchyPanel::IsSelected(UUID id) const {
+  return std::find(m_Selection.begin(), m_Selection.end(), id) != m_Selection.end();
+}
+
+void SceneHierarchyPanel::ToggleSelection(Entity entity) {
+  if (!entity)
+    return;
+  const UUID id = entity.GetUUID();
+  if (auto it = std::find(m_Selection.begin(), m_Selection.end(), id); it != m_Selection.end()) {
+    m_Selection.erase(it);
+    if (m_SelectionContext == entity) // the primary moves to the most recent one left
+      m_SelectionContext = m_Selection.empty() ? Entity{} : m_Context->GetEntityByUUID(m_Selection.back());
+  } else {
+    m_Selection.push_back(id);
+    m_SelectionContext = entity;
+  }
+  m_RangeAnchor = id;
+}
+
+void SceneHierarchyPanel::SelectRange(Entity to) {
+  if (!to)
+    return;
+  auto a = std::find(m_VisibleOrder.begin(), m_VisibleOrder.end(), m_RangeAnchor);
+  auto b = std::find(m_VisibleOrder.begin(), m_VisibleOrder.end(), to.GetUUID());
+  if (a == m_VisibleOrder.end() || b == m_VisibleOrder.end()) {
+    SelectOnly(to);
+    return;
+  }
+  if (a > b)
+    std::swap(a, b);
+  m_Selection.assign(a, b + 1); // the anchor stays where it was
+  m_SelectionContext = to;
+}
+
+void SceneHierarchyPanel::SetSelection(const std::vector<UUID> &ids, UUID primary) {
+  m_Selection.clear();
+  for (UUID id : ids)
+    if (m_Context && m_Context->GetEntityByUUID(id))
+      m_Selection.push_back(id);
+  m_SelectionContext = primary && m_Context ? m_Context->GetEntityByUUID(primary) : Entity{};
+  if (!m_SelectionContext && !m_Selection.empty())
+    m_SelectionContext = m_Context->GetEntityByUUID(m_Selection.back());
+}
+
 SceneHierarchyPanel::SceneHierarchyPanel(const Ref<Scene> &scene) {
   SetSceneContext(scene);
 }
 void SceneHierarchyPanel::SetSceneContext(const Ref<Scene> &scene) {
-  m_SelectionContext = {};
+  SelectOnly({});
   m_Context = scene;
 }
 
@@ -47,11 +129,11 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
   bool is_Prefab = sceneMetaData.Type == AssetType::Prefab;
   std::string projName = Project::GetConfig().Name;
 
-  ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.18f, 0.19f, 0.22f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Header, EditorTheme::Header);
   ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
-                        ImVec4(0.23f, 0.25f, 0.29f, 1.0f));
+                        EditorTheme::HeaderHovered);
   ImGui::PushStyleColor(ImGuiCol_HeaderActive,
-                        ImVec4(0.21f, 0.23f, 0.27f, 1.0f));
+                        EditorTheme::HeaderActive);
 
   if (ImGui::TreeNodeEx(projName.c_str(), flags)) {
     ImGui::PopStyleColor(3);
@@ -70,13 +152,13 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
       ImGui::PushID(static_cast<uint64_t>(handle));
 
       // Muted slate tint for background/inactive open scenes
-      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.68f, 0.71f, 0.76f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::TextMuted);
       ImGui::PushStyleColor(ImGuiCol_Header,
-                            ImVec4(0.16f, 0.17f, 0.20f, 0.65f));
+                            EditorTheme::SubHeader);
       ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
-                            ImVec4(0.22f, 0.24f, 0.28f, 0.85f));
+                            EditorTheme::HeaderHovered);
       ImGui::PushStyleColor(ImGuiCol_HeaderActive,
-                            ImVec4(0.20f, 0.22f, 0.26f, 0.95f));
+                            EditorTheme::HeaderActive);
 
       ImGuiTreeNodeFlags openSceneFlags =
           ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_Leaf |
@@ -95,20 +177,14 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
         Application::Get().OpenSceneFromHandle(handle);
       }
 
-      // Right-aligned close button ('x') to remove from opened scenes
+      // Right-aligned close button, the same size as the row's icons.
       const float closeBtnSize = ImGui::GetFrameHeight();
       const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-      ImGui::SameLine(rightEdge - closeBtnSize - 4.0f);
-
-      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-      ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                            ImVec4(0.35f, 0.20f, 0.22f, 0.85f));
-      ImGui::PushStyleColor(ImGuiCol_ButtonActive,
-                            ImVec4(0.48f, 0.22f, 0.25f, 1.0f));
-      if (ImGui::SmallButton("x")) {
+      ImGui::SameLine(rightEdge - closeBtnSize);
+      if (ImGuiDraw::CloseButton("##CloseScene", closeBtnSize))
         scenesToClose.push_back(handle);
-      }
-      ImGui::PopStyleColor(3);
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Close scene");
 
       ImGui::PopStyleColor(4);
       ImGui::PopID();
@@ -154,13 +230,14 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
       if (ImGui::BeginTable("##SceneHierarchy-Table", numberOfCols, tableFlags,
                             ImGui::GetContentRegionAvail())) {
         ImGui::TableSetupColumn("Label");
-        ImGui::TableSetupColumn("Visibility", ImGuiTableColumnFlags_WidthFixed,
-                                25.0f);
-        ImGui::TableSetupColumn("Lock", ImGuiTableColumnFlags_WidthFixed,
-                                25.0f);
+        // Icon columns fit one row-height icon button with a little air.
+        const float iconColumn = ImGui::GetFrameHeight() + 4.0f;
+        ImGui::TableSetupColumn("Visibility", ImGuiTableColumnFlags_WidthFixed, iconColumn);
+        ImGui::TableSetupColumn("Lock", ImGuiTableColumnFlags_WidthFixed, iconColumn);
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
 
+        m_VisibleOrder.clear();
         for (auto entity : m_Context->GetRootEntities()) {
           Entity e = m_Context->GetEntityByUUID(entity);
           auto &rel = e.GetComponent<RelationshipComponent>();
@@ -203,7 +280,7 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
 // (Canvas -> Button -> Text). Clicking the selection itself keeps it.
 void SceneHierarchyPanel::SetSelectedEntity(Entity entity) {
   if (!entity) {
-    m_SelectionContext = {};
+    SelectOnly({});
     return;
   }
 
@@ -221,11 +298,11 @@ void SceneHierarchyPanel::SetSelectedEntity(Entity entity) {
         break;
       step = parent;
     }
-    m_SelectionContext = step;
+    SelectOnly(step);
     return;
   }
 
-  m_SelectionContext = entity.GetRootParent();
+  SelectOnly(entity.GetRootParent());
 }
 
 
@@ -247,10 +324,11 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
   auto &relationship = entity.GetComponent<RelationshipComponent>();
   auto &stateComponent = entity.GetComponent<ObjectStateComponent>();
   const bool hasPrefabLink = entity.HasComponent<PrefabLinkComponent>() || isPrefabRoot;
-  const bool isSelected = (m_SelectionContext == entity);
+  m_VisibleOrder.push_back(entity.GetUUID());
+  const bool isSelected = IsSelected(entity.GetUUID());
   const bool isActiveInHierarchy = stateComponent.Active;
 
-  const float rowHeight = 21.0f;
+  const float rowHeight = ImGui::GetFrameHeight(); // follows the font, like the icon buttons
 
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
                              ImGuiTreeNodeFlags_SpanAvailWidth |
@@ -268,23 +346,15 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
     flags |= ImGuiTreeNodeFlags_DefaultOpen;
   }
 
-  ImVec4 textColor;
-  if (hasPrefabLink) {
-    textColor = isActiveInHierarchy
-      ? ImVec4(0.55f, 0.78f, 1.0f, 1.0f)
-      : ImVec4(0.36f, 0.50f, 0.66f, 0.80f);
-  } else if (!isActiveInHierarchy) {
-    textColor = ImVec4(0.50f, 0.53f, 0.58f, 0.85f);
-  } else {
-    textColor = ImVec4(0.92f, 0.94f, 0.97f, 1.0f);
-  }
+  // Prefab instances in blue, inactive entities dimmed; selection uses the editor accent.
+  ImVec4 textColor = hasPrefabLink ? EditorTheme::PrefabTint : EditorTheme::Text;
+  if (!isActiveInHierarchy)
+    textColor = hasPrefabLink ? ImVec4(EditorTheme::PrefabTint.x, EditorTheme::PrefabTint.y, EditorTheme::PrefabTint.z, 0.55f)
+                              : EditorTheme::TextDisabled;
 
-  ImVec4 headerSelected = hasPrefabLink
-    ? ImVec4(0.18f, 0.34f, 0.56f, 0.95f)
-    : ImVec4(0.24f, 0.38f, 0.58f, 0.90f);
-
-  ImVec4 headerHovered = ImVec4(0.23f, 0.25f, 0.30f, 0.75f);
-  ImVec4 headerActive  = ImVec4(0.20f, 0.28f, 0.40f, 0.90f);
+  const ImVec4 headerSelected = EditorTheme::Selection;
+  const ImVec4 headerHovered = EditorTheme::HeaderHovered;
+  const ImVec4 headerActive = EditorTheme::Selection;
 
   auto *window = ImGui::GetCurrentWindow();
   window->DC.CurrLineSize.y = rowHeight;
@@ -311,7 +381,13 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
 
   // Single-click selection when not dragging or toggling arrow
   if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-    m_SelectionContext = entity;
+    const ImGuiIO &io = ImGui::GetIO();
+    if (io.KeyCtrl)
+      ToggleSelection(entity);
+    else if (io.KeyShift)
+      SelectRange(entity);
+    else
+      SelectOnly(entity);
     Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
     inspector->UpdateEntitySelection();
   }
@@ -378,17 +454,9 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
       ? IconManager::GetIcon("AssetVisibility-Visible")
       : IconManager::GetIcon("AssetVisibility-Invisible");
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.30f, 0.35f, 0.65f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.35f, 0.38f, 0.44f, 0.85f));
-
-    if (ImGui::ImageButton("##ASSET_VISIBILITY_BUTTON",
-                           (ImTextureID)((uint64_t)(icon->GetRendererID())),
-                           ImVec2(iconSize, iconSize), ImVec2(0, 0), ImVec2(1, 1))) {
+    if (ImGuiDraw::IconButton("##ASSET_VISIBILITY_BUTTON", (ImTextureID)((uint64_t)(icon->GetRendererID())), iconSize)) {
       m_Context->SetEntityActive(entity, !stateComponent.SelfActive);
     }
-
-    ImGui::PopStyleColor(3);
   }
 
   // Lock column
@@ -403,13 +471,7 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
       ? IconManager::GetIcon("AssetLock-Locked")
       : IconManager::GetIcon("AssetLock-Unlocked");
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.30f, 0.35f, 0.65f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.35f, 0.38f, 0.44f, 0.85f));
-
-    if (ImGui::ImageButton("##ASSET_LOCK_BUTTON",
-                           (ImTextureID)((uint64_t)(icon->GetRendererID())),
-                           ImVec2(iconSize, iconSize), ImVec2(0, 1), ImVec2(1, 0))) {
+    if (ImGuiDraw::IconButton("##ASSET_LOCK_BUTTON", (ImTextureID)((uint64_t)(icon->GetRendererID())), iconSize)) {
       // Same path as the inspector's toggle, so children follow and the change is recorded.
       m_Context->SetEntityLocked(entity, !stateComponent.SelfLocked);
       stateComponent.EditDirty = true;
@@ -417,8 +479,6 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
         stateComponent.PrefabDirty = true;
       m_Context->MarkDirty();
     }
-
-    ImGui::PopStyleColor(3);
   }
 
   if (opened) {
@@ -458,19 +518,6 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
   if (!opened)
     return;
 
-  if (ImGui::MenuItem("Create Empty")) {
-    const auto &entity = m_Context->CreateEntity("GameObject", parent);
-    if (parent) {
-      Entity parentEntity = m_Context->GetEntityByUUID(parent);
-      auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-      rc.Children.push_back(entity.GetUUID());
-    }
-    m_SelectionContext = entity;
-    Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-    inspector->UpdateEntitySelection();
-    ImGui::CloseCurrentPopup();
-  }
-
   if (hoveredEntity) {
     if (ImGui::MenuItem("Create Empty Child")) {
       const auto &entity = m_Context->CreateEntity("GameObject", hoveredEntity.GetUUID());
@@ -479,7 +526,7 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
           hoveredEntity.GetComponent<RelationshipComponent>();
       hoveredEntityRC.Children.push_back(entity.GetUUID());
       newEntityRC.Parent = hoveredEntity.GetUUID();
-      m_SelectionContext = entity;
+      SelectOnly(entity);
       Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
       inspector->UpdateEntitySelection();
       ImGui::CloseCurrentPopup();
@@ -514,131 +561,9 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
 #endif
   }
 
-  if (ImGui::BeginMenu("2D")) {
-    if (ImGui::MenuItem("Create Sprite")) {
-      const auto &entity = m_Context->CreateEntity("GameObject", parent);
-      entity.AddComponent<SpriteRendererComponent>();
-      if (parent) {
-        Entity parentEntity = m_Context->GetEntityByUUID(parent);
-        auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-        rc.Children.push_back(entity.GetUUID());
-      }
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Circle")) {
-      const auto &entity = m_Context->CreateEntity("GameObject", parent);
-      entity.AddComponent<CircleRendererComponent>();
-      if (parent) {
-        Entity parentEntity = m_Context->GetEntityByUUID(parent);
-        auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-        rc.Children.push_back(entity.GetUUID());
-      }
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Rigid Box")) {
-      const auto &entity = m_Context->CreateEntity("GameObject", parent);
-      entity.AddComponent<SpriteRendererComponent>();
-      entity.AddComponent<Rigidbody2DComponent>();
-      entity.AddComponent<BoxCollider2DComponent>();
-      if (parent) {
-        Entity parentEntity = m_Context->GetEntityByUUID(parent);
-        auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-        rc.Children.push_back(entity.GetUUID());
-      }
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Rigid Circle")) {
-      const auto &entity = m_Context->CreateEntity("GameObject", parent);
-      entity.AddComponent<CircleRendererComponent>();
-      entity.AddComponent<Rigidbody2DComponent>();
-      entity.AddComponent<CircleCollider2DComponent>();
-      if (parent) {
-        Entity parentEntity = m_Context->GetEntityByUUID(parent);
-        auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-        rc.Children.push_back(entity.GetUUID());
-      }
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndMenu();
-  }
-
-  if (ImGui::BeginMenu("UI")) {
-    if (ImGui::MenuItem("Create Canvas")) {
-      const auto &entity = m_Context->CreateCanvas("Canvas", parent);
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Panel")) {
-      const auto &entity = m_Context->CreatePanel(parent);
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Text")) {
-      const auto &entity = m_Context->CreateText(parent);
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Slider")) {
-      const auto &entity = m_Context->CreateSlider(parent);
-      m_SelectionContext = entity;
-      PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Dropdown")) {
-      const auto &entity = m_Context->CreateDropdown(parent);
-      m_SelectionContext = entity;
-      PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
-      ImGui::CloseCurrentPopup();
-    }
-    if (ImGui::MenuItem("Create Button")) {
-      const auto &entity = m_Context->CreateButton(parent);
-      m_SelectionContext = entity;
-      Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->UpdateEntitySelection();
-
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndMenu();
-  }
-
-
-  if (ImGui::MenuItem("Create Camera")) {
-    const auto &entity = m_Context->CreateEntity("Camera");
-    entity.AddComponent<CameraComponent>().Primary = false;
-    if (parent) {
-      Entity parentEntity = m_Context->GetEntityByUUID(parent);
-      auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-      rc.Children.push_back(entity.GetUUID());
-    }
-    m_SelectionContext = entity;
-    Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-    inspector->UpdateEntitySelection();
-    ImGui::CloseCurrentPopup();
-  }
+  ImGui::Separator();
+  DrawCreateMenuItems(parent);
+  ImGui::Separator();
 
   if (hoveredEntity) {
     if (ImGui::MenuItem("Delete")) {
@@ -653,12 +578,103 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
           }
         }
       }
-      m_SelectionContext = {};
+      SelectOnly({});
       Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
       inspector->UpdateEntitySelection();
     }
   }
   ImGui::EndPopup();
+}
+
+// ---- Creating objects (shared by this panel's context menu and the editor's GameObject menu) ----
+
+UUID SceneHierarchyPanel::DefaultCreateParent() const {
+  // A prefab has exactly one root, and only it is saved: new objects go under it.
+  if (m_Context && m_Context->IsPrefabScene() && !m_Context->GetRootEntities().empty())
+    return m_Context->GetRootEntities()[0];
+  return 0;
+}
+
+// Links a new entity under `parent` (if the creating call didn't), then selects it.
+void SceneHierarchyPanel::FinishCreate(Entity entity, UUID parent) {
+  if (!entity)
+    return;
+  if (parent) {
+    Entity parentEntity = m_Context->GetEntityByUUID(parent);
+    if (parentEntity) {
+      entity.GetComponent<RelationshipComponent>().Parent = parent;
+      auto &children = parentEntity.GetComponent<RelationshipComponent>().Children;
+      if (std::find(children.begin(), children.end(), entity.GetUUID()) == children.end())
+        children.push_back(entity.GetUUID());
+      // A root-created entity was listed as a root; it isn't one any more.
+      auto &roots = m_Context->GetRootEntities();
+      roots.erase(std::remove(roots.begin(), roots.end(), entity.GetUUID()), roots.end());
+    }
+  }
+  // Placed where the scene view is looking (UI elements lay themselves out in their canvas).
+  if (s_SpawnPoint && !entity.HasComponent<RectTransformComponent>() && !entity.HasComponent<CanvasComponent>()) {
+    glm::mat4 parentWorld(1.0f);
+    if (Entity p = m_Context->GetEntityByUUID(entity.GetComponent<RelationshipComponent>().Parent))
+      parentWorld = p.GetWorldTransform();
+    entity.GetComponent<TransformComponent>().LocalPosition = glm::vec3(glm::inverse(parentWorld) * glm::vec4(s_SpawnPoint(), 1.0f));
+  }
+  SelectOnly(entity);
+  if (auto inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel"))
+    inspector->UpdateEntitySelection();
+}
+
+Entity SceneHierarchyPanel::CreateEmpty(UUID parent) {
+  Entity e = m_Context->CreateEntity("GameObject", parent);
+  FinishCreate(e, parent);
+  return e;
+}
+
+void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
+  if (!m_Context)
+    return;
+  auto make = [&](const char *name, auto &&withComponents) {
+    Entity e = m_Context->CreateEntity(name, parent);
+    withComponents(e);
+    FinishCreate(e, parent);
+  };
+
+  if (ImGui::MenuItem("Create Empty"))
+    CreateEmpty(parent);
+
+  if (ImGui::BeginMenu("2D")) {
+    if (ImGui::MenuItem("Sprite"))
+      make("Sprite", [](Entity e) { e.AddComponent<SpriteRendererComponent>(); });
+    if (ImGui::MenuItem("Circle"))
+      make("Circle", [](Entity e) { e.AddComponent<CircleRendererComponent>(); });
+    ImGui::Separator();
+    if (ImGui::MenuItem("Rigid Box"))
+      make("Rigid Box", [](Entity e) {
+        e.AddComponent<SpriteRendererComponent>();
+        e.AddComponent<Rigidbody2DComponent>();
+        e.AddComponent<BoxCollider2DComponent>();
+      });
+    if (ImGui::MenuItem("Rigid Circle"))
+      make("Rigid Circle", [](Entity e) {
+        e.AddComponent<CircleRendererComponent>();
+        e.AddComponent<Rigidbody2DComponent>();
+        e.AddComponent<CircleCollider2DComponent>();
+      });
+    ImGui::EndMenu();
+  }
+
+  if (ImGui::BeginMenu("UI")) {
+    if (ImGui::MenuItem("Canvas"))     FinishCreate(m_Context->CreateCanvas("Canvas", parent), parent);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Panel"))      FinishCreate(m_Context->CreatePanel(parent), 0);
+    if (ImGui::MenuItem("Text"))       FinishCreate(m_Context->CreateText(parent), 0);
+    if (ImGui::MenuItem("Button"))     FinishCreate(m_Context->CreateButton(parent), 0);
+    if (ImGui::MenuItem("Slider"))     FinishCreate(m_Context->CreateSlider(parent), 0);
+    if (ImGui::MenuItem("Dropdown"))   FinishCreate(m_Context->CreateDropdown(parent), 0);
+    ImGui::EndMenu();
+  }
+
+  if (ImGui::MenuItem("Camera"))
+    make("Camera", [](Entity e) { e.AddComponent<CameraComponent>().Primary = false; });
 }
 
 } // namespace CatEngine

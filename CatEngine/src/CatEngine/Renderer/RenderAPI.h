@@ -27,6 +27,7 @@ public:
                          const uint32_t vertexCount) = 0;
 
   virtual void SetLineThickness(float thickness) = 0;
+  virtual void SetDepthTest(bool enabled) = 0;
 
   static API Get() { return s_API; }
   static void Set(API api) { s_API = api; }

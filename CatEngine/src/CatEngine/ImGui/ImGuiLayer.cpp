@@ -2,6 +2,8 @@
 
 #include "ImGuiLayer.h"
 
+#include "CatEngine/Editor/ImGui/CEImGui.h"
+
 #include "CatEngine/Core/Application.h"
 
 #include <imgui.h>
@@ -31,18 +33,21 @@ void ImGuiLayer::OnAttach() {
   ImGui::GetCurrentContext()->NavWindowingToggleLayer = false;
 
   // ImGui Style
-  ImGui::StyleColorsDark();
   io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
   io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
 
+  ImGui::StyleColorsDark(); // a complete base; the theme overrides every colour it cares about
+  SetDarkThemeColors();
+  SetDefaultEditorStyle();
+  LoadEditorFont();
+
+  // Panels dragged out into their own OS windows: square corners and an opaque background.
+  // (After the style, which would otherwise overwrite it.)
   ImGuiStyle &style = ImGui::GetStyle();
   if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
     style.WindowRounding = 0.0f;
     style.Colors[ImGuiCol_WindowBg].w = 1.0f;
   }
-
-  // SetDarkThemeColors();
-  SetDefaultEditorStyle();
 
   Application &app = Application::Get();
   GLFWwindow *window = app.GetWindow().Get();
@@ -99,86 +104,178 @@ void ImGuiLayer::End() {
     glfwMakeContextCurrent(backup_current_context);
   }
 }
+// Open Sans for all editor UI. ImGui 1.92 rasterises glyphs on demand at whatever size is
+// asked for, so this one font stays crisp at every size (no global scaling needed).
+void ImGuiLayer::LoadEditorFont() {
+  ImGuiIO &io = ImGui::GetIO();
+  const std::filesystem::path path = Application::Get().GetMainPath() / "Resources/Fonts/OpenSans-Regular.ttf";
+
+  std::error_code ec;
+  if (!std::filesystem::exists(path, ec)) {
+    CE_API_WARN("Editor font not found at '{}'; using ImGui's built-in font", path.string());
+    io.Fonts->AddFontDefault();
+    return;
+  }
+
+  ImFontConfig config;
+  config.PixelSnapH = true; // whole-pixel glyph positions: sharper small text
+  if (ImFont *font = io.Fonts->AddFontFromFileTTF(path.string().c_str(), kEditorFontSize, &config)) {
+    io.FontDefault = font;
+    ImGui::GetStyle().FontSizeBase = kEditorFontSize;
+  } else {
+    CE_API_WARN("Failed to load the editor font '{}'; using ImGui's built-in font", path.string());
+    io.Fonts->AddFontDefault();
+  }
+}
+
+// The editor's colours, all from the EditorTheme palette (Editor/ImGui/CEImGui.h).
 void ImGuiLayer::SetDarkThemeColors() {
   CE_PROFILE_FUNCTION();
+  using namespace EditorTheme;
+  auto &c = ImGui::GetStyle().Colors;
+  auto alpha = [](ImVec4 v, float a) { v.w = a; return v; };
 
-  auto &colors = ImGui::GetStyle().Colors;
-  colors[ImGuiCol_WindowBg] = ImVec4{0.13f, 0.13f, 0.13f, 1.0f};
+  // Text
+  c[ImGuiCol_Text] = Text;
+  c[ImGuiCol_TextDisabled] = TextDisabled;
+  c[ImGuiCol_TextSelectedBg] = alpha(Accent, 0.40f);
+  c[ImGuiCol_TextLink] = AccentHovered;
+  c[ImGuiCol_InputTextCursor] = Text;
 
-  // Headers
-  colors[ImGuiCol_Header] = ImVec4{0.143f, 0.143f, 0.143f, 1.0f};
-  colors[ImGuiCol_HeaderHovered] = ImVec4{0.2f, 0.2f, 0.2f, 1.0f};
-  colors[ImGuiCol_HeaderActive] = ImVec4{0.173f, 0.173f, 0.173f, 1.0f};
+  // Surfaces
+  c[ImGuiCol_WindowBg] = Bg;
+  c[ImGuiCol_ChildBg] = alpha(Bg, 0.0f); // children show their window through
+  c[ImGuiCol_PopupBg] = BgRaised;
+  c[ImGuiCol_MenuBarBg] = BgDeep;
+  c[ImGuiCol_Border] = Border;
+  c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.55f);
+
+  // Fields: recessed, a little lighter when hovered, darker while editing
+  c[ImGuiCol_FrameBg] = Field;
+  c[ImGuiCol_FrameBgHovered] = FieldHovered;
+  c[ImGuiCol_FrameBgActive] = FieldActive;
+
+  // Title bars (floating windows)
+  c[ImGuiCol_TitleBg] = BgDeep;
+  c[ImGuiCol_TitleBgActive] = BgDeep;
+  c[ImGuiCol_TitleBgCollapsed] = BgDeep;
 
   // Buttons
-  colors[ImGuiCol_Button] = ImVec4{0.155f, 0.155f, 0.155f, 1.0f};
-  colors[ImGuiCol_ButtonHovered] = ImVec4{0.25f, 0.25f, 0.25f, 1.0f};
-  colors[ImGuiCol_ButtonActive] = ImVec4{0.175f, 0.175f, 0.175f, 1.0f};
+  c[ImGuiCol_Button] = Button;
+  c[ImGuiCol_ButtonHovered] = ButtonHovered;
+  c[ImGuiCol_ButtonActive] = ButtonActive;
 
-  // Frame BG
-  colors[ImGuiCol_FrameBg] = ImVec4{0.157f, 0.157f, 0.157f, 1.0f};
-  colors[ImGuiCol_FrameBgHovered] = ImVec4{0.3f, 0.3f, 0.3f, 1.0f};
-  colors[ImGuiCol_FrameBgActive] = ImVec4{0.257f, 0.257f, 0.257f, 1.0f};
+  // Headers: component foldouts, selectables, menu items, tree nodes
+  c[ImGuiCol_Header] = Header;
+  c[ImGuiCol_HeaderHovered] = HeaderHovered;
+  c[ImGuiCol_HeaderActive] = Selection;
 
-  // Tabs
-  colors[ImGuiCol_Tab] = ImVec4{0.235f, 0.235f, 0.235f, 1.0f};
-  colors[ImGuiCol_TabHovered] = ImVec4{0.235f, 0.235f, 0.235f, 1.0f};
-  colors[ImGuiCol_TabActive] = ImVec4{0.335f, 0.335f, 0.335f, 1.0f};
-  colors[ImGuiCol_TabUnfocused] = ImVec4{0.235f, 0.235f, 0.235f, 1.0f};
-  colors[ImGuiCol_TabUnfocusedActive] = ImVec4{0.235f, 0.235f, 0.235f, 1.0f};
+  // Toggles and sliders use the accent
+  c[ImGuiCol_CheckMark] = AccentHovered;
+  c[ImGuiCol_SliderGrab] = Accent;
+  c[ImGuiCol_SliderGrabActive] = AccentHovered;
 
-  // Title
-  colors[ImGuiCol_TitleBg] = ImVec4{0.175f, 0.175f, 0.175f, 1.0f};
-  colors[ImGuiCol_TitleBgActive] = ImVec4{0.175f, 0.175f, 0.175f, 1.0f};
-  colors[ImGuiCol_TitleBgCollapsed] = ImVec4{0.175f, 0.175f, 0.175f, 1.0f};
+  // Separators and splitters light up with the accent when grabbed
+  c[ImGuiCol_Separator] = BorderLight;
+  c[ImGuiCol_SeparatorHovered] = alpha(Accent, 0.75f);
+  c[ImGuiCol_SeparatorActive] = Accent;
+  c[ImGuiCol_ResizeGrip] = alpha(BorderLight, 0.0f);
+  c[ImGuiCol_ResizeGripHovered] = alpha(Accent, 0.6f);
+  c[ImGuiCol_ResizeGripActive] = Accent;
 
-  // Buttons
-  colors[ImGuiCol_Button] = ImVec4{0.0f, 0.0f, 0.0f, 0.0f};
-  colors[ImGuiCol_ButtonHovered] = ImVec4{0.15f, 0.15f, 0.15f, 1.0f};
-  colors[ImGuiCol_TitleBgCollapsed] = ImVec4{0.176f, 0.176f, 0.176f, 1.0f};
+  // Scrollbars: thin, no track
+  c[ImGuiCol_ScrollbarBg] = alpha(Bg, 0.0f);
+  c[ImGuiCol_ScrollbarGrab] = Rgb(78, 78, 84);
+  c[ImGuiCol_ScrollbarGrabHovered] = Rgb(96, 96, 104);
+  c[ImGuiCol_ScrollbarGrabActive] = Rgb(112, 112, 120);
+
+  // Tabs: the selected tab joins its panel, with an accent line along its top (Unity 2022)
+  c[ImGuiCol_Tab] = BgDeep;
+  c[ImGuiCol_TabHovered] = HeaderHovered;
+  c[ImGuiCol_TabSelected] = Bg;
+  c[ImGuiCol_TabSelectedOverline] = Accent;
+  c[ImGuiCol_TabDimmed] = BgDeep;
+  c[ImGuiCol_TabDimmedSelected] = Bg;
+  c[ImGuiCol_TabDimmedSelectedOverline] = alpha(BorderLight, 1.0f);
+
+  // Docking
+  c[ImGuiCol_DockingPreview] = alpha(Accent, 0.45f);
+  c[ImGuiCol_DockingEmptyBg] = BgDeep;
+
+  // Tables
+  c[ImGuiCol_TableHeaderBg] = Header;
+  c[ImGuiCol_TableBorderStrong] = Border;
+  c[ImGuiCol_TableBorderLight] = Rgb(34, 34, 36);
+  c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
+  c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.025f);
+
+  // Trees, drag and drop, keyboard navigation
+  c[ImGuiCol_TreeLines] = BorderLight;
+  c[ImGuiCol_DragDropTarget] = AccentHovered;
+  c[ImGuiCol_NavCursor] = Accent;
+  c[ImGuiCol_NavWindowingHighlight] = alpha(Text, 0.7f);
+  c[ImGuiCol_NavWindowingDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.35f);
+
+  // Plots
+  c[ImGuiCol_PlotLines] = TextLabel;
+  c[ImGuiCol_PlotLinesHovered] = AccentHovered;
+  c[ImGuiCol_PlotHistogram] = Accent;
+  c[ImGuiCol_PlotHistogramHovered] = AccentHovered;
 }
+
+// Sizes and shapes: compact rows like Unity's inspector, soft 3px corners, 1px edges on
+// fields so they read as inputs against the panel.
 void ImGuiLayer::SetDefaultEditorStyle() {
   CE_PROFILE_FUNCTION();
   auto &style = ImGui::GetStyle();
 
-  style.WindowPadding = {5, 5};
-  style.WindowBorderSize = 0;
-  style.WindowRounding = 2;
+  // Spacing
+  style.WindowPadding = {8, 8};
+  style.FramePadding = {6, 3};
+  style.CellPadding = {4, 2};
+  style.ItemSpacing = {6, 4};
+  style.ItemInnerSpacing = {4, 4};
+  style.TouchExtraPadding = {0, 0};
+  style.IndentSpacing = 14;
+  style.ColumnsMinSpacing = 6;
+  style.ScrollbarSize = 11;
+  style.GrabMinSize = 10;
 
-  style.ChildBorderSize = 0;
-  style.ChildRounding = 2;
-
-  style.PopupBorderSize = 0;
-  style.PopupRounding = 1;
-
-  style.FramePadding = {1, 2};
-  style.FrameBorderSize = 0;
-  style.FrameRounding = 2;
-
+  // Borders
+  style.WindowBorderSize = 1;
+  style.ChildBorderSize = 1;
+  style.PopupBorderSize = 1;
+  style.FrameBorderSize = 1;
   style.TabBorderSize = 0;
   style.TabBarBorderSize = 1;
-  style.TabRounding = 6;
-
-  style.ScrollbarSize = 10;
-  style.ScrollbarRounding = 0;
-
-  style.GrabMinSize = 5;
-  style.GrabRounding = 0;
-
-  style.WindowTitleAlign = {0.5, 0.75f};
-  style.WindowMenuButtonPosition = ImGuiDir_Right;
-
-  style.ButtonTextAlign = {0.5f, 0.5f};
-
+  style.TabBarOverlineSize = 2;
   style.SeparatorTextBorderSize = 1;
-  style.SeparatorTextAlign = {0, 0};
-  style.SeparatorTextPadding = {20, 0};
-
+  style.ImageBorderSize = 0;
   style.DockingSeparatorSize = 2;
 
-  style.ItemSpacing = {5, 5};
-  style.ItemInnerSpacing = {5, 0};
-  style.TouchExtraPadding = {0, 0};
-  style.IndentSpacing = 10;
+  // Rounding
+  style.WindowRounding = 4;
+  style.ChildRounding = 3;
+  style.FrameRounding = 3;
+  style.PopupRounding = 4;
+  style.ScrollbarRounding = 6;
+  style.GrabRounding = 3;
+  style.TabRounding = 3;
+
+  // Alignment
+  style.WindowTitleAlign = {0.0f, 0.5f};
+  style.WindowMenuButtonPosition = ImGuiDir_None; // the docking tab bar already has one
+  style.ButtonTextAlign = {0.5f, 0.5f};
+  style.SelectableTextAlign = {0.0f, 0.5f};
+  style.SeparatorTextAlign = {0.0f, 0.5f};
+  style.SeparatorTextPadding = {8, 4};
+
+  // Tree guides in the hierarchy and foldouts
+  style.TreeLinesFlags = ImGuiTreeNodeFlags_DrawLinesToNodes;
+  style.TreeLinesSize = 1.0f;
+
+  // Disabled widgets fade rather than vanish
+  style.DisabledAlpha = 0.45f;
 }
 } // namespace CatEngine

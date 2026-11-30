@@ -1,5 +1,9 @@
 #include "EditorLayer.h"
 
+#include "CatEngine/Core/Diagnostics.h"
+#include "CatEngine/Scene/SceneSnapshot.h"
+#include "CatEngine/Editor/ImGui/CEImGui.h"
+
 #include "CatEngine/AssetManager/AssetManager.h"
 
 #include "CatEngine/Editor/IconManager.h"
@@ -32,6 +36,11 @@ void EditorLayer::OnAttach() {
   fbSpec.Height = 720;
   m_SceneViewportPanel = SceneViewportPanel(fbSpec);
   m_SceneCameraPanel = SceneViewportPanel(fbSpec);
+  m_SceneCameraPanel.EnableSizePresets("Main Camera (preview)");
+  SetViewportTool(m_Tool); // the gizmo matches the default tool from the start
+  // New objects appear where the scene view is looking, on the grid's plane.
+  SceneHierarchyPanel::s_SpawnPoint = [this] { return GridPoint(m_EditorCamera.GetFocalPoint()); };
+  SetViewMode(m_ViewMode, /*snapCamera*/ false); // and the camera matches the default 2D mode
 
   m_EditorScene = CreateRef<Scene>();
 
@@ -59,7 +68,14 @@ void EditorLayer::OnAttach() {
   m_EditorCamera = EditorCamera(30.f, 1.778f, 0.1f, 1000.f);
 }
 
-void EditorLayer::OnDetach() { s_Instance = nullptr; }
+void EditorLayer::OnDetach() {
+  // Quitting keeps the open scenes and where the camera was.
+  if (m_ProjectActive && Project::GetActive()) {
+    StoreSceneCamera();
+    Project::SaveActive();
+  }
+  s_Instance = nullptr;
+}
 
 void EditorLayer::OnUpdate(Time deltaTime) {
   CE_PROFILE_FUNCTION();
@@ -102,6 +118,10 @@ void EditorLayer::OnImGuiDraw() {
 
   CE_PROFILE_FUNCTION();
 
+  // Submitted before the dockspace host: a viewport side bar shrinks the work area the host
+  // fills, so every docked panel (the console included) sits above it.
+  UI_StatusBar();
+
   static bool dockspaceOpen = true;
   static ImGuiDockNodeFlags dockspace_flags = ImGuiDockNodeFlags_None;
 
@@ -134,7 +154,6 @@ void EditorLayer::OnImGuiDraw() {
       ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
       ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), dockspace_flags);
     }
-    io.FontGlobalScale = 1.25f;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
 
     UI_MenuBar();
@@ -148,12 +167,16 @@ void EditorLayer::OnImGuiDraw() {
 
     // After the PopStyleVar so the modal gets normal window padding.
     DrawUnsavedChangesPopup();
+    UI_HelpPopups();
   }
   ImGui::End();
 }
 
 void EditorLayer::OnOverlayRender() {
+  // Overlays (grid, outlines, handles) go over the scene and UI regardless of depth.
+  RenderCommand::SetDepthTest(false);
   Renderer2D::BeginScene(m_EditorCamera);
+  DrawEditorGrid(); // first, so the outlines below sit on top of it
   {
     Entity selectedEntity = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")->GetSelectedEntity();
 
@@ -221,9 +244,7 @@ void EditorLayer::OnOverlayRender() {
   Renderer2D::EndScene();
 }
 void EditorLayer::OnUIOverlay(Entity selectedEntity) {
-glm::mat4 toWorld;
-  if (!m_CurrentScene->ComputeCanvasToWorld(toWorld))
-    return; // no primary camera, so the UI isn't drawn either
+  glm::mat4 toWorld(1.0f); // each canvas has its own; the lambdas below read whichever is set
 
   // Canvas pixels to world. A small z offset keeps lines in front of the UI quads.
   constexpr float z = 0.01f;
@@ -246,17 +267,25 @@ glm::mat4 toWorld;
   };
 
   // 1. Canvas frame(s)
+  // World-space canvases in the accent colour, ones on a camera that isn't rendering dimmed.
   for (auto id : m_CurrentScene->GetAllComponentsWith<CanvasComponent>()) {
     Entity canvas{id, m_CurrentScene.get()};
-    if (const UIScreenRect *r = m_CurrentScene->GetUIRect(canvas.GetUUID()))
-      box(*r, {0.55f, 0.55f, 0.6f, 1.0f});
+    const UICanvasSpace *space = m_CurrentScene->GetCanvasSpace(canvas.GetUUID());
+    const UIScreenRect *r = m_CurrentScene->GetUIRect(canvas.GetUUID());
+    if (!space || !r)
+      continue;
+    toWorld = space->CanvasToWorld;
+    const glm::vec4 color = space->World ? glm::vec4(0.35f, 0.6f, 0.95f, 1.0f)
+                          : space->VisibleInGame ? glm::vec4(0.55f, 0.55f, 0.6f, 1.0f)
+                                                 : glm::vec4(0.35f, 0.35f, 0.38f, 1.0f);
+    box(*r, color);
   }
 
   if (!selectedEntity || !selectedEntity.HasComponent<RectTransformComponent>())
     return;
 
   const UIScreenRect *rect = m_CurrentScene->GetUIRect(selectedEntity.GetUUID());
-  if (!rect)
+  if (!rect || !m_CurrentScene->ComputeCanvasToWorld(selectedEntity.GetUUID(), toWorld))
     return;
 
   // 2. Selection outline
@@ -305,7 +334,7 @@ glm::mat4 toWorld;
 
   // 5. Resize handles: corners and edge midpoints, a constant size on screen.
   if (CanEditUIRect(selectedEntity)) {
-    const float half = 4.0f * CanvasUnitsPerScreenPixel();
+    const float half = 4.0f * CanvasUnitsPerScreenPixel(selectedEntity.GetUUID());
     const glm::vec2 c = (rect->Min + rect->Max) * 0.5f;
     const glm::vec2 points[8] = {
         rect->Min, {rect->Max.x, rect->Min.y}, rect->Max, {rect->Min.x, rect->Max.y},
@@ -321,52 +350,37 @@ glm::mat4 toWorld;
   }
 }
 
-bool EditorLayer::MouseToCanvas(glm::vec2 &out) {
-  const ImVec2 m = ImGui::GetMousePos();
-  return ScreenToCanvas({m.x, m.y}, out);
-}
-
-bool EditorLayer::ScreenToCanvas(const glm::vec2 &m, glm::vec2 &out) {
-  glm::mat4 toWorld;
-  if (!m_CurrentScene->ComputeCanvasToWorld(toWorld))
-    return false;
-
+bool EditorLayer::MouseRay(const glm::vec2 &m, glm::vec3 &origin, glm::vec3 &dir) {
   const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
   const glm::vec2 size = b[1] - b[0];
   if (size.x <= 0.0f || size.y <= 0.0f)
     return false;
-
-  const glm::vec2 ndc{(m.x - b[0].x) / size.x * 2.0f - 1.0f,
-                      1.0f - (m.y - b[0].y) / size.y * 2.0f};
-
+  const glm::vec2 ndc{(m.x - b[0].x) / size.x * 2.0f - 1.0f, 1.0f - (m.y - b[0].y) / size.y * 2.0f};
   const glm::mat4 inv = glm::inverse(m_EditorCamera.GetViewProjection());
   glm::vec4 n = inv * glm::vec4(ndc, -1.0f, 1.0f); // OpenGL clip depth: -1..1
-  glm::vec4 f = inv * glm::vec4(ndc,  1.0f, 1.0f);
+  glm::vec4 f = inv * glm::vec4(ndc, 1.0f, 1.0f);
   n /= n.w;
   f /= f.w;
-  const glm::vec3 origin = n;
-  const glm::vec3 dir = glm::vec3(f) - origin;
-
-  const glm::vec3 planePoint = glm::vec3(toWorld * glm::vec4(0, 0, 0, 1));
-  const glm::vec3 planeNormal = glm::normalize(glm::vec3(toWorld * glm::vec4(0, 0, 1, 0)));
-
-  const float denom = glm::dot(planeNormal, dir);
-  if (std::abs(denom) < 1e-6f)
-    return false; // looking edge-on
-
-  const float t = glm::dot(planeNormal, planePoint - origin) / denom;
-  const glm::vec3 hit = origin + dir * t;
-
-  const glm::vec4 local = glm::inverse(toWorld) * glm::vec4(hit, 1.0f);
-  out = {local.x, local.y};
+  origin = glm::vec3(n);
+  dir = glm::vec3(f) - origin;
   return true;
 }
 
-float EditorLayer::CanvasUnitsPerScreenPixel() {
+bool EditorLayer::MouseToCanvas(UUID uiEntity, glm::vec2 &out) {
+  const ImVec2 m = ImGui::GetMousePos();
+  return ScreenToCanvas(uiEntity, {m.x, m.y}, out);
+}
+
+bool EditorLayer::ScreenToCanvas(UUID uiEntity, const glm::vec2 &m, glm::vec2 &out) {
+  glm::vec3 origin, dir;
+  return MouseRay(m, origin, dir) && m_CurrentScene->RayToCanvas(uiEntity, origin, dir, out);
+}
+
+float EditorLayer::CanvasUnitsPerScreenPixel(UUID uiEntity) {
   const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
   const glm::vec2 c = (b[0] + b[1]) * 0.5f;
   glm::vec2 p0, p1;
-  if (!ScreenToCanvas(c, p0) || !ScreenToCanvas(c + glm::vec2(1.0f, 0.0f), p1))
+  if (!ScreenToCanvas(uiEntity, c, p0) || !ScreenToCanvas(uiEntity, c + glm::vec2(1.0f, 0.0f), p1))
     return 1.0f;
   const float d = glm::length(p1 - p0);
   return d > 1e-6f ? d : 1.0f;
@@ -396,7 +410,7 @@ int EditorLayer::HitTestUIHandle(Entity selected, const glm::vec2 &p) {
   if (!CanEditUIRect(selected))
     return 0;
   const UIScreenRect &r = *m_CurrentScene->GetUIRect(selected.GetUUID());
-  const float tol = 6.0f * CanvasUnitsPerScreenPixel();
+  const float tol = 6.0f * CanvasUnitsPerScreenPixel(selected.GetUUID());
 
   // Grabbing anywhere along an edge works, like Unity. Corners win where two edges meet.
   const bool inX = p.x >= r.Min.x - tol && p.x <= r.Max.x + tol;
@@ -415,7 +429,7 @@ void EditorLayer::BeginUIDrag(Entity selected) {
     return;
 
   glm::vec2 p;
-  if (!MouseToCanvas(p))
+  if (!MouseToCanvas(selected.GetUUID(), p))
     return;
 
   m_UIDrag.Active = true;
@@ -484,14 +498,14 @@ void EditorLayer::UpdateUIDrag() {
   }
 
   glm::vec2 p;
-  if (!MouseToCanvas(p))
+  if (!MouseToCanvas(e.GetUUID(), p))
     return;
 
   const glm::vec2 delta = p - m_UIDrag.StartCanvas;
   const bool gridSnap = Input::IsKeyPressed(KeyCode::LeftControl);
   const bool symmetric = Input::IsKeyPressed(KeyCode::LeftAlt) || Input::IsKeyPressed(KeyCode::RightAlt);
   const bool keepAspect = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
-  const float snapDistance = 8.0f * CanvasUnitsPerScreenPixel();
+  const float snapDistance = 8.0f * CanvasUnitsPerScreenPixel(e.GetUUID());
   const UIScreenRect &parent = m_UIDrag.ParentRect;
   const bool parentSnap = m_UIDrag.HasParent && !gridSnap;
 
@@ -611,7 +625,7 @@ void EditorLayer::UpdateUICursor() {
   } else if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsUsing()) {
     Entity selected = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")->GetSelectedEntity();
     glm::vec2 p;
-    if (selected && MouseToCanvas(p))
+    if (selected && MouseToCanvas(selected.GetUUID(), p))
       edges = HitTestUIHandle(selected, p);
   }
   if (edges == 0)
@@ -700,22 +714,25 @@ void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
   // Entity transform
   auto &tc = selectedEntity.GetComponent<TransformComponent>();
   glm::mat4 transform = selectedEntity.GetWorldTransform();
+  const glm::mat4 transformBefore = transform; // to apply the same change to the rest of the selection
 
   // Entity Children
   auto &rc = selectedEntity.GetComponent<RelationshipComponent>();
 
-  // Snapping
-  bool snap = Input::IsKeyPressed(KeyCode::LeftControl);
-  float snapValue = 0.5f; // Snap to 0.5m for translation/scale
-  // Snap to 45 degrees for rotation
+  // Snapping: the sidebar toggle, flipped while Ctrl is held. Steps per operation.
+  const bool ctrl = Input::IsKeyPressed(KeyCode::LeftControl) || Input::IsKeyPressed(KeyCode::RightControl);
+  const bool snap = m_SnapEnabled != ctrl;
+  float snapValue = m_SnapMove;
   if (m_GizmoType == ImGuizmo::OPERATION::ROTATE)
-    snapValue = 45.0f;
+    snapValue = m_SnapRotate;
+  else if (m_GizmoType == ImGuizmo::OPERATION::SCALE)
+    snapValue = m_SnapScale;
 
   float snapValues[3] = {snapValue, snapValue, snapValue};
 
   ImGuizmo::Manipulate(
       glm::value_ptr(cameraView), glm::value_ptr(cameraProjection),
-      (ImGuizmo::OPERATION)m_GizmoType, ImGuizmo::LOCAL,
+      (ImGuizmo::OPERATION)m_GizmoType, m_GizmoWorldSpace ? ImGuizmo::WORLD : ImGuizmo::LOCAL,
       glm::value_ptr(transform), nullptr, snap ? snapValues : nullptr);
 
   if (ImGuizmo::IsUsing()) {
@@ -743,6 +760,27 @@ void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
     tc.LocalRotation += deltaRotation;
     tc.LocalScale = localScale;
 
+    // Multi-selection: the same world-space change for every other selected entity (around the
+    // primary's pivot, like Unity's "Center" handle mode). Children of a selected entity move
+    // with it already, so only selection roots are touched.
+    const glm::mat4 delta = transform * glm::inverse(transformBefore);
+    auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+    for (UUID id : hierarchy->GetSelectionRoots()) {
+      Entity other = m_CurrentScene->GetEntityByUUID(id);
+      if (!other || other == selectedEntity || other.HasComponent<RectTransformComponent>() ||
+          selectedEntity.IsParentOf(other))
+        continue;
+      glm::mat4 parentWorld(1.0f);
+      if (Entity p = m_CurrentScene->GetEntityByUUID(other.GetComponent<RelationshipComponent>().Parent))
+        parentWorld = p.GetWorldTransform();
+      glm::vec3 pos, rot, scl;
+      Math::DecomposeTransform(glm::inverse(parentWorld) * delta * other.GetWorldTransform(), pos, rot, scl);
+      auto &otc = other.GetComponent<TransformComponent>();
+      otc.LocalPosition = pos;
+      otc.LocalRotation += rot - otc.LocalRotation;
+      otc.LocalScale = scl;
+    }
+
     m_CurrentScene->MarkDirty();
   }
 }
@@ -754,7 +792,8 @@ void EditorLayer::OnUpdateEditor(Time deltaTime) {
                                      (float)m_SceneViewportPanel.GetHeight());
     }
 
-    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents && !m_UIDrag.Active);
+    UpdateEditorCameraInput(deltaTime);
+    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents && !m_UIDrag.Active && !m_CameraNavigating);
     m_EditorCamera.OnUpdate(deltaTime);
 
     UpdateUIDrag();
@@ -791,6 +830,18 @@ void EditorLayer::OnUpdateEditor(Time deltaTime) {
     OnOverlayRender();
 
     m_SceneViewportPanel.UnbindFramebuffer();
+  }
+
+  // Undo history: started once the scene has run a frame, then fed every edit-mode frame.
+  if (m_SceneState == SceneState::Edit && m_EditorScene && m_CurrentSceneHandle) {
+    if (m_HistoryBeginPending) {
+      m_HistoryBeginPending = false;
+      m_History.Begin(m_EditorScene, m_CurrentSceneHandle);
+    } else {
+      const bool interacting = ImGui::IsAnyMouseDown() || ImGui::IsAnyItemActive() || m_UIDrag.Active ||
+                               ImGuizmo::IsUsing();
+      m_History.Update(interacting);
+    }
   }
 }
 
@@ -874,7 +925,8 @@ void EditorLayer::OnUpdateSimulation(Time deltaTime) {
                                      (float)m_SceneViewportPanel.GetHeight());
     }
 
-    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents && !m_UIDrag.Active);
+    UpdateEditorCameraInput(deltaTime); // Simulate uses the editor camera too
+    m_EditorCamera.AllowEvents(!ImGuizmo::IsUsing() && !m_BlockMouseEvents && !m_UIDrag.Active && !m_CameraNavigating);
 
     m_EditorCamera.OnUpdate(deltaTime);
 
@@ -950,7 +1002,11 @@ void EditorLayer::UI_Viewport() {
               break;
             }
             case AssetType::Prefab: {
-              m_CurrentScene->InstantiatePrefab(handle);
+              Entity instance = m_CurrentScene->InstantiatePrefab(handle);
+              glm::vec3 at;
+              if (instance && MouseOnGrid(at)) // where it was dropped, on the grid's plane
+                instance.GetComponent<TransformComponent>().LocalPosition = at;
+              m_History.NotePossibleChange();
               break;
             }
             default:
@@ -972,7 +1028,15 @@ void EditorLayer::UI_Viewport() {
 }
 
 void EditorLayer::UI_Gizmos() {
+  UpdateToolForSelection();
   UpdateUICursor();
+  UI_ViewportOverlay();
+
+  // A prefab that was just opened: frame it now that its first frame (and UI layout) exists.
+  if (m_FramePrefabPending && m_CurrentScene && !m_CurrentScene->GetRootEntities().empty()) {
+    m_FramePrefabPending = false;
+    FrameEntity(m_CurrentScene->GetEntityByUUID(m_CurrentScene->GetRootEntities()[0]), /*resetRotation*/ true);
+  }
 
   Entity selectedEntity =
       m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")
@@ -1000,6 +1064,88 @@ void EditorLayer::UI_Gizmos() {
       ImGuizmoDraw(selectedEntity, cameraProjection, cameraView);
     }
   }
+}
+
+// Unity-style status bar along the bottom: the latest console message (failed checks
+// included), how long ago, and running counts. Clicking the message brings up the console.
+void EditorLayer::UI_StatusBar() {
+  const float height = ImGui::GetFrameHeight() + 4.0f;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 2.0f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, EditorTheme::BgDeep);
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoScrollWithMouse;
+  const bool open = ImGui::BeginViewportSideBar("##StatusBar", ImGui::GetMainViewport(), ImGuiDir_Down, height, flags);
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar();
+  if (!open) {
+    ImGui::End();
+    return;
+  }
+
+  auto levelColor = [](DiagnosticLevel level) {
+    switch (level) {
+      case DiagnosticLevel::Warning: return EditorTheme::Warning;
+      case DiagnosticLevel::Error:   return EditorTheme::Error;
+      case DiagnosticLevel::Check:   return EditorTheme::Critical;
+      case DiagnosticLevel::Trace:   return EditorTheme::Success;
+      default:                       return EditorTheme::TextLabel;
+    }
+  };
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  const float centreY = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() * 0.5f;
+
+  // Right side first, so the message can use whatever is left: warning / error / check counts.
+  struct Counter { DiagnosticLevel Level; const char *Tip; };
+  const Counter counters[] = {{DiagnosticLevel::Warning, "Warnings"},
+                              {DiagnosticLevel::Error, "Errors"},
+                              {DiagnosticLevel::Check, "Failed checks (CE_API_CHECK)"}};
+  float countersWidth = 0.0f;
+  char countText[3][16];
+  for (int i = 0; i < 3; ++i) {
+    std::snprintf(countText[i], sizeof(countText[i]), "%u", Diagnostics::Count(counters[i].Level));
+    countersWidth += 14.0f + ImGui::CalcTextSize(countText[i]).x + 12.0f;
+  }
+
+  // Latest message, clickable.
+  const auto latest = Diagnostics::Latest();
+  const float messageWidth = std::max(ImGui::GetContentRegionAvail().x - countersWidth - 8.0f, 40.0f);
+  const ImVec2 messageMin = ImGui::GetCursorScreenPos();
+  if (ImGui::InvisibleButton("##LatestMessage", ImVec2(messageWidth, ImGui::GetFrameHeight())) && latest)
+    ImGui::SetWindowFocus("Console");
+  if (latest) {
+    const ImVec4 color = levelColor(latest->Level);
+    dl->AddCircleFilled(ImVec2(messageMin.x + 5.0f, centreY), 4.0f, ImGui::GetColorU32(color));
+    std::string text = latest->Message;
+    if (latest->Repeats > 1)
+      text += "  (x" + std::to_string(latest->Repeats) + ")";
+    if (!latest->Location.empty())
+      text += "   " + latest->Location;
+    const float textX = messageMin.x + 16.0f;
+    ImGui::PushStyleColor(ImGuiCol_Text, latest->Level >= DiagnosticLevel::Warning ? color : EditorTheme::TextLabel);
+    ImGui::RenderTextEllipsis(dl, ImVec2(textX, centreY - ImGui::GetTextLineHeight() * 0.5f),
+                              ImVec2(messageMin.x + messageWidth, centreY + ImGui::GetTextLineHeight()),
+                              messageMin.x + messageWidth, text.c_str(), nullptr, nullptr);
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s\n\nClick to open the console", text.c_str());
+  }
+
+  // Counters, right-aligned.
+  ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - countersWidth);
+  for (int i = 0; i < 3; ++i) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = 14.0f + ImGui::CalcTextSize(countText[i]).x;
+    ImGui::InvisibleButton(counters[i].Tip, ImVec2(w, ImGui::GetFrameHeight()));
+    const bool any = Diagnostics::Count(counters[i].Level) > 0;
+    const ImVec4 c = any ? levelColor(counters[i].Level) : EditorTheme::TextDisabled;
+    dl->AddCircleFilled(ImVec2(p.x + 4.0f, centreY), 4.0f, ImGui::GetColorU32(c));
+    dl->AddText(ImVec2(p.x + 12.0f, centreY - ImGui::GetTextLineHeight() * 0.5f),
+                ImGui::GetColorU32(any ? EditorTheme::Text : EditorTheme::TextDisabled), countText[i]);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("%s", counters[i].Tip);
+    ImGui::SameLine(0.0f, 12.0f);
+  }
+  ImGui::End();
 }
 
 void EditorLayer::UI_Toolbar() {
@@ -1083,29 +1229,198 @@ void EditorLayer::UI_Toolbar() {
 }
 
 void EditorLayer::UI_MenuBar() {
-  if (ImGui::BeginMenuBar()) {
-    if (ImGui::BeginMenu("File")) {
-      if (ImGui::MenuItem("Save", "Ctrl+S")) {
-        SaveScene();
-        SaveProject();
+  if (!ImGui::BeginMenuBar())
+    return;
+
+  const bool editing = m_SceneState == SceneState::Edit;
+  const bool project = m_ProjectActive && Project::GetActive();
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  Entity selected = hierarchy ? hierarchy->GetSelectedEntity() : Entity{};
+
+  // ---- File ----
+  if (ImGui::BeginMenu("File")) {
+    if (ImGui::MenuItem("New Project..."))
+      RequestSceneChange([this] { NewProject(); });
+    if (ImGui::MenuItem("Open Project..."))
+      RequestSceneChange([this] { OpenProject(); });
+    if (ImGui::MenuItem("Save Project", nullptr, false, project))
+      SaveProject();
+    ImGui::Separator();
+    if (ImGui::BeginMenu("New Scene", project && editing)) {
+      // Into the folder the Asset Browser is showing, like its own right-click menu.
+      auto browser = m_PanelManager->GetPanel<AssetBrowserPanel>("AssetBrowserPanel");
+      const std::filesystem::path folder = browser ? browser->GetCurrentDirectory() : Project::GetAssetDirectory();
+      if (ImGui::MenuItem("Empty 2D Scene"))
+        RequestSceneChange([this, folder] { NewEmptyScene(folder); });
+      if (ImGui::MenuItem("Sample 2D Scene"))
+        RequestSceneChange([this, folder] { NewSampleScene(folder); });
+      ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, project && editing)) {
+      SaveScene();
+      SaveProject();
+    }
+    if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S", false, project && editing)) {
+      SaveSceneAs();
+      SaveProject();
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Exit"))
+      // Asks about unsaved changes first, like switching scenes does.
+      RequestSceneChange([] { Application::Get().Close(); });
+    ImGui::EndMenu();
+  }
+
+  // ---- Edit ----
+  if (ImGui::BeginMenu("Edit")) {
+    const std::string undo = m_History.CanUndo() ? "Undo " + m_History.UndoLabel() : "Undo";
+    const std::string redo = m_History.CanRedo() ? "Redo " + m_History.RedoLabel() : "Redo";
+    if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, editing && m_History.CanUndo()))
+      PerformUndo(false);
+    if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, editing && m_History.CanRedo()))
+      PerformUndo(true);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Copy", "Ctrl+C", false, (bool)selected && editing))
+      CopyEntity();
+    if (ImGui::MenuItem("Paste", "Ctrl+V", false, editing))
+      PasteEntity();
+    if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, (bool)selected && editing))
+      DuplicateEntity();
+    if (ImGui::MenuItem("Delete", "Del", false, (bool)selected && editing))
+      DeleteEntity();
+    ImGui::Separator();
+    if (ImGui::MenuItem("Frame Selected", "F", false, (bool)selected))
+      FrameSelection();
+    if (ImGui::MenuItem("Recenter View", "Z"))
+      RecenterCamera();
+    if (ImGui::MenuItem("2D View", nullptr, m_ViewMode == ViewMode::Mode2D))
+      SetViewMode(m_ViewMode == ViewMode::Mode2D ? ViewMode::Mode3D : ViewMode::Mode2D);
+    ImGui::Separator();
+    if (ImGui::BeginMenu("Tool")) {
+      struct T { const char *Name, *Key; ViewportTool Tool; };
+      for (const T &t : {T{"Hand", "Q", ViewportTool::Hand}, T{"Move", "W", ViewportTool::Move},
+                         T{"Rotate", "E", ViewportTool::Rotate}, T{"Scale", "R", ViewportTool::Scale},
+                         T{"Rect", "T", ViewportTool::Rect}})
+        if (ImGui::MenuItem(t.Name, t.Key, m_Tool == t.Tool))
+          SetViewportTool(t.Tool);
+      ImGui::Separator();
+      ImGui::MenuItem("World Space Gizmo", nullptr, &m_GizmoWorldSpace);
+      ImGui::MenuItem("Snapping", nullptr, &m_SnapEnabled);
+      ImGui::EndMenu();
+    }
+    ImGui::EndMenu();
+  }
+
+  // ---- GameObject ----
+  if (ImGui::BeginMenu("GameObject", project && editing && hierarchy)) {
+    hierarchy->DrawCreateMenuItems(hierarchy->DefaultCreateParent());
+    ImGui::Separator();
+    if (ImGui::MenuItem("Create Empty Child", nullptr, false, (bool)selected))
+      hierarchy->CreateEmpty(selected.GetUUID());
+    ImGui::EndMenu();
+  }
+
+  // ---- Play ----
+  if (ImGui::BeginMenu("Play", project)) {
+    if (ImGui::MenuItem(editing ? "Play" : "Stop", "Ctrl+F5", m_SceneState == SceneState::Play))
+      editing ? OnScenePlay() : OnSceneStop();
+    if (ImGui::MenuItem(m_SceneState == SceneState::Simulate ? "Stop Simulating" : "Simulate", "Ctrl+F7",
+                        m_SceneState == SceneState::Simulate, editing || m_SceneState == SceneState::Simulate))
+      editing ? OnSceneSimulateStart() : OnSceneSimulateStop();
+    if (ImGui::MenuItem("Pause", nullptr, m_IsScenePaused, !editing)) {
+      m_IsScenePaused = !m_IsScenePaused;
+      OnScenePause(m_IsScenePaused);
+    }
+    ImGui::EndMenu();
+  }
+
+  // ---- Window ----
+  if (ImGui::BeginMenu("Window")) {
+    bool viewport = m_SceneViewportPanel.IsActive();
+    if (ImGui::MenuItem("Viewport", nullptr, &viewport))
+      m_SceneViewportPanel.SetActive(viewport);
+    bool preview = m_SceneCameraPanel.IsActive();
+    if (ImGui::MenuItem("Main Camera (preview)", nullptr, &preview, !m_LoadedPrefab))
+      m_SceneCameraPanel.SetActive(preview);
+    ImGui::Separator();
+    for (const PanelData &panel : m_PanelManager->GetPanelData()) {
+      // "InspectorPanel" -> "Inspector"
+      std::string name = panel.ID;
+      if (name.size() > 5 && name.ends_with("Panel"))
+        name.resize(name.size() - 5);
+      if (ImGui::MenuItem(name.c_str(), nullptr, panel.IsOpen))
+        m_PanelManager->SetPanelOpen(panel.ID, !panel.IsOpen);
+    }
+    ImGui::EndMenu();
+  }
+
+  // ---- Help ----
+  if (ImGui::BeginMenu("Help")) {
+    if (ImGui::MenuItem("Keyboard Shortcuts"))
+      m_OpenShortcutsPopup = true;
+    if (ImGui::MenuItem("About CatEngine"))
+      m_OpenAboutPopup = true;
+    ImGui::EndMenu();
+  }
+
+  ImGui::EndMenuBar();
+}
+
+// Help dialogs, opened from the menu but drawn here at the top level (a popup opened inside a
+// menu belongs to the menu's ID scope and would never be found from outside it).
+void EditorLayer::UI_HelpPopups() {
+  if (m_OpenShortcutsPopup) {
+    ImGui::OpenPopup("Keyboard Shortcuts");
+    m_OpenShortcutsPopup = false;
+  }
+  if (m_OpenAboutPopup) {
+    ImGui::OpenPopup("About CatEngine");
+    m_OpenAboutPopup = false;
+  }
+
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  if (ImGui::BeginPopupModal("Keyboard Shortcuts", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    static const std::pair<const char *, const char *> kShortcuts[] = {
+        {"Q / W / E / R / T", "Hand / Move / Rotate / Scale / Rect tool"},
+        {"Right-drag", "3D: look around (orbit after F; Shift turns in place)   2D: pan"},
+        {"Right + W A S D Q E", "3D: fly   2D: move, Q/E zoom   (Shift faster, Alt slower)"},
+        {"Right-click", "Leave orbit mode"},
+        {"Middle-drag", "Pan"},
+        {"Alt + left / middle / right drag", "Orbit / pan / zoom"},
+        {"F", "Frame the selection"},
+        {"Z  or  Home", "Look at the origin"},
+        {"Ctrl (while dragging)", "Flip snapping"},
+        {"Ctrl + C / V / D", "Copy / paste / duplicate"},
+        {"Delete", "Delete the selection"},
+        {"Ctrl + S / Ctrl + Shift + S", "Save scene / save as"},
+        {"Ctrl + F5 / Ctrl + F7", "Play / simulate"},
+    };
+    if (ImGui::BeginTable("##Shortcuts", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+      for (const auto &[keys, action] : kShortcuts) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted(keys);
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("%s", action);
       }
-
-      ImGui::EndMenu();
+      ImGui::EndTable();
     }
+    ImGui::Spacing();
+    if (ImGui::Button("Close", ImVec2(-1.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+      ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+  }
 
-    if (ImGui::BeginMenu("Scene")) {
-      const char *runtimeText =
-          m_SceneState == SceneState::Edit ? "Start Runtime" : "Stop Runtime";
-      if (ImGui::MenuItem(runtimeText, "Ctrl+F5"))
-        m_SceneState == SceneState::Edit ? OnScenePlay() : OnSceneStop();
-
-      if (ImGui::MenuItem("Simulate Runtime", "Ctrl+F7"))
-        m_SceneState == SceneState::Edit ? OnSceneSimulateStart()
-                                         : OnSceneSimulateStop();
-
-      ImGui::EndMenu();
-    }
-    ImGui::EndMenuBar();
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+  if (ImGui::BeginPopupModal("About CatEngine", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::TextUnformatted("CatEngine Editor");
+    ImGui::TextDisabled("2D engine with scripting, UI and prefabs");
+    ImGui::Spacing();
+    ImGui::TextDisabled("ImGui %s", IMGUI_VERSION);
+    ImGui::Spacing();
+    if (ImGui::Button("Close", ImVec2(-1.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+      ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
   }
 }
 
@@ -1124,6 +1439,9 @@ void EditorLayer::SetEditorScene(AssetHandle handle, const Ref<Scene> &scene,
 
   // Edits happen on this copy, so it is what the asset manager must save and check for dirt.
   Project::GetActive()->GetEditorAssetManager()->SetWorkingCopy(handle, m_EditorScene);
+
+  m_History.End();
+  m_HistoryBeginPending = true; // after its first frame (layout, prefab sync) has settled
 }
 
 void EditorLayer::SaveSceneAs() {
@@ -1215,6 +1533,7 @@ void EditorLayer::NewEmptyScene(const std::filesystem::path &loadPath) {
 void EditorLayer::OpenScene(const AssetHandle &handle) {
   CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  StoreSceneCamera(); // for the scene being left, before the handle changes
   if (!AssetManager::IsAssetHandleValid(handle)) {
     CE_API_ERROR("Scene Asset Handle is Invalid!");
     auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel");
@@ -1247,6 +1566,604 @@ void EditorLayer::OpenScene(const AssetHandle &handle) {
   Project::GetActive()->OpenScene(handle);
   SetEditorScene(handle, newScene, m_LoadedPrefab != nullptr);
   m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(handle);
+  RestoreSceneCamera();
+}
+
+void EditorLayer::StoreSceneCamera() {
+  if (!Project::GetActive() || m_CurrentSceneHandle == 0 || m_LoadedPrefab)
+    return; // prefabs are framed fresh every time
+  EditorCameraState state = m_EditorCamera.GetState();
+  state.View3D = m_ViewMode == ViewMode::Mode3D;
+  Project::GetConfig().SceneCameras[m_CurrentSceneHandle] = state;
+}
+
+void EditorLayer::RestoreSceneCamera() {
+  if (m_LoadedPrefab) {
+    SetViewMode(ViewMode::Mode2D, /*snapCamera*/ false);
+    m_FramePrefabPending = true; // needs this frame's UI layout for its bounds
+    return;
+  }
+  auto &cameras = Project::GetConfig().SceneCameras;
+  auto it = cameras.find(m_CurrentSceneHandle);
+  const EditorCameraState state = it != cameras.end() ? it->second : EditorCameraState{};
+  m_EditorCamera.SetState(state);
+  SetViewMode(state.View3D ? ViewMode::Mode3D : ViewMode::Mode2D, /*snapCamera*/ false);
+}
+
+bool EditorLayer::ComputeWorldBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax) {
+  return m_CurrentScene->ComputeEntityBounds(root, includeChildren, outMin, outMax); // shared with thumbnails
+}
+
+void EditorLayer::FrameEntity(Entity e, bool resetRotation) {
+  glm::vec3 min, max;
+  if (!e || !ComputeWorldBounds(e, true, min, max))
+    return;
+  const glm::vec3 center = (min + max) * 0.5f;
+  const float radius = std::max(glm::length(max - min) * 0.5f, 0.5f);
+  const bool flat = m_ViewMode == ViewMode::Mode2D;
+  m_EditorCamera.Frame(center, radius, resetRotation || flat); // 2D frames face-on
+  m_OrbitFocus = !flat; // 3D: right-drag now orbits this
+}
+
+// Unity-style navigation, without Alt (Alt + mouse is the camera's own orbit/pan/zoom):
+//   right-drag      look around where the camera stands, and while held
+//   W/S A/D Q/E     fly forward/back, strafe, down/up  (Shift faster, Alt slower)
+//   middle-drag     pan, with any tool;  left-drag pans with the Hand tool
+void EditorLayer::UpdateEditorCameraInput(float dt) {
+  const ImVec2 m = ImGui::GetMousePos();
+  const glm::vec2 mouse(m.x, m.y);
+  const glm::vec2 delta = mouse - m_LastMouse;
+  m_LastMouse = mouse;
+  m_CameraNavigating = false;
+
+  const bool alt = Input::IsKeyPressed(KeyCode::LeftAlt) || Input::IsKeyPressed(KeyCode::RightAlt);
+  const bool lmb = Input::IsMouseButtonPressed(MouseCode::ButtonLeft);
+  const bool rmb = Input::IsMouseButtonPressed(MouseCode::ButtonRight);
+  const bool mmb = Input::IsMouseButtonPressed(MouseCode::ButtonMiddle);
+  // A drag that started in the viewport keeps working outside it until released.
+  const bool ours = m_SceneViewportPanel.IsMouseCaptured();
+
+  // Hand panning starts with a click on the scene itself (not the toolbar or compass).
+  if (m_Tool == ViewportTool::Hand && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+      m_SceneViewportPanel.IsHovered() && !m_OverlayHovered && !alt)
+    m_HandPanning = true;
+  if (!lmb)
+    m_HandPanning = false;
+
+  // Right click without dragging leaves orbit mode; dragging (past a few pixels) orbits.
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && m_SceneViewportPanel.IsHovered()) {
+    m_RightPressPos = mouse;
+    m_RightDragged = false;
+  }
+  if (rmb && glm::distance(mouse, m_RightPressPos) > 4.0f)
+    m_RightDragged = true;
+  if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !m_RightDragged)
+    m_OrbitFocus = false;
+
+  if (!ours || ImGui::GetIO().WantTextInput)
+    return;
+
+  const bool flat = m_ViewMode == ViewMode::Mode2D;
+  if (rmb && !alt && flat) {
+    // 2D camera: right-drag pans; W/A/S/D move in the plane, Q/E zoom out/in.
+    m_CameraNavigating = true;
+    if (delta != glm::vec2(0.0f) && m_RightDragged)
+      m_EditorCamera.PanPixels(delta);
+    glm::vec2 move(0.0f);
+    if (Input::IsKeyPressed(KeyCode::W)) move.y += 1.0f;
+    if (Input::IsKeyPressed(KeyCode::S)) move.y -= 1.0f;
+    if (Input::IsKeyPressed(KeyCode::D)) move.x += 1.0f;
+    if (Input::IsKeyPressed(KeyCode::A)) move.x -= 1.0f;
+    float zoom = 0.0f;
+    if (Input::IsKeyPressed(KeyCode::E)) zoom -= 1.0f;
+    if (Input::IsKeyPressed(KeyCode::Q)) zoom += 1.0f;
+    if (move != glm::vec2(0.0f) || zoom != 0.0f) {
+      const bool shift = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
+      float speed = 1.2f;
+      if (shift) speed *= 3.0f;
+      if (Input::IsKeyPressed(KeyCode::LeftAlt) || Input::IsKeyPressed(KeyCode::RightAlt)) speed *= 0.25f;
+      EditorCameraState state = m_EditorCamera.GetState();
+      if (move != glm::vec2(0.0f)) // in view widths per second, so it feels the same at any zoom
+        state.FocalPoint += glm::vec3(glm::normalize(move), 0.0f) * std::max(state.Distance, 1.0f) * speed * dt;
+      if (zoom != 0.0f)
+        state.Distance = std::clamp(state.Distance * std::exp(zoom * speed * dt), 0.05f, 100000.0f);
+      m_EditorCamera.SetState(state);
+    }
+    return;
+  }
+
+  if (rmb && !alt) {
+    m_CameraNavigating = true;
+    const bool shiftHeld = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
+    if (delta != glm::vec2(0.0f) && m_RightDragged) { // a plain click mustn't nudge the view
+      if (m_OrbitFocus && !shiftHeld)
+        m_EditorCamera.Orbit(delta);   // around what F framed
+      else
+        m_EditorCamera.FlyLook(delta); // turn in place
+    }
+
+    glm::vec3 move(0.0f);
+    if (Input::IsKeyPressed(KeyCode::W)) move += m_EditorCamera.GetForwardDirection();
+    if (Input::IsKeyPressed(KeyCode::S)) move -= m_EditorCamera.GetForwardDirection();
+    if (Input::IsKeyPressed(KeyCode::D)) move += m_EditorCamera.GetRightDirection();
+    if (Input::IsKeyPressed(KeyCode::A)) move -= m_EditorCamera.GetRightDirection();
+    if (Input::IsKeyPressed(KeyCode::E)) move += m_EditorCamera.GetUpDirection();
+    if (Input::IsKeyPressed(KeyCode::Q)) move -= m_EditorCamera.GetUpDirection();
+    if (move != glm::vec3(0.0f)) {
+      m_OrbitFocus = false; // flew away from it
+      const bool shift = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
+      // Proportional to the zoom, so flying feels the same close up and far away.
+      float speed = std::max(m_EditorCamera.GetDistance(), 1.0f) * 1.2f;
+      if (shift) speed *= 3.0f;
+      if (Input::IsKeyPressed(KeyCode::LeftAlt) || Input::IsKeyPressed(KeyCode::RightAlt)) speed *= 0.25f;
+      m_EditorCamera.Move(glm::normalize(move) * speed * dt);
+    }
+    return;
+  }
+
+  if ((mmb && !alt) || m_HandPanning) {
+    m_CameraNavigating = true;
+    if (delta != glm::vec2(0.0f)) {
+      m_EditorCamera.PanPixels(delta);
+      m_OrbitFocus = false; // panned off it
+    }
+  }
+}
+
+void EditorLayer::PerformUndo(bool redo) {
+  if (m_SceneState != SceneState::Edit || !m_History.IsActive())
+    return;
+  // Undo recreates entities, so hold on to the selection by its ID.
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  const Entity before = hierarchy->GetSelectedEntity();
+  const UUID primary = before ? before.GetUUID() : UUID(0);
+  const std::vector<UUID> selection = hierarchy->GetSelection();
+  EndUIDrag();
+
+  const bool done = redo ? m_History.Redo() : m_History.Undo();
+  if (!done)
+    return;
+  hierarchy->SetSelection(selection, primary); // those that still exist
+  m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+}
+
+void EditorLayer::SetViewMode(ViewMode mode, bool snapCamera) {
+  m_ViewMode = mode;
+  m_EditorCamera.SetRotationLocked(mode == ViewMode::Mode2D); // 2D: pan and zoom only
+  if (!snapCamera)
+    return;
+  // Face the grid's plane: straight at XY in 2D, looking down over XZ at an angle in 3D.
+  EditorCameraState state = m_EditorCamera.GetState();
+  state.Pitch = mode == ViewMode::Mode2D ? 0.0f : 0.5f;
+  state.Yaw = mode == ViewMode::Mode2D ? 0.0f : -0.6f;
+  m_EditorCamera.SetState(state);
+  m_OrbitFocus = false;
+}
+
+// The editor grid, on XY (2D) or XZ (3D), centred under what the camera looks at. Spacing
+// steps by 10 with zoom (major lines every 10 cells); minor lines fade out as they get dense,
+// so switching steps doesn't pop. The two axes through the origin are drawn in axis colours.
+void EditorLayer::DrawEditorGrid() {
+  const bool flat = m_ViewMode == ViewMode::Mode2D;
+  const glm::vec3 f = m_EditorCamera.GetFocalPoint();
+  const glm::vec2 centre = flat ? glm::vec2(f.x, f.y) : glm::vec2(f.x, f.z); // in the plane's (u, v)
+  auto P = [&](float u, float v) { return flat ? glm::vec3(u, v, 0.0f) : glm::vec3(u, 0.0f, v); };
+
+  // How much of the plane is in view, roughly, at the focal distance.
+  const float distance = std::max(m_EditorCamera.GetDistance(), 0.01f);
+  const float viewHeight = 2.0f * distance * std::tan(glm::radians(m_EditorCamera.GetFOV()) * 0.5f);
+  const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
+  const float aspect = std::max((b[1].x - b[0].x) / std::max(b[1].y - b[0].y, 1.0f), 1.0f);
+  const float extent = viewHeight * aspect * (flat ? 0.75f : 2.5f); // 3D sees much further toward the horizon
+
+  // About a dozen minor cells across the view.
+  const float ideal = viewHeight / 12.0f;
+  const float exponent = std::floor(std::log10(ideal));
+  const float step = std::pow(10.0f, exponent);
+  const float fade = 1.0f - (std::log10(ideal) - exponent); // 1 just after a step change, toward 0 before the next
+
+  const int count = std::min((int)std::ceil(extent / step), 400);
+  const glm::vec4 minor(1.0f, 1.0f, 1.0f, 0.07f * fade);
+  const glm::vec4 major(1.0f, 1.0f, 1.0f, 0.16f);
+  const glm::vec4 axisU = glm::vec4(0.80f, 0.28f, 0.28f, 0.75f);                                   // X
+  const glm::vec4 axisV = flat ? glm::vec4(0.42f, 0.67f, 0.24f, 0.75f) : glm::vec4(0.25f, 0.47f, 0.84f, 0.75f); // Y or Z
+
+  const long long cu = (long long)std::floor(centre.x / step), cv = (long long)std::floor(centre.y / step);
+  const float u0 = centre.x - extent, u1 = centre.x + extent, v0 = centre.y - extent, v1 = centre.y + extent;
+  for (int i = -count; i <= count; ++i) {
+    // Lines of constant u (running along v), then constant v.
+    for (int dir = 0; dir < 2; ++dir) {
+      const long long k = (dir == 0 ? cu : cv) + i;
+      const float a = (float)k * step;
+      glm::vec4 color = (k % 10 == 0) ? major : minor;
+      if (k == 0)
+        color = dir == 0 ? axisV : axisU; // u = 0 is the V axis; v = 0 is the U (X) axis
+      if (color.a <= 0.005f)
+        continue;
+      if (dir == 0)
+        Renderer2D::DrawLine(P(a, v0), P(a, v1), color, -1);
+      else
+        Renderer2D::DrawLine(P(u0, a), P(u1, a), color, -1);
+    }
+  }
+}
+
+void EditorLayer::FrameSelection() {
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  glm::vec3 min(0.0f), max(0.0f);
+  bool any = false;
+  for (UUID id : hierarchy->GetSelection()) {
+    glm::vec3 a, b;
+    if (!ComputeWorldBounds(m_CurrentScene->GetEntityByUUID(id), true, a, b))
+      continue;
+    min = any ? glm::min(min, a) : a;
+    max = any ? glm::max(max, b) : b;
+    any = true;
+  }
+  if (!any)
+    return;
+  const bool flat = m_ViewMode == ViewMode::Mode2D;
+  m_EditorCamera.Frame((min + max) * 0.5f, std::max(glm::length(max - min) * 0.5f, 0.5f), flat);
+  m_OrbitFocus = !flat;
+}
+
+glm::vec3 EditorLayer::GridPoint(const glm::vec3 &p) const {
+  return m_ViewMode == ViewMode::Mode2D ? glm::vec3(p.x, p.y, 0.0f) : glm::vec3(p.x, 0.0f, p.z);
+}
+
+bool EditorLayer::MouseOnGrid(glm::vec3 &out) {
+  glm::vec3 origin, dir;
+  if (!MouseRay({ImGui::GetMousePos().x, ImGui::GetMousePos().y}, origin, dir))
+    return false;
+  const glm::vec3 normal = m_ViewMode == ViewMode::Mode2D ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+  const float denom = glm::dot(normal, dir);
+  if (std::abs(denom) < 1e-6f)
+    return false;
+  const float t = -glm::dot(normal, origin) / denom;
+  if (t < 0.0f)
+    return false; // the plane is behind the camera
+  out = origin + dir * t;
+  return true;
+}
+
+void EditorLayer::RecenterCamera() {
+  m_OrbitFocus = false;
+  // Back to the world origin, keeping the zoom, facing the grid the way the mode does.
+  EditorCameraState state = m_EditorCamera.GetState();
+  state.FocalPoint = glm::vec3(0.0f);
+  m_EditorCamera.SetState(state);
+  SetViewMode(m_ViewMode);
+}
+
+// ---- Viewport tools -------------------------------------------------------------------------
+
+void EditorLayer::UpdateToolForSelection() {
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  Entity selected = hierarchy ? hierarchy->GetSelectedEntity() : Entity{};
+  const UUID id = selected ? selected.GetUUID() : UUID(0);
+  if (id == m_ToolSelection)
+    return;
+  m_ToolSelection = id;
+  if (!selected)
+    return;
+  const bool ui = selected.HasComponent<RectTransformComponent>();
+  if (ui && m_Tool != ViewportTool::Rect) {
+    const ViewportTool before = m_Tool;
+    SetViewportTool(ViewportTool::Rect);
+    m_ToolBeforeAutoRect = before;
+    m_ToolAutoRect = true;
+  } else if (!ui && m_ToolAutoRect) {
+    SetViewportTool(m_ToolBeforeAutoRect);
+  }
+}
+
+void EditorLayer::SetViewportTool(ViewportTool tool) {
+  m_ToolAutoRect = false; // any explicit choice (or the automatic one, which re-sets it) wins
+  m_Tool = tool;
+  switch (tool) {
+    case ViewportTool::Hand:   m_GizmoType = -1; break;
+    case ViewportTool::Move:   m_GizmoType = ImGuizmo::OPERATION::TRANSLATE; break;
+    case ViewportTool::Rotate: m_GizmoType = ImGuizmo::OPERATION::ROTATE; break;
+    case ViewportTool::Scale:  m_GizmoType = ImGuizmo::OPERATION::SCALE; break;
+    case ViewportTool::Rect:   m_GizmoType = ImGuizmo::OPERATION::BOUNDS; break;
+  }
+}
+
+namespace {
+
+// Small vector icons for the tool sidebar, drawn in a square of side `s` at `p`.
+void DrawToolIcon(ImDrawList *dl, int icon, ImVec2 p, float s, ImU32 col) {
+  const ImVec2 c(p.x + s * 0.5f, p.y + s * 0.5f);
+  const float r = s * 0.32f, t = 1.6f;
+  switch (icon) {
+    case 0: { // hand: a palm with four fingers
+      dl->AddRectFilled(ImVec2(c.x - r * 0.7f, c.y - r * 0.1f), ImVec2(c.x + r * 0.7f, c.y + r * 0.9f), col, 3.0f);
+      for (int i = 0; i < 4; ++i) {
+        const float x = c.x - r * 0.6f + i * r * 0.4f;
+        dl->AddRectFilled(ImVec2(x - 1.6f, c.y - r * 0.95f + (i == 0 || i == 3 ? r * 0.25f : 0.0f)), ImVec2(x + 1.6f, c.y), col, 1.6f);
+      }
+      break;
+    }
+    case 1: // move: four-way arrows
+      dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col, t);
+      dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), col, t);
+      dl->AddTriangleFilled(ImVec2(c.x + r + 2, c.y), ImVec2(c.x + r - 3, c.y - 3), ImVec2(c.x + r - 3, c.y + 3), col);
+      dl->AddTriangleFilled(ImVec2(c.x - r - 2, c.y), ImVec2(c.x - r + 3, c.y - 3), ImVec2(c.x - r + 3, c.y + 3), col);
+      dl->AddTriangleFilled(ImVec2(c.x, c.y - r - 2), ImVec2(c.x - 3, c.y - r + 3), ImVec2(c.x + 3, c.y - r + 3), col);
+      dl->AddTriangleFilled(ImVec2(c.x, c.y + r + 2), ImVec2(c.x - 3, c.y + r - 3), ImVec2(c.x + 3, c.y + r - 3), col);
+      break;
+    case 2: // rotate: an open circle with an arrow head
+      dl->PathArcTo(c, r, 0.6f, 5.6f, 20);
+      dl->PathStroke(col, 0, t);
+      dl->AddTriangleFilled(ImVec2(c.x + r * 0.82f + 3, c.y - r * 0.55f), ImVec2(c.x + r * 0.82f - 3, c.y - r * 0.55f),
+                            ImVec2(c.x + r * 0.82f, c.y - r * 0.55f - 5), col);
+      break;
+    case 3: // scale: a small box growing from a corner
+      dl->AddRect(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col, 1.0f, 0, t);
+      dl->AddRectFilled(ImVec2(c.x - r, c.y + r * 0.1f), ImVec2(c.x - r * 0.1f, c.y + r), col);
+      break;
+    case 4: // rect: a box with corner handles
+      dl->AddRect(ImVec2(c.x - r, c.y - r * 0.75f), ImVec2(c.x + r, c.y + r * 0.75f), col, 0.0f, 0, t);
+      for (float dx : {-r, r})
+        for (float dy : {-r * 0.75f, r * 0.75f})
+          dl->AddRectFilled(ImVec2(c.x + dx - 2.5f, c.y + dy - 2.5f), ImVec2(c.x + dx + 2.5f, c.y + dy + 2.5f), col);
+      break;
+    case 5: // frame selection: corner brackets
+      for (float sx : {-1.0f, 1.0f})
+        for (float sy : {-1.0f, 1.0f}) {
+          const ImVec2 k(c.x + sx * r, c.y + sy * r);
+          dl->AddLine(k, ImVec2(k.x - sx * r * 0.6f, k.y), col, t);
+          dl->AddLine(k, ImVec2(k.x, k.y - sy * r * 0.6f), col, t);
+        }
+      dl->AddCircleFilled(c, 2.5f, col);
+      break;
+    case 6: // recenter: crosshair on a ring
+      dl->AddCircle(c, r * 0.8f, col, 16, t);
+      dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col, t);
+      dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), col, t);
+      break;
+    case 7: // snapping: a grid
+      for (int i = -1; i <= 1; ++i) {
+        dl->AddLine(ImVec2(c.x + i * r * 0.7f, c.y - r), ImVec2(c.x + i * r * 0.7f, c.y + r), col, 1.0f);
+        dl->AddLine(ImVec2(c.x - r, c.y + i * r * 0.7f), ImVec2(c.x + r, c.y + i * r * 0.7f), col, 1.0f);
+      }
+      break;
+    default: break;
+  }
+}
+
+} // namespace
+
+// Left side of the viewport: Unity's tool strip. Tools, gizmo space, snapping, frame, recenter.
+void EditorLayer::UI_ViewportToolbar() {
+  const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
+  const float button = 28.0f, pad = 8.0f, gap = 2.0f, grip = 10.0f;
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  Entity selectedEntity = hierarchy ? hierarchy->GetSelectedEntity() : Entity{};
+  const bool uiSelected = selectedEntity && selectedEntity.HasComponent<RectTransformComponent>();
+
+  struct Item { int Icon; const char *Tip; bool Active; std::function<void()> Click; bool SeparatorBefore = false; bool Enabled = true; };
+  const bool world = m_GizmoWorldSpace;
+  const bool flat = m_ViewMode == ViewMode::Mode2D;
+  std::vector<Item> items = {
+      {-2, flat ? "2D view: grid on X/Y (click for 3D)" : "3D view: grid on X/Z (click for 2D)", false,
+       [this, flat] { SetViewMode(flat ? ViewMode::Mode3D : ViewMode::Mode2D); }},
+      {0, "Hand tool: drag to pan  [Q]\nMiddle-drag pans with any tool", m_Tool == ViewportTool::Hand, [this] { SetViewportTool(ViewportTool::Hand); }, true},
+      {1, "Move  [W]", m_Tool == ViewportTool::Move, [this] { SetViewportTool(ViewportTool::Move); }},
+      {2, uiSelected ? "Rotate  [E]\n(not for UI: use Rect)" : "Rotate  [E]", m_Tool == ViewportTool::Rotate,
+       [this] { SetViewportTool(ViewportTool::Rotate); }, false, !uiSelected},
+      {3, uiSelected ? "Scale  [R]\n(not for UI: use Rect)" : "Scale  [R]", m_Tool == ViewportTool::Scale,
+       [this] { SetViewportTool(ViewportTool::Scale); }, false, !uiSelected},
+      {4, "Rect  [T]", m_Tool == ViewportTool::Rect, [this] { SetViewportTool(ViewportTool::Rect); }},
+      {-1, world ? "Gizmo space: World (click for Local)" : "Gizmo space: Local (click for World)", false,
+       [this] { m_GizmoWorldSpace = !m_GizmoWorldSpace; }, true},
+      {7, "Snapping (Ctrl inverts while dragging)\nRight-click for step sizes", m_SnapEnabled, [this] { m_SnapEnabled = !m_SnapEnabled; }},
+      {5, "Frame selection  [F]", false, [this] { FrameSelection(); }, true},
+      {6, "Recenter on the origin  [Z]", false, [this] { RecenterCamera(); }},
+  };
+
+  // How tall the strip is (grip included), to place and clamp it and draw its backdrop.
+  float height = grip;
+  for (const Item &it : items)
+    height += button + gap + (it.SeparatorBefore ? 7.0f : 0.0f);
+
+  // Where it sits: dragged anywhere inside the viewport, kept inside if the panel shrinks.
+  const glm::vec2 lo(b[0].x + pad, b[0].y + pad);
+  const glm::vec2 hi(b[1].x - pad - button, b[1].y - pad - height);
+  glm::vec2 at = glm::clamp(lo + m_ToolbarOffset, lo, glm::max(hi, lo));
+  m_ToolbarOffset = at - lo;
+  const ImVec2 start(at.x, at.y + grip);
+  const ImVec2 stripMin(at.x - 3.0f, at.y - 3.0f);
+  const ImVec2 stripMax(at.x + button + 3.0f, at.y + height + 1.0f);
+  dl->AddRectFilled(stripMin, stripMax, ImGui::GetColorU32(ImVec4(EditorTheme::BgDeep.x, EditorTheme::BgDeep.y, EditorTheme::BgDeep.z, 0.88f)), 6.0f);
+  dl->AddRect(stripMin, stripMax, ImGui::GetColorU32(EditorTheme::BorderLight), 6.0f);
+
+  const ImVec2 backup = ImGui::GetCursorScreenPos();
+
+  // Grip: drag to move the strip.
+  ImGui::SetCursorScreenPos(ImVec2(at.x, at.y - 2.0f));
+  ImGui::InvisibleButton("##ToolbarGrip", ImVec2(button, grip));
+  if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+    const ImVec2 d = ImGui::GetIO().MouseDelta;
+    m_ToolbarOffset += glm::vec2(d.x, d.y);
+  }
+  if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+  for (int k = -1; k <= 1; ++k)
+    dl->AddCircleFilled(ImVec2(at.x + button * 0.5f + k * 5.0f, at.y + grip * 0.35f), 1.4f,
+                        ImGui::GetColorU32(EditorTheme::TextDisabled));
+
+  float y = start.y;
+  for (size_t i = 0; i < items.size(); ++i) {
+    const Item &it = items[i];
+    if (it.SeparatorBefore) {
+      dl->AddLine(ImVec2(start.x + 4, y + 2), ImVec2(start.x + button - 4, y + 2), ImGui::GetColorU32(EditorTheme::BorderLight));
+      y += 7.0f;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(start.x, y));
+    ImGui::PushID((int)i);
+    ImGui::BeginDisabled(!it.Enabled);
+    const bool clicked = ImGui::InvisibleButton("##Tool", ImVec2(button, button));
+    ImGui::EndDisabled();
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+    if (it.Active || hovered)
+      dl->AddRectFilled(ImVec2(start.x, y), ImVec2(start.x + button, y + button),
+                        ImGui::GetColorU32(it.Active ? EditorTheme::Selection : EditorTheme::IconHovered), 4.0f);
+    const ImU32 col = ImGui::GetColorU32(!it.Enabled ? EditorTheme::TextDisabled
+                                         : it.Active || hovered ? EditorTheme::Text : EditorTheme::TextLabel);
+    if (it.Icon >= 0) {
+      DrawToolIcon(dl, it.Icon, ImVec2(start.x, y), button, col);
+    } else { // the text toggles show their state: 2D/3D, Local/World
+      const char *letter = it.Icon == -2 ? (flat ? "2D" : "3D") : (world ? "W" : "L");
+      const ImVec2 ts = ImGui::CalcTextSize(letter);
+      dl->AddText(ImVec2(start.x + (button - ts.x) * 0.5f, y + (button - ts.y) * 0.5f), col, letter);
+    }
+    if (hovered)
+      ImGui::SetTooltip("%s", it.Tip);
+    if (clicked)
+      it.Click();
+    // Snap step sizes: opened and drawn inside this item's ID scope so the two match.
+    if (it.Icon == 7) {
+      if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+        ImGui::OpenPopup("##SnapSettings");
+      if (ImGui::BeginPopup("##SnapSettings")) {
+        ImGui::TextDisabled("Snap steps");
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat("Move", &m_SnapMove, 0.05f, 0.01f, 100.0f, "%g");
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat("Rotate", &m_SnapRotate, 1.0f, 1.0f, 180.0f, "%g deg");
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::DragFloat("Scale", &m_SnapScale, 0.01f, 0.01f, 10.0f, "%g");
+        ImGui::EndPopup();
+      }
+    }
+    ImGui::PopID();
+    y += button + gap;
+  }
+  ImGui::SetCursorScreenPos(backup);
+  ImGui::Dummy({}); // a cursor move must be followed by an item, or ImGui asserts at End()
+  ImGui::Dummy({});
+
+  if (ImGui::IsMouseHoveringRect(stripMin, stripMax))
+    m_OverlayHovered = true;
+}
+
+// Top-right of the viewport: the world axes as the camera sees them.
+void EditorLayer::UI_ViewportOverlay() {
+  m_OverlayHovered = false;
+  if (!m_SceneViewportPanel.IsActive())
+    return;
+  const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
+  const float pad = 8.0f, compassR = 24.0f, boxSize = compassR * 2.0f + 22.0f;
+  if (b[1].x - b[0].x < boxSize * 3.0f || b[1].y - b[0].y < boxSize * 2.0f)
+    return; // viewport too small
+
+  UI_ViewportToolbar();
+
+  ImDrawList *dl = ImGui::GetWindowDrawList();
+  const ImVec2 min(b[1].x - boxSize - pad, b[0].y + pad);
+  const ImVec2 max(min.x + boxSize, min.y + boxSize);
+  dl->AddRectFilled(min, max, ImGui::GetColorU32(ImVec4(EditorTheme::BgDeep.x, EditorTheme::BgDeep.y, EditorTheme::BgDeep.z, 0.75f)), 8.0f);
+
+  // Interactive: drag to orbit the camera, click an axis tip to look along it.
+  const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+  const ImVec2 backup = ImGui::GetCursorScreenPos();
+  ImGui::SetCursorScreenPos(min);
+  ImGui::InvisibleButton("##ViewGizmo", ImVec2(max.x - min.x, max.y - min.y));
+  const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+  ImGui::SetCursorScreenPos(backup);
+  ImGui::Dummy({}); // a cursor move must be followed by an item, or ImGui asserts at End()
+  if (hovered || active)
+    m_OverlayHovered = true;
+
+  // Six tips: the positive axes labelled, the negative ones as smaller rings. Each is a view
+  // direction to look from.
+  const glm::mat3 viewRot = glm::mat3(m_EditorCamera.GetViewMatrix());
+  struct Tip { glm::vec3 Dir; ImVec4 Color; const char *Label; bool Positive; float Depth; ImVec2 Pos; };
+  Tip tips[6] = {{{1, 0, 0}, EditorTheme::AxisX, "X", true},  {{0, 1, 0}, EditorTheme::AxisY, "Y", true},
+                 {{0, 0, 1}, EditorTheme::AxisZ, "Z", true},  {{-1, 0, 0}, EditorTheme::AxisX, "", false},
+                 {{0, -1, 0}, EditorTheme::AxisY, "", false}, {{0, 0, -1}, EditorTheme::AxisZ, "", false}};
+  for (Tip &t : tips) {
+    const glm::vec3 v = viewRot * t.Dir;
+    t.Pos = ImVec2(c.x + v.x * compassR, c.y - v.y * compassR);
+    t.Depth = v.z; // toward the camera is +z
+  }
+
+  // The tip under the cursor (nearest-to-camera wins where they overlap).
+  const ImVec2 mouse = ImGui::GetMousePos();
+  int hoveredTip = -1;
+  for (int i = 0; i < 6; ++i) {
+    const float dx = mouse.x - tips[i].Pos.x, dy = mouse.y - tips[i].Pos.y;
+    if (hovered && dx * dx + dy * dy <= 9.0f * 9.0f && (hoveredTip < 0 || tips[i].Depth > tips[hoveredTip].Depth))
+      hoveredTip = i;
+  }
+
+  // Any interaction needs rotation, which 2D mode locks: it switches to 3D.
+  auto ensure3D = [this] {
+    if (m_ViewMode == ViewMode::Mode2D)
+      SetViewMode(ViewMode::Mode3D, /*snapCamera*/ false);
+  };
+  if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 2.0f)) {
+    ensure3D();
+    const ImVec2 d = ImGui::GetIO().MouseDelta;
+    if (d.x != 0.0f || d.y != 0.0f)
+      m_EditorCamera.Orbit(glm::vec2(d.x, d.y) * 1.5f); // a small widget, so a little faster
+  } else if (ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, 2.0f) &&
+             hoveredTip >= 0) {
+    const glm::vec3 from = tips[hoveredTip].Dir;
+    if (from.z > 0.5f) {
+      SetViewMode(ViewMode::Mode2D); // looking from +Z is the 2D face-on view
+    } else {
+      ensure3D();
+      // Look from that side toward the focal point: camera at focal + dir * distance.
+      EditorCameraState state = m_EditorCamera.GetState();
+      constexpr float kHalfPi = 1.5707963f;
+      if (std::abs(from.y) > 0.5f) {
+        state.Pitch = from.y > 0.0f ? kHalfPi : -kHalfPi; // top / bottom
+        state.Yaw = 0.0f;
+      } else {
+        state.Pitch = 0.0f;
+        state.Yaw = from.x > 0.5f ? -kHalfPi : from.x < -0.5f ? kHalfPi : 3.1415927f; // +X, -X, -Z
+      }
+      m_EditorCamera.SetState(state);
+    }
+    m_OrbitFocus = m_ViewMode == ViewMode::Mode3D;
+  }
+
+  // Draw far tips first, so near ones sit on top.
+  int order[6] = {0, 1, 2, 3, 4, 5};
+  std::sort(std::begin(order), std::end(order), [&](int a, int b) { return tips[a].Depth < tips[b].Depth; });
+  if (hovered || active)
+    dl->AddCircleFilled(c, compassR + 10.0f, IM_COL32(255, 255, 255, 14), 32);
+  for (int i : order) {
+    const Tip &t = tips[i];
+    ImVec4 color = t.Color;
+    if (i == hoveredTip) {
+      color.x = std::min(color.x * 1.3f, 1.0f);
+      color.y = std::min(color.y * 1.3f, 1.0f);
+      color.z = std::min(color.z * 1.3f, 1.0f);
+    }
+    const ImU32 col = ImGui::GetColorU32(color);
+    if (t.Positive) {
+      dl->AddLine(c, t.Pos, col, 2.0f);
+      dl->AddCircleFilled(t.Pos, i == hoveredTip ? 8.5f : 7.0f, col, 12);
+      const ImVec2 ts = ImGui::CalcTextSize(t.Label);
+      dl->AddText(ImVec2(t.Pos.x - ts.x * 0.5f, t.Pos.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 235), t.Label);
+    } else {
+      dl->AddCircleFilled(t.Pos, i == hoveredTip ? 6.0f : 4.5f, ImGui::GetColorU32(ImVec4(color.x, color.y, color.z, 0.45f)), 12);
+      dl->AddCircle(t.Pos, i == hoveredTip ? 6.0f : 4.5f, col, 12, 1.5f);
+    }
+  }
+
+  if (hovered && !active) {
+    static const char *kNames[6] = {"Right (+X)", "Top (+Y)", "Front (+Z, 2D view)", "Left (-X)", "Bottom (-Y)", "Back (-Z)"};
+    if (hoveredTip >= 0)
+      ImGui::SetTooltip("Look from the %s", kNames[hoveredTip]);
+    else
+      ImGui::SetTooltip("Drag to orbit the view\nClick an axis to look along it");
+  }
 }
 
 
@@ -1262,6 +2179,7 @@ void EditorLayer::OpenPreviousScene() {
 }
 
 void EditorLayer::SaveProject() {
+  StoreSceneCamera();
   Project::Save(m_CurrentProjectPath);
 }
 
@@ -1303,6 +2221,10 @@ void EditorLayer::NewProject() { Project::New(); }
 
 void EditorLayer::OnScenePlay() {
   CE_PROFILE_FUNCTION();
+
+  // Console "Clear on Play"
+  if (auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel"))
+    console->OnPlayStarted();
 
   EndUIDrag();
 
@@ -1356,6 +2278,10 @@ void EditorLayer::OnSceneStop() {
 void EditorLayer::OnSceneSimulateStart() {
   CE_PROFILE_FUNCTION();
 
+  // Console "Clear on Play"
+  if (auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel"))
+    console->OnPlayStarted();
+
   m_SceneState = SceneState::Simulate;
 
   m_SimulationScene = CreateRef<Scene>();
@@ -1387,48 +2313,71 @@ void EditorLayer::OnSceneSimulateStop() {
   m_CurrentScene = m_EditorScene;
 }
 
+// Entity actions work on the selection's top-most entities (a selected child of a selected
+// parent goes along with its parent rather than being handled twice).
 void EditorLayer::DuplicateEntity() {
   CE_PROFILE_FUNCTION();
-
-  Entity entity = {};
-  Entity selectedEntity =
-      m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")
-          ->GetSelectedEntity();
-  if (entity) {
-    m_CurrentScene->DuplicateEntity(entity);
-  }
+  if (m_SceneState != SceneState::Edit)
+    return;
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  std::vector<UUID> copies;
+  for (UUID id : hierarchy->GetSelectionRoots())
+    if (Entity e = m_CurrentScene->GetEntityByUUID(id)) {
+      // Beside the original, with the whole hierarchy under it, fresh IDs throughout.
+      Entity copy = SceneSnapshot::CloneSubtree(m_CurrentScene, e, e.GetComponent<RelationshipComponent>().Parent, " (Copy)");
+      if (copy)
+        copies.push_back(copy.GetUUID());
+    }
+  if (copies.empty())
+    return;
+  hierarchy->SetSelection(copies, copies.back());
+  m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+  m_CurrentScene->MarkDirty();
+  m_History.NotePossibleChange();
 }
+
 void EditorLayer::DeleteEntity() {
   CE_PROFILE_FUNCTION();
-
-  Entity entity = {};
-  Entity selectedEntity =
-      m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")
-          ->GetSelectedEntity();
-  if (entity) {
-    m_CurrentScene->DeleteEntity(entity);
-    // m_SceneHierarchyPanel.SetSelectedEntity();
-  }
+  if (m_SceneState != SceneState::Edit)
+    return;
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  const std::vector<UUID> roots = hierarchy->GetSelectionRoots();
+  for (UUID id : roots)
+    if (Entity e = m_CurrentScene->GetEntityByUUID(id))
+      m_CurrentScene->DeleteEntity(e); // children go with it
+  if (roots.empty())
+    return;
+  hierarchy->SelectOnly({});
+  m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+  m_History.NotePossibleChange();
 }
+
 void EditorLayer::CopyEntity() {
   CE_PROFILE_FUNCTION();
-
-  Entity entity = {};
-  Entity selectedEntity =
-      m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")
-          ->GetSelectedEntity();
-  if (entity) {
-    m_CopiedEntity = entity;
-  }
+  m_Clipboard = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")->GetSelectionRoots();
 }
+
 void EditorLayer::PasteEntity() {
   CE_PROFILE_FUNCTION();
-
-  if (m_CopiedEntity) {
-    // TODO : Make it to where entity doesn't need to exist
-    Entity pastedEntity = m_CurrentScene->PasteEntity(m_CopiedEntity);
-    // m_SceneHierarchyPanel.SetSelectedEntity(pastedEntity);
+  if (m_SceneState != SceneState::Edit)
+    return;
+  std::vector<UUID> pasted;
+  for (UUID id : m_Clipboard) {
+    Entity source = m_CurrentScene->GetEntityByUUID(id);
+    if (!source)
+      continue; // deleted since it was copied
+    const UUID parent = source.GetComponent<RelationshipComponent>().Parent;
+    if (Entity copy = SceneSnapshot::CloneSubtree(m_CurrentScene, source,
+                                                  m_CurrentScene->GetEntityByUUID(parent) ? parent : UUID(0), ""))
+      pasted.push_back(copy.GetUUID());
   }
+  if (pasted.empty())
+    return;
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  hierarchy->SetSelection(pasted, pasted.back());
+  m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+  m_CurrentScene->MarkDirty();
+  m_History.NotePossibleChange();
 }
 
 void EditorLayer::OnEvent(Event &e) {
@@ -1456,6 +2405,33 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
                  Input::IsKeyPressed(KeyCode::RightControl);
   bool shift = Input::IsKeyPressed(KeyCode::LeftShift) ||
                Input::IsKeyPressed(KeyCode::RightShift);
+  // Anything a shortcut does (delete, paste, duplicate...) is picked up by the history.
+  m_History.NotePossibleChange();
+
+  // Undo / redo (text fields keep their own undo while typing).
+  if (control && !ImGui::GetIO().WantTextInput) {
+    if (e.GetKeyCode() == KeyCode::Z) {
+      PerformUndo(/*redo*/ shift);
+      return true;
+    }
+    if (e.GetKeyCode() == KeyCode::Y) {
+      PerformUndo(/*redo*/ true);
+      return true;
+    }
+  }
+
+  // Camera shortcuts, not while typing into a field.
+  if (!ImGui::GetIO().WantTextInput && !control && !shift && m_SceneState == SceneState::Edit) {
+    if (e.GetKeyCode() == KeyCode::F) {
+      FrameSelection();
+      return true;
+    }
+    if (e.GetKeyCode() == KeyCode::Home || e.GetKeyCode() == KeyCode::Z) {
+      RecenterCamera();
+      return true;
+    }
+  }
+
   // Shortcuts
   switch (e.GetKeyCode()) {
   case KeyCode::C: {
@@ -1516,27 +2492,37 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
     break;
   }
   case KeyCode::Q: {
-    if (!m_BlockKeyboardEvents) // if false, block events
-      m_GizmoType = ImGuizmo::OPERATION::BOUNDS;
+    // While flying (right button held) these move the camera instead.
+    if (!m_BlockKeyboardEvents && !control && !Input::IsMouseButtonPressed(MouseCode::ButtonRight))
+      SetViewportTool(ViewportTool::Hand);
     break;
   }
   case KeyCode::W: {
-    if (!m_BlockKeyboardEvents)
-      m_GizmoType = ImGuizmo::OPERATION::TRANSLATE;
+    // While flying (right button held) these move the camera instead.
+    if (!m_BlockKeyboardEvents && !control && !Input::IsMouseButtonPressed(MouseCode::ButtonRight))
+      SetViewportTool(ViewportTool::Move);
     break;
   }
   case KeyCode::E: {
-    if (!m_BlockKeyboardEvents)
-      m_GizmoType = ImGuizmo::OPERATION::ROTATE;
+    // While flying (right button held) these move the camera instead.
+    if (!m_BlockKeyboardEvents && !control && !Input::IsMouseButtonPressed(MouseCode::ButtonRight))
+      SetViewportTool(ViewportTool::Rotate);
     break;
   }
   case KeyCode::R: {
-    if (!m_BlockKeyboardEvents)
-      m_GizmoType = ImGuizmo::OPERATION::SCALE;
+    // While flying (right button held) these move the camera instead.
+    if (!m_BlockKeyboardEvents && !control && !Input::IsMouseButtonPressed(MouseCode::ButtonRight))
+      SetViewportTool(ViewportTool::Scale);
+    break;
+  }
+  case KeyCode::T: {
+    if (!m_BlockKeyboardEvents && !control && !Input::IsMouseButtonPressed(MouseCode::ButtonRight))
+      SetViewportTool(ViewportTool::Rect);
     break;
   }
   case KeyCode::Delete: {
     DeleteEntity();
+    break;
   }
   default:
     break;
@@ -1546,12 +2532,14 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
 }
 
 bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
-  // Never change selection while a UI drag is in progress.
-  if (m_UIDrag.Active)
+  // Never change selection while a UI drag is in progress, or for a click on the overlay.
+  if (m_UIDrag.Active || m_OverlayHovered)
     return false;
 
   bool alt = Input::IsKeyPressed(KeyCode::LeftAlt) ||
              Input::IsKeyPressed(KeyCode::RightAlt);
+  if (m_Tool == ViewportTool::Hand && e.GetMouseButton() == MouseCode::ButtonLeft)
+    return false; // the Hand tool only pans
   if (Input::IsMouseButtonPressed(MouseCode::ButtonLeft)) {
     if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsOver()) {
       // A resize handle on the selected element wins over picking whatever is underneath.
@@ -1559,7 +2547,7 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
       auto hierarchyPanel = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
       Entity selected = hierarchyPanel->GetSelectedEntity();
       glm::vec2 handlePoint;
-      if (selected && MouseToCanvas(handlePoint))
+      if (selected && MouseToCanvas(selected.GetUUID(), handlePoint))
         if (int edges = HitTestUIHandle(selected, handlePoint); edges && BeginUIResize(selected, edges))
           return false;
     }
@@ -1567,11 +2555,13 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
     if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsOver() && !alt) {
       Entity picked = m_HoveredEntity;
 
-      // UI elements are picked in canvas space, which is exact and has no one-frame lag.
-      glm::vec2 canvasPoint{0.0f};
-      const bool haveCanvasPoint = m_SceneState == SceneState::Edit && MouseToCanvas(canvasPoint);
-      if (haveCanvasPoint) {
-        if (Entity ui = m_CurrentScene->PickUI(canvasPoint))
+      // UI elements are picked by a ray against each canvas, which is exact and has no
+      // one-frame lag, whichever camera or world position the canvas is at.
+      glm::vec3 rayOrigin, rayDir;
+      const bool haveRay = m_SceneState == SceneState::Edit &&
+                           MouseRay({ImGui::GetMousePos().x, ImGui::GetMousePos().y}, rayOrigin, rayDir);
+      if (haveRay) {
+        if (Entity ui = m_CurrentScene->PickUI(rayOrigin, rayDir))
           picked = ui;
       }
 
@@ -1579,11 +2569,27 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
       Entity current = hierarchy->GetSelectedEntity();
       const ImVec2 mouse = ImGui::GetMousePos();
 
+      // Is the pointer inside `e`'s rect, measured in e's own canvas?
       auto contains = [&](Entity e) {
-        const UIScreenRect *r = (haveCanvasPoint && e) ? m_CurrentScene->GetUIRect(e.GetUUID()) : nullptr;
-        return r && canvasPoint.x >= r->Min.x && canvasPoint.x <= r->Max.x &&
-               canvasPoint.y >= r->Min.y && canvasPoint.y <= r->Max.y;
+        const UIScreenRect *r = (haveRay && e) ? m_CurrentScene->GetUIRect(e.GetUUID()) : nullptr;
+        glm::vec2 p;
+        return r && m_CurrentScene->RayToCanvas(e.GetUUID(), rayOrigin, rayDir, p) && r->Contains(p);
       };
+
+      // Ctrl+click adds or removes from the selection: what's clicked if it's inside something
+      // already selected, otherwise its root (the same first-click rule as a plain click).
+      if (Input::IsKeyPressed(KeyCode::LeftControl) || Input::IsKeyPressed(KeyCode::RightControl)) {
+        if (picked) {
+          bool inside = false;
+          for (UUID id : hierarchy->GetSelection()) {
+            Entity s = m_CurrentScene->GetEntityByUUID(id);
+            inside |= s && (s == picked || s.IsParentOf(picked));
+          }
+          hierarchy->ToggleSelection(inside ? picked : picked.GetRootParent());
+          m_PanelManager->GetPanel<InspectorPanel>("InspectorPanel")->UpdateEntitySelection();
+        }
+        return false;
+      }
 
       // Pressing on the selection (or something inside it) drags the selection. Selecting one
       // level deeper waits for the release, so a press-and-drag never changes what moves.
