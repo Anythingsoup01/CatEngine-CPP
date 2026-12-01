@@ -27,6 +27,8 @@ public:
   static bool CanOpenAsset(AssetType type);
   static const std::string *GetAssetOpenerLabel(AssetType type); // null if none
   static bool OpenAsset(AssetHandle handle);                      // false if nothing opens its type
+  // With the type given: also for handles that aren't project assets (built-in meshes).
+  static bool OpenAsset(AssetHandle handle, AssetType type);
 
   // ---- Files (not assets: scripts, text) ----
   struct FileOpener {

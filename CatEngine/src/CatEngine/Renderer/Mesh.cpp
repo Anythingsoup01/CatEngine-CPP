@@ -23,6 +23,22 @@ Mesh::Mesh(std::vector<MeshVertex> vertices, std::vector<uint32_t> indices, std:
   ComputeBounds();
 }
 
+void Mesh::Assign(std::vector<MeshVertex> vertices, std::vector<uint32_t> indices, std::vector<SubMesh> submeshes,
+                  std::vector<MeshMaterial> materials) {
+  CE_PROFILE_FUNCTION();
+  m_Vertices = std::move(vertices);
+  m_Indices = std::move(indices);
+  m_SubMeshes = std::move(submeshes);
+  m_Materials = std::move(materials);
+  if (m_SubMeshes.empty())
+    m_SubMeshes.push_back({"Mesh", 0, (uint32_t)m_Indices.size(), 0});
+  if (m_Materials.empty())
+    m_Materials.push_back({"Default"});
+  for (SubMesh &s : m_SubMeshes)
+    s.MaterialIndex = std::min<uint32_t>(s.MaterialIndex, (uint32_t)m_Materials.size() - 1);
+  MarkDirty();
+}
+
 void Mesh::MarkDirty() {
   CE_PROFILE_FUNCTION();
   ComputeBounds();

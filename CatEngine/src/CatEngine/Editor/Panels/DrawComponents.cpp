@@ -1701,11 +1701,12 @@ bool DrawAssetSlot(const char *label, const char *tooltip, AssetHandle &handle, 
   if (ImGui::Button((name + "##Slot").c_str(), ImVec2(std::max(80.0f, ImGui::GetContentRegionAvail().x - clearW), 0.0f)))
     ImGui::OpenPopup("##Pick");
   ImGui::PopStyleColor(3);
-  if (handle && EditorExtensions::CanOpenAsset(type) && ImGui::IsItemHovered() &&
-      ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-    EditorExtensions::OpenAsset(handle);
+  const bool openable = handle && EditorExtensions::CanOpenAsset(type);
+  if (openable && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    EditorExtensions::OpenAsset(handle, type); // (built-in meshes too)
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-    ImGui::SetTooltip("Click to pick, or drop one from the Assets panel");
+    ImGui::SetTooltip(openable ? "Click to pick, drop one from the Assets panel, double-click to edit it"
+                               : "Click to pick, or drop one from the Assets panel");
 
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {

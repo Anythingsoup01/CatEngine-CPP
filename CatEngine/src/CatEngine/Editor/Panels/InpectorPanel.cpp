@@ -315,6 +315,10 @@ void InspectorPanel::ShowSelection() {
 
 void InspectorPanel::SetAssetSelectionContext(AssetHandle handle) {
   CE_PROFILE_FUNCTION();
+  // The asset is what's selected now: the Hierarchy lets go of its entities (it kept showing
+  // them selected, with their gizmo, while the Inspector showed the asset).
+  if (auto hierarchy = PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel"))
+    hierarchy->SetSelectedEntity({});
   for (InspectorPanel *inspector : s_Inspectors)
     if (!inspector->m_ViewLocked)
       inspector->ShowAsset(handle);

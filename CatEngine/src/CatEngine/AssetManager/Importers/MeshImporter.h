@@ -12,6 +12,7 @@ namespace CatEngine {
 //   .gltf / .glb   glTF 2.0 (Blender: File > Export > glTF 2.0): normals, UVs, materials' base
 //                  colour and texture (embedded or beside the file)
 //   .obj           Wavefront OBJ, with its .mtl's diffuse colour and texture
+//   .catmesh       made in the Mesh Editor (PolyMesh)
 //   .blend         converted to a .glb by Blender itself, run in the background (cached in
 //                  Assets/.cache/Blender, redone when the .blend changes). Needs Blender:
 //                  on PATH, as the flatpak, or at $CE_BLENDER.

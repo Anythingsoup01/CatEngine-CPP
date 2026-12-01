@@ -48,11 +48,18 @@ struct LightEnvironment {
 struct SurfaceMaterial {
   Ref<Shader> Program;    // a custom Lit / Unlit Mesh shader's program; null: the built-in lit
   glm::vec4 Color{1.0f};
-  Ref<Texture2D> Texture; // null: white
+  Ref<Texture2D> Texture; // the base colour map (null: white)
   float Roughness = 0.5f;
   float Metallic = 0.0f;
   glm::vec3 Emission{0.0f};
   glm::vec4 TilingOffset{1.0f, 1.0f, 0.0f, 0.0f};
+  // The other maps (null: none; see Material). Bound to texture units 1..4.
+  Ref<Texture2D> NormalMap;
+  float NormalStrength = 1.0f;
+  Ref<Texture2D> MetallicRoughnessMap;
+  Ref<Texture2D> OcclusionMap;
+  float OcclusionStrength = 1.0f;
+  Ref<Texture2D> EmissionMap;
 
   static SurfaceMaterial From(const Material &material);
   static SurfaceMaterial From(const MeshMaterial &imported);

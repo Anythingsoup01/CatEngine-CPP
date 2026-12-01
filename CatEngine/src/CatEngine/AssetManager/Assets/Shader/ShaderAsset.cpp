@@ -164,7 +164,8 @@ layout(std140, binding = 3) uniform Object {
   int u_EntityID;
   float u_Roughness;
   float u_Metallic;
-  float u_ObjectPadding;
+  float u_NormalStrength;
+  vec4 u_MapParams;    // x occlusion strength, y 1 if there's a normal map
 };
 struct PointLight {
   vec4 PositionRange;  // xyz position, w range
@@ -181,7 +182,26 @@ layout(std140, binding = 4) uniform Lighting {
 )";
   src += kSurfaceInput;
   src += R"(
+// The material's maps: 0 base colour, 1 normal, 2 metallic / roughness, 3 occlusion, 4 emission.
 vec4 SampleMainTexture(vec2 uv) { return texture(u_Textures[0], uv); }
+
+// The surface's frame from screen-space derivatives (no tangents needed in the mesh). Faces
+// whose UVs don't vary (zero size) keep their normal.
+vec3 CE_ApplyNormalMap(vec3 N, vec3 p, vec2 uv) {
+  vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+  vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float scale = max(dot(T, T), dot(B, B));
+  if (scale < 1e-24)
+    return N;
+  float invmax = inversesqrt(scale);
+  vec3 mapped = texture(u_Textures[1], uv).xyz * 2.0 - 1.0;
+  mapped.xy *= u_NormalStrength;
+  vec3 result = mat3(T * invmax, B * invmax, N) * mapped;
+  return dot(result, result) > 1e-12 ? normalize(result) : N;
+}
 
 vec4 Surface(SurfaceInput IN);
 #line 1
@@ -197,6 +217,8 @@ void main() {
   IN.ScreenPosition = gl_FragCoord.xy;
   IN.WorldPosition = v_WorldPosition;
   IN.Normal = normalize(v_Normal);
+  if (u_MapParams.y > 0.5)
+    IN.Normal = CE_ApplyNormalMap(IN.Normal, v_WorldPosition, v_TexCoord);
   vec4 base = Surface(IN);
   if (base.a <= 0.0)
     discard;
@@ -215,12 +237,16 @@ vec3 CE_Shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 spe
 )" + end + R"(
   vec3 N = IN.Normal;
   vec3 V = normalize(u_CameraPosition.xyz - v_WorldPosition);
-  float roughness = clamp(u_Roughness, 0.03, 1.0);
+  vec4 metallicRoughness = texture(u_Textures[2], v_TexCoord);
+  float roughness = clamp(u_Roughness * metallicRoughness.g, 0.03, 1.0);
+  float metallic = clamp(u_Metallic * metallicRoughness.b, 0.0, 1.0);
+  float occlusion = mix(1.0, texture(u_Textures[3], v_TexCoord).r, u_MapParams.x);
+  vec3 emission = u_Emission.rgb * texture(u_Textures[4], v_TexCoord).rgb;
   float shininess = exp2(11.0 * (1.0 - roughness) + 1.0); // 2 (rough) .. 4096 (mirror)
-  vec3 diffuseColor = base.rgb * (1.0 - u_Metallic);
-  vec3 specularColor = mix(vec3(0.04), base.rgb, u_Metallic) * (1.0 - 0.6 * roughness);
+  vec3 diffuseColor = base.rgb * (1.0 - metallic);
+  vec3 specularColor = mix(vec3(0.04), base.rgb, metallic) * (1.0 - 0.6 * roughness);
 
-  vec3 color = u_Ambient.rgb * base.rgb + u_Emission.rgb;
+  vec3 color = u_Ambient.rgb * base.rgb * occlusion + emission;
   if (u_LightDirection.w > 0.5)
     color += CE_Shade(N, V, normalize(-u_LightDirection.xyz), u_LightColor.rgb, diffuseColor, specularColor, shininess);
   for (int i = 0; i < u_LightCounts.x && i < 16; ++i) {
@@ -239,7 +265,7 @@ vec3 CE_Shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 spe
 )";
   } else {
     suffix = end + R"(
-  o_Color = vec4(base.rgb + u_Emission.rgb, base.a);
+  o_Color = vec4(base.rgb + u_Emission.rgb * texture(u_Textures[4], v_TexCoord).rgb, base.a);
   o_EntityID = u_EntityID;
 }
 )";

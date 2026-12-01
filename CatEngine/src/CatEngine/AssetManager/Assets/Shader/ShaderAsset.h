@@ -18,7 +18,8 @@ namespace CatEngine {
 //     float Time;            // seconds since start-up
 //     vec2  ScreenPosition;  // gl_FragCoord.xy, in pixels
 //     vec3  WorldPosition;   // meshes only (0 for sprites)
-//     vec3  Normal;          // meshes only: the surface's world-space normal (0 for sprites)
+//     vec3  Normal;          // meshes only: the world-space normal, with the material's normal
+//                            // map applied (0 for sprites)
 //   };
 //   vec4 SampleMainTexture(vec2 uv); // the sprite's texture / the material's Base Color texture
 //
@@ -26,7 +27,8 @@ namespace CatEngine {
 //   Sprite      sprites (Sprite Renderer > Shader); the built-in sprite vertex stage, so they
 //               still batch and pick
 //   Lit Mesh    meshes, through a Material: Surface() gives the albedo, the engine lights it
-//               (the scene's lights, the material's roughness / metallic / emission)
+//               (the scene's lights, the material's roughness / metallic / emission and its
+//               normal, metallic-roughness, occlusion and emission maps)
 //   Unlit Mesh  meshes, through a Material: Surface() is the final colour
 // ---------------------------------------------------------------------------------------------
 enum class ShaderTarget : uint8_t { Sprite = 0, LitMesh, UnlitMesh };

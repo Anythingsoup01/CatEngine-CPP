@@ -27,9 +27,10 @@ struct ObjectData {
   int32_t EntityID;
   float Roughness;
   float Metallic;
-  float Padding;
+  float NormalStrength;
+  glm::vec4 MapParams; // x occlusion strength, y 1 if there's a normal map
 };
-static_assert(sizeof(ObjectData) == 192);
+static_assert(sizeof(ObjectData) == 208);
 
 struct GlobalsData {
   float Time;
@@ -54,6 +55,7 @@ static_assert(sizeof(LightingData) == 80 + 32 * LightEnvironment::kMaxPointLight
 struct Renderer3DData {
   Ref<Shader> MeshShader;
   Ref<Texture2D> WhiteTexture;
+  Ref<Texture2D> FlatNormalTexture; // (0.5, 0.5, 1): a normal map that changes nothing
   Ref<UniformBuffer> CameraBuffer;  // binding 0 (shared with 2D: whichever set it last)
   Ref<UniformBuffer> GlobalsBuffer; // binding 1 (u_Time, for custom shaders)
   Ref<UniformBuffer> ObjectBuffer;  // binding 3
@@ -90,6 +92,9 @@ void Renderer3D::Init() {
   s_Data->WhiteTexture = Texture2D::Create(spec);
   uint32_t white = 0xFFFFFFFF;
   s_Data->WhiteTexture->SetData(Buffer(&white, sizeof(uint32_t)));
+  s_Data->FlatNormalTexture = Texture2D::Create(spec);
+  const uint8_t flat[4] = {128, 128, 255, 255};
+  s_Data->FlatNormalTexture->SetData(Buffer(flat, sizeof(flat)));
 
   s_Data->CameraBuffer = UniformBuffer::Create(sizeof(CameraData), 0);
   s_Data->GlobalsBuffer = UniformBuffer::Create(sizeof(GlobalsData), 1);
@@ -145,9 +150,18 @@ SurfaceMaterial SurfaceMaterial::From(const Material &material) {
   surface.Metallic = material.Metallic;
   surface.Emission = material.EmissionColor * material.EmissionStrength;
   surface.TilingOffset = glm::vec4(material.Tiling, material.Offset);
-  if (material.BaseColorTexture && AssetManager::IsAssetHandleValid(material.BaseColorTexture) &&
-      AssetManager::GetAssetType(material.BaseColorTexture) == AssetType::Texture2D)
-    surface.Texture = AssetManager::GetAsset<Texture2D>(material.BaseColorTexture);
+  auto texture = [](AssetHandle handle) -> Ref<Texture2D> {
+    if (handle && AssetManager::IsAssetHandleValid(handle) && AssetManager::GetAssetType(handle) == AssetType::Texture2D)
+      return AssetManager::GetAsset<Texture2D>(handle);
+    return nullptr;
+  };
+  surface.Texture = texture(material.BaseColorTexture);
+  surface.NormalMap = texture(material.NormalMap);
+  surface.NormalStrength = material.NormalStrength;
+  surface.MetallicRoughnessMap = texture(material.MetallicRoughnessMap);
+  surface.OcclusionMap = texture(material.OcclusionMap);
+  surface.OcclusionStrength = material.OcclusionStrength;
+  surface.EmissionMap = texture(material.EmissionMap);
   // A mesh shader that has compiled (until then, or if it never does, the built-in lit one).
   if (material.Shader && AssetManager::IsAssetHandleValid(material.Shader) &&
       AssetManager::GetAssetType(material.Shader) == AssetType::Shader)
@@ -162,6 +176,13 @@ SurfaceMaterial SurfaceMaterial::From(const MeshMaterial &imported) {
   surface.Texture = imported.BaseColorTexture;
   surface.Roughness = imported.Roughness;
   surface.Metallic = imported.Metallic;
+  surface.NormalMap = imported.NormalTexture;
+  surface.NormalStrength = imported.NormalScale;
+  surface.MetallicRoughnessMap = imported.MetallicRoughnessTexture;
+  surface.OcclusionMap = imported.OcclusionTexture;
+  surface.OcclusionStrength = imported.OcclusionStrength;
+  surface.EmissionMap = imported.EmissiveTexture;
+  surface.Emission = imported.Emissive;
   return surface;
 }
 
@@ -181,9 +202,16 @@ void DrawSubMesh(const glm::mat4 &transform, const glm::mat4 &normal, Mesh &mesh
   object.EntityID = entityID;
   object.Roughness = surface.Roughness;
   object.Metallic = surface.Metallic;
+  object.NormalStrength = surface.NormalStrength;
+  object.MapParams = glm::vec4(surface.OcclusionStrength, surface.NormalMap ? 1.0f : 0.0f, 0.0f, 0.0f);
   s_Data->ObjectBuffer->SetData(&object, sizeof(object));
 
+  // Texture units: 0 base colour, 1 normal, 2 metallic / roughness, 3 occlusion, 4 emission.
   (surface.Texture ? surface.Texture : s_Data->WhiteTexture)->Bind(0);
+  (surface.NormalMap ? surface.NormalMap : s_Data->FlatNormalTexture)->Bind(1);
+  (surface.MetallicRoughnessMap ? surface.MetallicRoughnessMap : s_Data->WhiteTexture)->Bind(2);
+  (surface.OcclusionMap ? surface.OcclusionMap : s_Data->WhiteTexture)->Bind(3);
+  (surface.EmissionMap ? surface.EmissionMap : s_Data->WhiteTexture)->Bind(4);
   const Ref<Shader> &program = surface.Program && surface.Program->IsValid() ? surface.Program : s_Data->MeshShader;
   program->Bind();
   array->Bind();

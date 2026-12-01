@@ -50,6 +50,85 @@ Ref<Framebuffer> RenderMaterialPreview(const Material &material) {
   return s_Framebuffer;
 }
 
+// A texture map slot: its thumbnail (click to pick, or drop a texture on it), its name, and x to
+// clear it.
+bool MapSlot(const char *label, const char *tooltip, AssetHandle &handle) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  bool changed = false;
+  ImGui::PushID(label);
+  ImGuiDraw::PropertyLabel(label, tooltip);
+  const bool valid = handle && am->IsAssetHandleValid(handle) && am->GetAssetType(handle) == AssetType::Texture2D;
+  Ref<Texture2D> texture = valid ? AssetManager::GetAsset<Texture2D>(handle) : nullptr;
+  const float side = ImGui::GetFrameHeight() * 1.6f;
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1.0f, 1.0f));
+  bool open;
+  if (texture)
+    open = ImGui::ImageButton("##Thumb", (ImTextureID)(uint64_t)texture->GetImGuiTextureID(), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0));
+  else
+    open = ImGui::Button("##Thumb", ImVec2(side + 2.0f, side + 2.0f));
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
+  if (open)
+    ImGui::OpenPopup("##PickMap");
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Click to pick a texture, or drop one from the Assets panel");
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(p->Data);
+      size_t len = (size_t)p->DataSize;
+      if (len > 0 && raw[len - 1] == '\0')
+        --len;
+      uint64_t parsed = 0;
+      if (std::from_chars(raw, raw + len, parsed).ec == std::errc() && am->IsAssetHandleValid(parsed) &&
+          am->GetAssetType(parsed) == AssetType::Texture2D) {
+        handle = parsed;
+        changed = true;
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  ImGui::AlignTextToFramePadding();
+  if (valid)
+    ImGui::TextUnformatted(am->GetMetaData(handle).AssetName.c_str());
+  else
+    ImGui::TextDisabled(handle ? "Missing" : "None");
+  if (handle) {
+    if (ImGui::SmallButton("Clear")) {
+      handle = 0;
+      changed = true;
+    }
+  }
+  ImGui::EndGroup();
+
+  if (ImGui::BeginPopup("##PickMap")) {
+    if (ImGui::Selectable("None", handle == 0)) {
+      handle = 0;
+      changed = true;
+    }
+    std::vector<std::pair<std::string, AssetHandle>> textures;
+    for (const auto &[h, meta] : am->GetAssetRegistry())
+      if (meta.Type == AssetType::Texture2D)
+        textures.emplace_back(meta.AssetName, h);
+    std::sort(textures.begin(), textures.end());
+    if (!textures.empty())
+      ImGui::Separator();
+    for (const auto &[name, h] : textures) {
+      ImGui::PushID((int)(uint64_t)h);
+      if (ImGui::Selectable(name.c_str(), handle == h)) {
+        handle = h;
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 } // namespace
 
 void InspectorPanel::DrawMaterialAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
@@ -89,15 +168,31 @@ void InspectorPanel::DrawMaterialAsset(const Ref<Asset> &asset, const AssetHandl
 
   ImGui::SeparatorText("Surface");
   changed |= ImGuiDraw::ColorEdit4("Base Color", material->BaseColor);
-  changed |= DrawAssetSlot("Base Map", "The base colour texture (multiplied by Base Color)", material->BaseColorTexture,
-                           AssetType::Texture2D, {}, "None");
   changed |= ImGuiDraw::Vec1("Roughness", material->Roughness, 0.01f, 0.0f, 1.0f);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
     ImGui::SetTooltip("0: a mirror-sharp highlight; 1: a broad, dull one");
   changed |= ImGuiDraw::Vec1("Metallic", material->Metallic, 0.01f, 0.0f, 1.0f);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
     ImGui::SetTooltip("Metals reflect in their own colour and have no diffuse light");
+
+  ImGui::SeparatorText("Maps");
+  changed |= MapSlot("Base Color##Map", "Colour (rgb) and alpha, multiplied by Base Color", material->BaseColorTexture);
+  changed |= MapSlot("Normal", "Surface detail: a tangent-space normal map, OpenGL style (green up), as Blender and glTF "
+                               "write them", material->NormalMap);
+  if (material->NormalMap)
+    changed |= ImGuiDraw::Vec1("Normal Strength", material->NormalStrength, 0.01f, 0.0f, 4.0f);
+  changed |= MapSlot("Metallic / Roughness", "Green: roughness, blue: metallic (glTF and Blender's packing), "
+                                             "multiplied by the values above", material->MetallicRoughnessMap);
+  changed |= MapSlot("Occlusion", "Red: how much ambient light reaches each spot (crevices darker)", material->OcclusionMap);
+  if (material->OcclusionMap)
+    changed |= ImGuiDraw::Vec1("Occlusion Strength", material->OcclusionStrength, 0.01f, 0.0f, 1.0f);
+  changed |= MapSlot("Emission##Map", "Where it glows (rgb), multiplied by the Emission colour and strength",
+                     material->EmissionMap);
+
+  ImGui::SeparatorText("UVs");
   changed |= ImGuiDraw::Vec2("Tiling", material->Tiling, 0.05f);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("How many times every map repeats across the mesh's UVs");
   changed |= ImGuiDraw::Vec2("Offset", material->Offset, 0.01f);
 
   ImGui::SeparatorText("Emission");

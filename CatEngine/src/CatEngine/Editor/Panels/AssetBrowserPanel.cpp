@@ -6,6 +6,7 @@
 #include "CatEngine/Core/System.h"
 #include "CatEngine/Editor/EditorExtensions.h"
 #include "CatEngine/Renderer/Material.h"
+#include "CatEngine/Renderer/PolyMesh.h"
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManager.h"
@@ -519,6 +520,16 @@ void AssetBrowserPanel::DrawBackgroundContextMenu() {
         if (ImGui::MenuItem(ShaderTargetName(target)))
           if (AssetHandle shader = CreateNewShader(m_CurrentDirectory, "NewShader", target))
             EditorExtensions::OpenAsset(shader); // (in the Shader Editor, if that module is loaded)
+      ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Create Mesh")) {
+      // A primitive to model from: a .catmesh of its own, opened in the Mesh Editor.
+      for (int p = 1; p < (int)MeshPrimitive::Count; ++p)
+        if (ImGui::MenuItem(MeshLibrary::GetPrimitiveName((MeshPrimitive)p)))
+          if (AssetHandle mesh = CreateNewMesh(m_CurrentDirectory, MeshLibrary::GetPrimitiveName((MeshPrimitive)p),
+                                               (MeshPrimitive)p))
+            EditorExtensions::OpenAsset(mesh);
       ImGui::EndMenu();
     }
 

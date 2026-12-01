@@ -65,6 +65,15 @@ bool EditorExtensions::OpenAsset(AssetHandle handle) {
   return true;
 }
 
+bool EditorExtensions::OpenAsset(AssetHandle handle, AssetType type) {
+  CE_PROFILE_FUNCTION();
+  const AssetOpener *o = handle ? FindAssetOpener(type) : nullptr;
+  if (!o)
+    return false;
+  o->Open(handle);
+  return true;
+}
+
 void EditorExtensions::RegisterFileOpener(FileOpener opener) {
   CE_PROFILE_FUNCTION();
   Get().FileOpeners.push_back(std::move(opener));

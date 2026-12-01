@@ -22,7 +22,8 @@ layout(std140, binding = 3) uniform Object
 	int u_EntityID;
 	float u_Roughness;
 	float u_Metallic;
-	float u_ObjectPadding;
+	float u_NormalStrength;
+	vec4 u_MapParams; // x occlusion strength, y 1 if there's a normal map
 };
 
 layout(location = 0) out vec3 v_WorldPosition;

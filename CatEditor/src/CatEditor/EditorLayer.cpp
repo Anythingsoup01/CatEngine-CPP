@@ -2945,6 +2945,10 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   CE_PROFILE_FUNCTION();
   if (HandleScriptShortcut(e))
     return true;
+  // A module's editor has the keyboard (a code editor, the Mesh Editor): its keys are its own,
+  // not the scene's (Ctrl+Z, Ctrl+S, F, Delete...).
+  if (EditorExtensions::IsKeyboardCaptured())
+    return false;
 
   bool control = Input::IsKeyPressed(KeyCode::LeftControl) ||
                  Input::IsKeyPressed(KeyCode::RightControl);
@@ -3005,8 +3009,6 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   }
   case KeyCode::S: {
     // The code editors (Sources, Shader Editor) save their own file with Ctrl+S.
-    if (EditorExtensions::IsKeyboardCaptured())
-      break;
     if (control && shift) {
       SaveSceneAs();
       SaveProject();

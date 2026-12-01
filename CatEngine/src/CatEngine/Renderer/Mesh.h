@@ -32,6 +32,14 @@ struct MeshMaterial {
   Ref<Texture2D> BaseColorTexture; // owned by the mesh (embedded in a .glb, or beside the file)
   float Roughness = 0.6f;
   float Metallic = 0.0f;
+  // The rest of glTF's maps (see Material for what each holds).
+  Ref<Texture2D> NormalTexture;
+  float NormalScale = 1.0f;
+  Ref<Texture2D> MetallicRoughnessTexture;
+  Ref<Texture2D> OcclusionTexture;
+  float OcclusionStrength = 1.0f;
+  Ref<Texture2D> EmissiveTexture;
+  glm::vec3 Emissive{0.0f};
 };
 
 struct SubMesh {
@@ -63,6 +71,9 @@ public:
 
   // The vertices or indices changed: bounds again, and a new upload when next drawn.
   void MarkDirty();
+  // Everything replaced (the Mesh Editor's edits, shown live wherever the mesh is used).
+  void Assign(std::vector<MeshVertex> vertices, std::vector<uint32_t> indices, std::vector<SubMesh> submeshes,
+              std::vector<MeshMaterial> materials);
   // Smooth normals from the triangles (for files without them).
   void ComputeNormals();
 

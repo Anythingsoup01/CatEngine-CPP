@@ -249,7 +249,7 @@ void AssetTypes::RegisterBuiltins() {
     t.Type = AssetType::Mesh;
     t.Name = "Mesh";
     t.AssetExtension = ".catmeshasset";
-    t.SourceExtensions = {".gltf", ".glb", ".obj", ".blend"};
+    t.SourceExtensions = {".gltf", ".glb", ".obj", ".blend", ".catmesh"};
     t.EditorOwnsSource = false;
     t.Import = MeshImporter::ImportMesh;
     t.ConstImport = MeshImporter::ConstImportMesh;

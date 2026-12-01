@@ -11,6 +11,7 @@ src/CatEngine/Renderer/RenderCommand.cpp
 src/CatEngine/Renderer/Renderer.cpp
 src/CatEngine/Renderer/Renderer2D.cpp
 src/CatEngine/Renderer/Mesh.cpp
+src/CatEngine/Renderer/PolyMesh.cpp
 src/CatEngine/Renderer/Material.cpp
 src/CatEngine/Renderer/Renderer3D.cpp
 src/CatEngine/Renderer/ShaderGraph.cpp

@@ -4,6 +4,7 @@
 
 #include "CatEngine/Core/Buffer.h"
 #include "CatEngine/Project/Project.h"
+#include "CatEngine/Renderer/PolyMesh.h"
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
@@ -113,7 +114,17 @@ Ref<Mesh> LoadGltf(const std::filesystem::path &path, std::string &error) {
       mat.Metallic = pbr.metallic_factor;
       mat.Roughness = pbr.roughness_factor;
       mat.BaseColorTexture = GltfTexture(pbr.base_color_texture.texture, path.parent_path(), textures);
+      mat.MetallicRoughnessTexture = GltfTexture(pbr.metallic_roughness_texture.texture, path.parent_path(), textures);
     }
+    mat.NormalTexture = GltfTexture(src.normal_texture.texture, path.parent_path(), textures);
+    if (src.normal_texture.texture)
+      mat.NormalScale = src.normal_texture.scale;
+    mat.OcclusionTexture = GltfTexture(src.occlusion_texture.texture, path.parent_path(), textures);
+    if (src.occlusion_texture.texture)
+      mat.OcclusionStrength = src.occlusion_texture.scale;
+    mat.EmissiveTexture = GltfTexture(src.emissive_texture.texture, path.parent_path(), textures);
+    mat.Emissive = glm::make_vec3(src.emissive_factor) *
+                   (src.has_emissive_strength ? src.emissive_strength.emissive_strength : 1.0f);
     materials.push_back(std::move(mat));
   }
   const uint32_t defaultMaterial = (uint32_t)materials.size();
@@ -473,6 +484,13 @@ Ref<Mesh> MeshImporter::LoadFile(const std::filesystem::path &path, std::string 
     mesh = LoadObj(path, why);
   else if (ext == ".blend")
     mesh = LoadBlend(path, why);
+  else if (ext == ".catmesh") { // made in the Mesh Editor
+    PolyMesh poly;
+    if (PolyMesh::Load(path, poly))
+      mesh = poly.ToMesh();
+    else
+      why = "it couldn't be read";
+  }
   else
     why = "'" + ext + "' isn't a mesh format CatEngine reads";
   if (!mesh && error)
