@@ -34,6 +34,48 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::EndSeq;
   out << YAML::Key << "ShowAllGizmos" << YAML::Value << config.ShowAllGizmos;
   out << YAML::Key << "Renderer" << YAML::Value << RenderAPI::GetName(config.Renderer);
+  out << YAML::Key << "Graphics" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "AntiAliasing" << YAML::Value << config.Graphics.AntiAliasing;
+  out << YAML::Key << "ShadowDistance" << YAML::Value << config.Graphics.ShadowDistance;
+  out << YAML::Key << "ShadowResolution" << YAML::Value << config.Graphics.ShadowResolution;
+  out << YAML::EndMap;
+  {
+    const PhysicsSettings &ps = config.Physics;
+    out << YAML::Key << "Physics" << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "Backend2D" << YAML::Value << ps.Backend2D;
+    out << YAML::Key << "Backend3D" << YAML::Value << ps.Backend3D;
+    out << YAML::Key << "Gravity2D" << YAML::Value << ps.Gravity2D;
+    out << YAML::Key << "Gravity3D" << YAML::Value << ps.Gravity3D;
+    out << YAML::Key << "FixedTimeStep" << YAML::Value << ps.FixedTimeStep;
+    out << YAML::Key << "SubSteps2D" << YAML::Value << ps.SubSteps2D;
+    out << YAML::Key << "SubSteps3D" << YAML::Value << ps.SubSteps3D;
+    out << YAML::EndMap;
+  }
+  {
+    // The slots in use (up to the last named one), the matrix by row.
+    const LayerSettings &layers = config.Layers;
+    auto used = [](const std::array<std::string, LayerSettings::kCount> &names) {
+      int last = 0;
+      for (int i = 0; i < LayerSettings::kCount; ++i)
+        if (!names[i].empty())
+          last = i;
+      return last + 1;
+    };
+    out << YAML::Key << "Layers" << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "Interaction" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+    for (int i = 0; i < used(layers.Interaction); ++i)
+      out << layers.Interaction[i];
+    out << YAML::EndSeq;
+    out << YAML::Key << "Collides" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+    for (int i = 0; i < used(layers.Interaction); ++i)
+      out << layers.Collides[i];
+    out << YAML::EndSeq;
+    out << YAML::Key << "Render" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+    for (int i = 0; i < used(layers.Render); ++i)
+      out << layers.Render[i];
+    out << YAML::EndSeq;
+    out << YAML::EndMap;
+  }
   {
     const CodeEditorSettings &ce = config.CodeEditor;
     out << YAML::Key << "CodeEditor" << YAML::Value << YAML::BeginMap;
@@ -104,6 +146,41 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   }
 
   config.ShowAllGizmos = projectNode["ShowAllGizmos"].as<bool>(false);
+  if (auto layers = projectNode["Layers"]) {
+    LayerSettings &ls = config.Layers;
+    ls = LayerSettings();
+    if (auto names = layers["Interaction"])
+      for (size_t i = 0; i < names.size() && i < LayerSettings::kCount; ++i)
+        ls.Interaction[i] = names[i].as<std::string>("");
+    if (auto rows = layers["Collides"])
+      for (size_t i = 0; i < rows.size() && i < LayerSettings::kCount; ++i)
+        ls.Collides[i] = rows[i].as<uint32_t>(0xFFFFFFFFu);
+    if (auto names = layers["Render"])
+      for (size_t i = 0; i < names.size() && i < LayerSettings::kCount; ++i)
+        ls.Render[i] = names[i].as<std::string>("");
+    if (ls.Interaction[0].empty())
+      ls.Interaction[0] = "Default";
+    if (ls.Render[0].empty())
+      ls.Render[0] = "Default";
+  }
+  if (auto physics = projectNode["Physics"]) {
+    PhysicsSettings &ps = config.Physics;
+    const PhysicsSettings defaults;
+    ps.Backend2D = physics["Backend2D"].as<std::string>(defaults.Backend2D);
+    ps.Backend3D = physics["Backend3D"].as<std::string>(defaults.Backend3D);
+    ps.Gravity2D = physics["Gravity2D"].as<glm::vec2>(defaults.Gravity2D);
+    ps.Gravity3D = physics["Gravity3D"].as<glm::vec3>(defaults.Gravity3D);
+    ps.FixedTimeStep = std::clamp(physics["FixedTimeStep"].as<float>(defaults.FixedTimeStep), 1.0f / 1000.0f, 0.25f);
+    ps.SubSteps2D = std::clamp(physics["SubSteps2D"].as<int>(defaults.SubSteps2D), 1, 32);
+    ps.SubSteps3D = std::clamp(physics["SubSteps3D"].as<int>(defaults.SubSteps3D), 1, 32);
+  }
+  if (auto graphics = projectNode["Graphics"]) {
+    const GraphicsSettings defaults;
+    GraphicsSettings &gs = config.Graphics;
+    gs.AntiAliasing = std::clamp(graphics["AntiAliasing"].as<uint32_t>(defaults.AntiAliasing), 1u, 8u);
+    gs.ShadowDistance = std::clamp(graphics["ShadowDistance"].as<float>(defaults.ShadowDistance), 1.0f, 1000.0f);
+    gs.ShadowResolution = std::clamp(graphics["ShadowResolution"].as<uint32_t>(defaults.ShadowResolution), 512u, 8192u);
+  }
   if (auto renderer = projectNode["Renderer"]) {
     const RenderAPI::API api = RenderAPI::FromName(renderer.as<std::string>(""));
     if (api != RenderAPI::API::None)

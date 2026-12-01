@@ -85,13 +85,21 @@ void VulkanFramebuffer::Create() {
   CE_PROFILE_FUNCTION();
   VulkanContext &ctx = VulkanContext::Get();
   const uint32_t w = m_Specification.Width, h = m_Specification.Height;
+  // The most samples asked for that the GPU takes for every kind of attachment here.
+  const VkPhysicalDeviceLimits &limits = ctx.GetProperties().limits;
+  const VkSampleCountFlags allowed = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
+  uint32_t samples = 1;
+  while (samples * 2 <= std::min(m_Specification.Samples, 8u) && (allowed & (samples * 2)))
+    samples *= 2;
+  m_Specification.Samples = samples;
+  m_SampleCount = (VkSampleCountFlagBits)samples;
   for (const auto &attachment : m_Specification.Attachments.Attachments) {
     if (attachment.TextureFormat == FramebufferTextureFormat::DEPTH24STENCIL8) {
       const VkFormat depth = ctx.GetDepthFormat();
       VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
       if (depth != VK_FORMAT_D32_SFLOAT)
         aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
-      m_Depth = VulkanUtils::CreateImage(w, h, depth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, aspect);
+      m_Depth = VulkanUtils::CreateImage(w, h, depth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, aspect, m_SampleCount);
       continue;
     }
     const VkFormat format = ToVulkan(attachment.TextureFormat);
@@ -102,6 +110,10 @@ void VulkanFramebuffer::Create() {
                                                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                                 VK_IMAGE_ASPECT_COLOR_BIT));
+    if (samples > 1)
+      m_Multisampled.push_back(VulkanUtils::CreateImage(w, h, format,
+                                                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                                        VK_IMAGE_ASPECT_COLOR_BIT, m_SampleCount));
   }
   CE_ASSERT(m_Colors.size() <= 4);
   m_ImGuiSets.assign(m_Colors.size(), VK_NULL_HANDLE);
@@ -124,6 +136,9 @@ void VulkanFramebuffer::Destroy() {
     VulkanUtils::DestroyImageDeferred(img);
   }
   m_Colors.clear();
+  for (VulkanImage &img : m_Multisampled)
+    VulkanUtils::DestroyImageDeferred(img);
+  m_Multisampled.clear();
   VulkanUtils::DestroyImageDeferred(m_Depth);
 }
 
@@ -166,6 +181,17 @@ void VulkanFramebuffer::Resize(uint32_t width, uint32_t height) {
   ctx.OnFramebufferInvalidated(this); // (OpenGL's resize leaves no framebuffer bound, too)
   m_Specification.Width = width;
   m_Specification.Height = height;
+  Destroy();
+  Create();
+}
+
+void VulkanFramebuffer::SetSamples(uint32_t samples) {
+  CE_PROFILE_FUNCTION();
+  samples = std::max(1u, samples);
+  if (samples == m_Specification.Samples)
+    return;
+  VulkanContext::Get().OnFramebufferInvalidated(this);
+  m_Specification.Samples = samples;
   Destroy();
   Create();
 }

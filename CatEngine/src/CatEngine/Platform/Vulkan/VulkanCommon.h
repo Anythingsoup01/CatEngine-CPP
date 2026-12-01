@@ -33,6 +33,7 @@ struct VulkanImage {
   VkExtent2D Extent{0, 0};
   VkImageAspectFlags Aspect = VK_IMAGE_ASPECT_COLOR_BIT;
   VkImageLayout Layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  VkSampleCountFlagBits Samples = VK_SAMPLE_COUNT_1_BIT;
 
   bool IsValid() const { return Image != VK_NULL_HANDLE; }
 };
@@ -40,7 +41,7 @@ struct VulkanImage {
 namespace VulkanUtils {
 
 VulkanImage CreateImage(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage,
-                        VkImageAspectFlags aspect);
+                        VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 // Destroyed once the frames using it are done.
 void DestroyImageDeferred(VulkanImage &image);
 // Records a barrier moving `image` to `layout` (nothing if it's already there).

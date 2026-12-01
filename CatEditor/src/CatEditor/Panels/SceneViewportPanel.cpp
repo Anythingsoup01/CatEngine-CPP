@@ -1,5 +1,7 @@
 #include "SceneViewportPanel.h"
 
+#include "CatEngine/Project/Project.h"
+
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -244,6 +246,16 @@ SceneViewportPanel::SceneViewportPanel(const FramebufferSpecification &spec) {
 bool SceneViewportPanel::FramebufferResized() {
   CE_PROFILE_FUNCTION();
   m_Scene->OnViewportResize(m_PanelWidth, m_PanelHeight);
+
+  // The project's anti-aliasing (Settings > Graphics). (Asked once per change: the framebuffer
+  // may settle on fewer samples than asked, where the GPU allows fewer.)
+  if (Project::GetActive()) {
+    const uint32_t samples = Project::GetConfig().Graphics.AntiAliasing;
+    if (samples != m_Samples) {
+      m_Samples = samples;
+      m_Framebuffer->SetSamples(samples);
+    }
+  }
 
   if (FramebufferSpecification spec = m_Framebuffer->GetSpecification();
       m_PanelWidth > 0 &&

@@ -34,8 +34,11 @@ struct TagComponent {
   ~TagComponent() = default;
 };
 
+// The object's layers: its interaction layer (a name from Project Settings > Layers: what it is
+// to physics) and the render layers it's on (which cameras draw it: their Culling Mask).
 struct LayerComponent {
-  std::string Layer;
+  std::string Layer;              // interaction layer ("" or "Default": the first)
+  uint32_t RenderLayers = 1u;     // bit per render layer (bit 0: Default)
 
   bool RuntimeDirty = false;
   bool EditDirty = false;

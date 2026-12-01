@@ -59,6 +59,77 @@ CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyLinearImpulse, void, uint64_t, CatEngine::
 CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyLinearImpulseToCenter, void, uint64_t,
                      CatEngine::Vector2 *, bool);
 
+// Physics: the engines (switching while running, ones written in scripts), gravity, rays.
+CE_ADD_INTERNAL_CALL(Physics_RegisterEngine, bool, const char *, void *);
+CE_ADD_INTERNAL_CALL(Physics_UnregisterEngine, void, const char *);
+CE_ADD_INTERNAL_CALL(Physics_SetEngine, bool, int32_t, const char *);
+CE_ADD_INTERNAL_CALL(Physics_GetEngine, const char *, int32_t);
+CE_ADD_INTERNAL_CALL(Physics_SetGravity, void, int32_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(Physics_GetGravity, void, int32_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(Physics_RayCast, bool, int32_t, CatEngine::Vector3 *, CatEngine::Vector3 *, uint64_t *, CatEngine::Vector3 *,
+                     CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyForce, void, uint64_t, CatEngine::Vector3 *, CatEngine::Vector3 *, bool);
+CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyImpulse, void, uint64_t, CatEngine::Vector3 *, CatEngine::Vector3 *, bool);
+CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyTorque, void, uint64_t, CatEngine::Vector3 *, bool);
+CE_ADD_INTERNAL_CALL(Rigidbody3D_SetVelocity, void, uint64_t, CatEngine::Vector3 *, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(Rigidbody3D_GetVelocity, void, uint64_t, CatEngine::Vector3 *, CatEngine::Vector3 *);
+
+// The 3D colliders' properties.
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetSize, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetSize, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetRotation, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetRotation, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_GetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(BoxCollider3D_SetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_GetRadius, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_SetRadius, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_GetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_SetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_GetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_SetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_GetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_SetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_GetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_SetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_GetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(SphereCollider3D_SetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetRadius, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetRadius, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetHalfHeight, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetHalfHeight, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_GetConvex, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_SetConvex, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_GetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_SetOffset, void, uint64_t, CatEngine::Vector3 *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_GetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_SetIsTrigger, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_GetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_SetDensity, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_GetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_SetFriction, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_GetRestitution, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(MeshCollider3D_SetRestitution, void, uint64_t, float *);
+
+
+
 // BoxCollider2D Internal Calls
 CE_ADD_INTERNAL_CALL(BoxCollider2D_GetOffset, void, uint64_t, CatEngine::Vector2*)
 CE_ADD_INTERNAL_CALL(BoxCollider2D_SetOffset, void, uint64_t, CatEngine::Vector2*)

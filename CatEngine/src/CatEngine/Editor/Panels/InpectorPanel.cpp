@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "InpectorPanel.h"
+#include "CatEngine/Physics/Physics.h"
 
 #include "AtlasEditorPanel.h"
 #include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
@@ -140,6 +141,8 @@ void AddComponentWithDependencies(Entity e) {
   } else if constexpr (std::is_same_v<T, BoxCollider2DComponent> ||
                        std::is_same_v<T, CircleCollider2DComponent>) {
     EnsureComponent<Rigidbody2DComponent>(e); // colliders need a body to exist in the simulation
+  } else if constexpr (std::is_base_of_v<Collider3DMaterial, T>) {
+    EnsureComponent<Rigidbody3DComponent>(e);
   }
 
   EnsureComponent<T>(e);
@@ -272,7 +275,8 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
         m_EntitySelection.HasComponent<PointLightComponent>() ||
         m_EntitySelection.HasComponent<Rigidbody2DComponent>() ||
         m_EntitySelection.HasComponent<BoxCollider2DComponent>() ||
-        m_EntitySelection.HasComponent<CircleCollider2DComponent>();
+        m_EntitySelection.HasComponent<CircleCollider2DComponent>() ||
+        m_EntitySelection.HasComponent<Rigidbody3DComponent>();
 
       float lineHeight =
         GImGui->Font->LegacySize + GImGui->Style.FramePadding.y * 2.0f;
@@ -599,18 +603,39 @@ void InspectorPanel::DrawComponents(Entity selection, bool locked) {
     ImGui::TableSetColumnIndex(1);
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Layer");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Its interaction layer: what it collides with (Project Settings > Layers)");
     ImGui::SameLine(0.0f, 6.0f);
-    char layerBuffer[256] = {};
-    std::snprintf(layerBuffer, sizeof(layerBuffer), "%s", layerComponent.Layer.c_str());
+    // The project's interaction layers (an unknown name stays shown until it's changed).
+    LayerSettings &layers = Project::GetConfig().Layers;
+    const int current = layers.InteractionIndex(layerComponent.Layer);
+    const std::string shown = current >= 0 ? layers.Interaction[current] : layerComponent.Layer + " (not a layer)";
+    bool layerChanged = false;
     ImGui::SetNextItemWidth(-1.0f);
-    if (ImGui::InputText("##L", layerBuffer, sizeof(layerBuffer))) {
-      layerComponent.Layer = layerBuffer;
+    if (ImGui::BeginCombo("##L", shown.c_str())) {
+      for (int i = 0; i < LayerSettings::kCount; ++i)
+        if (!layers.Interaction[i].empty() && ImGui::Selectable(layers.Interaction[i].c_str(), i == current)) {
+          layerComponent.Layer = i == 0 ? std::string() : layers.Interaction[i];
+          layerChanged = true;
+        }
+      ImGui::EndCombo();
+    }
+    ImGui::EndTable();
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Render Layers");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Which cameras draw it (their Culling Mask; Project Settings > Layers)");
+    ImGui::SameLine(0.0f, 6.0f);
+    layerChanged |= ImGuiDraw::LayerMask("##RenderLayers", layerComponent.RenderLayers, layers.Render.data(), LayerSettings::kCount);
+    if (layerChanged) {
       layerComponent.EditDirty = true;
+      layerComponent.RuntimeDirty = true;
       if (PrefabManager::TracksOverrides(selection))
         layerComponent.PrefabDirty = true;
+      if (selection.HasComponent<Rigidbody2DComponent>() || selection.HasComponent<Rigidbody3DComponent>())
+        Physics::Get().EnableCollider(selection, true); // (while playing: the body takes its new layer)
     }
-
-    ImGui::EndTable();
   }
 
   bool removePrefabComponent = false;
@@ -1552,6 +1577,11 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     component(std::type_identity<MeshRendererComponent>{}, "Mesh Renderer", "3D", noRenderer);
     component(std::type_identity<DirectionalLightComponent>{}, "Directional Light", "3D");
     component(std::type_identity<PointLightComponent>{}, "Point Light", "3D");
+    component(std::type_identity<Rigidbody3DComponent>{}, "Rigidbody 3D", "3D");
+    component(std::type_identity<BoxCollider3DComponent>{}, "Box Collider 3D", "3D");
+    component(std::type_identity<SphereCollider3DComponent>{}, "Sphere Collider 3D", "3D");
+    component(std::type_identity<CapsuleCollider3DComponent>{}, "Capsule Collider 3D", "3D");
+    component(std::type_identity<MeshCollider3DComponent>{}, "Mesh Collider 3D", "3D");
   }
   if (!hasWorld2D) {
     component(std::type_identity<CanvasComponent>{}, "Canvas", "UI");

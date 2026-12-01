@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "DrawComponents.h"
+#include "CatEngine/Project/Project.h"
 #include "CatEngine/Editor/EditorExtensions.h"
 #include "CatEngine/Renderer/Mesh.h"
 
@@ -465,6 +466,11 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"Rigidbody2D", DrawRigidbody2DComponent, HasComponentOf<Rigidbody2DComponent>},
       {"BoxCollider2D", DrawBoxCollider2DComponent, HasComponentOf<BoxCollider2DComponent>},
       {"CircleCollider2D", DrawCircleCollider2DComponent, HasComponentOf<CircleCollider2DComponent>},
+      {"Rigidbody3D", DrawRigidbody3DComponent, HasComponentOf<Rigidbody3DComponent>},
+      {"BoxCollider3D", DrawBoxCollider3DComponent, HasComponentOf<BoxCollider3DComponent>},
+      {"SphereCollider3D", DrawSphereCollider3DComponent, HasComponentOf<SphereCollider3DComponent>},
+      {"CapsuleCollider3D", DrawCapsuleCollider3DComponent, HasComponentOf<CapsuleCollider3DComponent>},
+      {"MeshCollider3D", DrawMeshCollider3DComponent, HasComponentOf<MeshCollider3DComponent>},
       {"Scripts", DrawScriptComponent, HasComponentOf<ScriptComponentContainer>},
   };
   return s_Drawers;
@@ -1987,6 +1993,8 @@ bool DrawCameraComponent(Entity selection) {
     }
     if (component.ClearMode == CameraClearMode::SolidColor)
       if (ImGuiDraw::ColorEdit4("Background", component.BackgroundColor)) edited = true;
+    ImGuiDraw::PropertyLabel("Culling Mask", "The render layers it draws (Project Settings > Layers)");
+    edited |= ImGuiDraw::LayerMask("##CullingMask", component.CullingMask, Project::GetConfig().Layers.Render.data(), LayerSettings::kCount);
 
     ImGui::TreePop();
   }
@@ -2019,6 +2027,142 @@ bool DrawRigidbody2DComponent(Entity selection) {
   }
 
   return FinishComponent(selection, component, edited, header, "Rigidbody2D");
+}
+
+// ---- 3D physics ------------------------------------------------------------------------------------
+
+bool DrawRigidbody3DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<Rigidbody3DComponent>())
+    return false;
+  auto &component = selection.GetComponent<Rigidbody3DComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Rigidbody3D", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    static std::vector<const char *> bodyTypes = {"Static", "Kinematic", "Dynamic"};
+    int type = (int)component.Type;
+    if (DrawEnumCombo("Body Type", type, bodyTypes)) {
+      component.Type = (Rigidbody3DComponent::BodyType)type;
+      edited = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Static: never moves. Kinematic: moved by code, pushes others. Dynamic: simulated");
+    edited |= ImGuiDraw::Vec1("Gravity Scale", component.GravityScale, 0.01f, -10.0f, 10.0f);
+    edited |= ImGuiDraw::Vec1("Linear Damping", component.LinearDamping, 0.01f, 0.0f, 10.0f);
+    edited |= ImGuiDraw::Vec1("Angular Damping", component.AngularDamping, 0.01f, 0.0f, 10.0f);
+    edited |= ImGuiDraw::CheckBox("Fixed Rotation", component.FixedRotation);
+    edited |= ImGuiDraw::CheckBox("Continuous", component.Continuous);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("For fast things (bullets): checked between steps so it can't pass through thin walls");
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("Its colliders (Box, Sphere, Capsule, Mesh Collider 3D) give it its shape and mass.");
+    ImGui::PopTextWrapPos();
+    ImGui::TreePop();
+  }
+  if (edited)
+    component.RuntimeDirty = true; // (while playing: the body is rebuilt with it)
+  return FinishComponent(selection, component, edited, header, "Rigidbody3D");
+}
+
+namespace {
+// What every 3D collider shows: trigger, offset, and its material.
+bool DrawColliderMaterial(Collider3DMaterial &c) {
+  bool edited = ImGuiDraw::CheckBox("Is Trigger", c.IsTrigger);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Reports overlaps (OnTriggerEnter / Exit) instead of colliding");
+  edited |= ImGuiDraw::Vec3("Offset", c.Offset, 0.01f);
+  edited |= ImGuiDraw::Vec1("Density", c.Density, 0.01f, 0.0f, 1000.0f);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Mass per cubic metre (with the shape's volume, its mass)");
+  edited |= ImGuiDraw::Vec1("Friction", c.Friction, 0.01f, 0.0f, 2.0f);
+  edited |= ImGuiDraw::Vec1("Restitution", c.Restitution, 0.01f, 0.0f, 1.0f);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Bounciness: 0 none, 1 bounces back as fast as it came");
+  return edited;
+}
+} // namespace
+
+bool DrawBoxCollider3DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<BoxCollider3DComponent>())
+    return false;
+  auto &component = selection.GetComponent<BoxCollider3DComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "BoxCollider3D", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::Vec3("Size", component.Size, 0.01f, 0.001f, 10000.0f);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Half its width, height and depth (0.5: a unit cube), times the object's scale");
+    edited |= ImGuiDraw::Vec3("Rotation", component.Rotation, 0.5f);
+    edited |= DrawColliderMaterial(component);
+    ImGui::TreePop();
+  }
+  if (edited)
+    component.RuntimeDirty = true;
+  return FinishComponent(selection, component, edited, header, "BoxCollider3D");
+}
+
+bool DrawSphereCollider3DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<SphereCollider3DComponent>())
+    return false;
+  auto &component = selection.GetComponent<SphereCollider3DComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "SphereCollider3D", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::Vec1("Radius", component.Radius, 0.01f, 0.001f, 10000.0f);
+    edited |= DrawColliderMaterial(component);
+    ImGui::TreePop();
+  }
+  if (edited)
+    component.RuntimeDirty = true;
+  return FinishComponent(selection, component, edited, header, "SphereCollider3D");
+}
+
+bool DrawCapsuleCollider3DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<CapsuleCollider3DComponent>())
+    return false;
+  auto &component = selection.GetComponent<CapsuleCollider3DComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "CapsuleCollider3D", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::Vec1("Radius", component.Radius, 0.01f, 0.001f, 10000.0f);
+    edited |= ImGuiDraw::Vec1("Half Height", component.HalfHeight, 0.01f, 0.0f, 10000.0f);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Half the distance between the end caps' centres, along the object's up (y)");
+    edited |= DrawColliderMaterial(component);
+    ImGui::TreePop();
+  }
+  if (edited)
+    component.RuntimeDirty = true;
+  return FinishComponent(selection, component, edited, header, "CapsuleCollider3D");
+}
+
+bool DrawMeshCollider3DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<MeshCollider3DComponent>())
+    return false;
+  auto &component = selection.GetComponent<MeshCollider3DComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "MeshCollider3D", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= DrawAssetSlot("Mesh", "The shape's mesh; empty: the Mesh Renderer's", component.Mesh, AssetType::Mesh, {}, "Mesh Renderer's");
+    edited |= ImGuiDraw::CheckBox("Convex", component.Convex);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Its convex hull (works on any body). Off: its exact triangles, for static bodies only\n"
+                        "(a moving body uses the hull anyway)");
+    edited |= DrawColliderMaterial(component);
+    ImGui::TreePop();
+  }
+  if (edited)
+    component.RuntimeDirty = true;
+  return FinishComponent(selection, component, edited, header, "MeshCollider3D");
 }
 
 bool DrawBoxCollider2DComponent(Entity selection) {

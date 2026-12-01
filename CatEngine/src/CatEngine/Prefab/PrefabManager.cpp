@@ -58,6 +58,11 @@ using PrefabComponents = ComponentGroup<
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
+    Rigidbody3DComponent,
+    BoxCollider3DComponent,
+    SphereCollider3DComponent,
+    CapsuleCollider3DComponent,
+    MeshCollider3DComponent,
     ScriptComponentContainer,
     RectTransformComponent,
     CanvasComponent,
@@ -332,6 +337,11 @@ void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, s
   AddIfDirty<Rigidbody2DComponent>(entity, outDirty, "Rigidbody 2D");
   AddIfDirty<BoxCollider2DComponent>(entity, outDirty, "Box Collider 2D");
   AddIfDirty<CircleCollider2DComponent>(entity, outDirty, "Circle Collider 2D");
+  AddIfDirty<Rigidbody3DComponent>(entity, outDirty, "Rigidbody 3D");
+  AddIfDirty<BoxCollider3DComponent>(entity, outDirty, "Box Collider 3D");
+  AddIfDirty<SphereCollider3DComponent>(entity, outDirty, "Sphere Collider 3D");
+  AddIfDirty<CapsuleCollider3DComponent>(entity, outDirty, "Capsule Collider 3D");
+  AddIfDirty<MeshCollider3DComponent>(entity, outDirty, "Mesh Collider 3D");
   AddIfDirty<TagComponent>(entity, outDirty, "Tag");
   AddIfDirty<LayerComponent>(entity, outDirty, "Layer");
 

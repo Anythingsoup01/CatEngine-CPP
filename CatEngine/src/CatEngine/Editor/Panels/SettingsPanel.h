@@ -31,6 +31,8 @@ public:
 private:
   void DrawSceneViewPage();
   void DrawGraphicsPage();
+  void DrawPhysicsPage();
+  void DrawLayersPage();
   void DrawModulesPage();
   void DrawFontsPage();
   // One font row; returns true when the choice changed.

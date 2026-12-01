@@ -18,7 +18,7 @@ public:
   Object() = default;
   Object(uint64_t entityID) : m_EntityID(entityID) {}
 
-  Object FindObjectByName(const std::string &name);
+  Object FindObjectByName(const std::string &name) { return Object_FindObjectByName(name.c_str()); }
 
   Transform transform() { return Transform{m_EntityID}; }
 
@@ -26,6 +26,7 @@ public:
 
   Layer layer() { return Layer{m_EntityID}; }
 
+  // For the engine's components (AllComponents.h defines them, one per component).
   template <typename T> bool HasComponent();
   template <typename T> T GetComponent();
 

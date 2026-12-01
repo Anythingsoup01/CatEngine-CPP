@@ -70,6 +70,7 @@ private:
 
 private:
   Ref<Framebuffer> m_Framebuffer;
+  uint32_t m_Samples = 1; // the anti-aliasing last asked of it
   Ref<Scene> m_Scene;
 
   bool m_IsActive = true;

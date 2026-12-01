@@ -772,7 +772,11 @@ void VulkanContext::EnsureRendering() {
     return;
   VulkanFramebuffer *target = Target();
   std::vector<VkRenderingAttachmentInfo> colors;
-  for (VulkanImage &img : target->GetColorImages()) {
+  auto &drawn = target->GetRenderImages();
+  auto &resolved = target->GetColorImages();
+  const bool multisampled = &drawn != &resolved;
+  for (size_t i = 0; i < drawn.size(); ++i) {
+    VulkanImage &img = drawn[i];
     const bool fresh = img.Layout == VK_IMAGE_LAYOUT_UNDEFINED;
     VulkanUtils::Transition(m_Cmd, img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -780,6 +784,13 @@ void VulkanContext::EnsureRendering() {
     a.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     a.loadOp = fresh ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    if (multisampled) {
+      // Resolved as the rendering ends (integer ones, the entity ids, take one sample).
+      VulkanUtils::Transition(m_Cmd, resolved[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+      a.resolveMode = VulkanUtils::IsIntegerFormat(img.Format) ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : VK_RESOLVE_MODE_AVERAGE_BIT;
+      a.resolveImageView = resolved[i].View;
+      a.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }
     colors.push_back(a);
   }
   VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -835,7 +846,7 @@ void VulkanContext::Clear(const glm::vec4 &color, const VkRect2D *rect) {
   EnsureRendering();
   VulkanFramebuffer *target = m_RenderingTarget;
   std::vector<VkClearAttachment> clears;
-  auto &images = target->GetColorImages();
+  auto &images = target->GetRenderImages();
   for (uint32_t i = 0; i < images.size(); ++i) {
     VkClearAttachment c{VK_IMAGE_ASPECT_COLOR_BIT, i, {}};
     if (VulkanUtils::IsIntegerFormat(images[i].Format))
@@ -895,15 +906,17 @@ void VulkanContext::ClearColorAttachment(VulkanFramebuffer *framebuffer, uint32_
     return;
   }
   RecordOutsideRendering([&](VkCommandBuffer cmd) {
-    VulkanImage &img = images[index];
-    VulkanUtils::Transition(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkClearColorValue clear{};
-    if (VulkanUtils::IsIntegerFormat(img.Format))
-      clear.int32[0] = clear.int32[1] = clear.int32[2] = clear.int32[3] = value;
-    else
-      clear = {{(float)value, (float)value, (float)value, (float)value}};
-    VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(cmd, img.Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
+    // (multisampled: what's drawn into, and what it's resolved into)
+    for (VulkanImage *img : {&framebuffer->GetRenderImages()[index], &images[index]}) {
+      VulkanUtils::Transition(cmd, *img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+      VkClearColorValue clear{};
+      if (VulkanUtils::IsIntegerFormat(img->Format))
+        clear.int32[0] = clear.int32[1] = clear.int32[2] = clear.int32[3] = value;
+      else
+        clear = {{(float)value, (float)value, (float)value, (float)value}};
+      VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdClearColorImage(cmd, img->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
+    }
   });
 }
 
@@ -936,7 +949,8 @@ size_t VulkanContext::PipelineKeyHash::operator()(const PipelineKey &k) const {
   size_t h = std::hash<const void *>()(k.Shader) ^ (k.VertexLayout * 1099511628211ull);
   for (uint32_t i = 0; i < k.ColorCount; ++i)
     h = h * 31 + (size_t)k.ColorFormats[i];
-  return h * 31 + (size_t)k.DepthFormat * 7 + (k.Lines ? 3 : 0) + (k.DepthTest ? 5 : 0) + (k.DepthWrite ? 11 : 0);
+  return h * 31 + (size_t)k.DepthFormat * 7 + (size_t)k.Samples * 13 + (k.Lines ? 3 : 0) + (k.DepthTest ? 5 : 0) +
+         (k.DepthWrite ? 11 : 0);
 }
 
 VkPipeline VulkanContext::GetPipeline(bool lines) {
@@ -948,6 +962,7 @@ VkPipeline VulkanContext::GetPipeline(bool lines) {
   key.ColorCount = (uint32_t)std::min<size_t>(colors.size(), 4);
   for (uint32_t i = 0; i < key.ColorCount; ++i)
     key.ColorFormats[i] = colors[i].Format;
+  key.Samples = target->GetSamples();
   key.DepthFormat = target->GetDepthImage() ? target->GetDepthImage()->Format : VK_FORMAT_UNDEFINED;
   key.Lines = lines;
   key.DepthTest = m_DepthTest && key.DepthFormat != VK_FORMAT_UNDEFINED;
@@ -988,7 +1003,7 @@ VkPipeline VulkanContext::GetPipeline(bool lines) {
   raster.depthClampEnable = m_DepthClipControl ? VK_FALSE : VK_FALSE;
 
   VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-  multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+  multisample.rasterizationSamples = key.Samples;
 
   VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
   depth.depthTestEnable = key.DepthTest;
@@ -1357,19 +1372,21 @@ void VulkanContext::PresentNow(const glm::vec4 &clearColor, const std::function<
 
 namespace VulkanUtils {
 
-VulkanImage CreateImage(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect) {
+VulkanImage CreateImage(uint32_t width, uint32_t height, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect,
+                        VkSampleCountFlagBits samples) {
   VulkanContext &ctx = VulkanContext::Get();
   VulkanImage img;
   img.Format = format;
   img.Extent = {width, height};
   img.Aspect = aspect;
+  img.Samples = samples;
   VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
   info.imageType = VK_IMAGE_TYPE_2D;
   info.format = format;
   info.extent = {width, height, 1};
   info.mipLevels = 1;
   info.arrayLayers = 1;
-  info.samples = VK_SAMPLE_COUNT_1_BIT;
+  info.samples = samples;
   info.tiling = VK_IMAGE_TILING_OPTIMAL;
   info.usage = usage;
   info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;

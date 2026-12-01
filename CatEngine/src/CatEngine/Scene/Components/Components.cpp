@@ -21,6 +21,11 @@ namespace CatEngine
     REGISTER_COMPONENT_TYPE(BoxCollider2DComponent);
     REGISTER_COMPONENT_TYPE(CircleCollider2DComponent);
     REGISTER_COMPONENT_TYPE(Rigidbody2DComponent);
+    REGISTER_COMPONENT_TYPE(Rigidbody3DComponent);
+    REGISTER_COMPONENT_TYPE(BoxCollider3DComponent);
+    REGISTER_COMPONENT_TYPE(SphereCollider3DComponent);
+    REGISTER_COMPONENT_TYPE(CapsuleCollider3DComponent);
+    REGISTER_COMPONENT_TYPE(MeshCollider3DComponent);
     REGISTER_COMPONENT_TYPE(ScriptComponent);
 
 }

@@ -44,6 +44,9 @@ struct CameraComponent {
   CameraClearMode ClearMode = CameraClearMode::SolidColor;
   glm::vec4 BackgroundColor{0.1f, 0.1f, 0.1f, 1.0f};
 
+  // The render layers it draws (bit per layer, Project Settings > Layers).
+  uint32_t CullingMask = 0xFFFFFFFFu;
+
   bool RuntimeDirty = false;
   bool EditDirty = false;
   bool PrefabDirty = false;

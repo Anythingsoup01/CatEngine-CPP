@@ -13,7 +13,8 @@
 #include "ScriptEngine.h"
 #include "EditorScripting.h"
 
-#include "CatEngine/Physics/Physics2D.h"
+#include "CatEngine/Physics/Physics.h"
+#include "CatEngine/Project/Project.h"
 
 #include "CatEngine/Scene/Components/Components.h"
 
@@ -172,7 +173,10 @@ static void Object_SetLayer(UUID entityID, const char *value) {
   if (!entity.HasComponent<LayerComponent>())
     return;
 
-  entity.GetComponent<LayerComponent>().Layer = value;
+  entity.GetComponent<LayerComponent>().Layer = value ? value : "";
+  // (a body takes its new interaction layer)
+  if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>())
+    Physics::Get().EnableCollider(entity, true);
 }
 
 static const char *Object_GetTag(UUID entityID) {
@@ -333,27 +337,157 @@ static void Rigidbody2D_ApplyForce(UUID entityID, glm::vec2 *impulse,
                                    glm::vec2 *point, bool wake) {
   CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
-  Physics2D::Get().ApplyForce(entity, *impulse, *point, wake);
+  const glm::vec3 at(*point, 0.0f);
+  Physics::Get().ApplyForce(entity, glm::vec3(*impulse, 0.0f), &at, wake);
 }
 static void Rigidbody2D_ApplyForceToCenter(UUID entityID, glm::vec2 *impulse,
                                            bool wake) {
   CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
-  Physics2D::Get().ApplyForceToCenter(entity, *impulse, wake);
+  Physics::Get().ApplyForce(entity, glm::vec3(*impulse, 0.0f), nullptr, wake);
 }
 static void Rigidbody2D_ApplyLinearImpulse(UUID entityID, glm::vec2 *impulse,
                                            glm::vec2 *point, bool wake) {
   CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
-  Physics2D::Get().ApplyLinearImpulse(entity, *impulse, *point, wake);
+  const glm::vec3 at(*point, 0.0f);
+  Physics::Get().ApplyImpulse(entity, glm::vec3(*impulse, 0.0f), &at, wake);
 }
 static void Rigidbody2D_ApplyLinearImpulseToCenter(UUID entityID,
                                                    glm::vec2 *impulse,
                                                    bool wake) {
   CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
-  Physics2D::Get().ApplyLinearImpulseToCenter(entity, *impulse, wake);
+  Physics::Get().ApplyImpulse(entity, glm::vec3(*impulse, 0.0f), nullptr, wake);
 }
+
+#pragma endregion
+
+#pragma region Physics
+
+// The physics engines: switching while running, and engines written in scripts.
+static bool Physics_RegisterEngine(const char *name, void *backend) {
+  CE_PROFILE_FUNCTION();
+  return name && PhysicsBackends::Register(name, static_cast<CatPhysics::Backend *>(backend));
+}
+static void Physics_UnregisterEngine(const char *name) {
+  CE_PROFILE_FUNCTION();
+  if (!name)
+    return;
+  // (a world running on it moves to the project's engine first)
+  for (CatPhysics::Dimension d : {CatPhysics::Dimension::Two, CatPhysics::Dimension::Three})
+    if (Physics::Get().GetBackend(d) == name) {
+      const PhysicsSettings &settings = Project::GetConfig().Physics;
+      Physics::Get().SwitchBackend(d, d == CatPhysics::Dimension::Two ? settings.Backend2D : settings.Backend3D);
+    }
+  PhysicsBackends::Unregister(name);
+}
+static bool Physics_SetEngine(int32_t dimension, const char *name) {
+  CE_PROFILE_FUNCTION();
+  return name && Physics::Get().SwitchBackend(dimension == 2 ? CatPhysics::Dimension::Two : CatPhysics::Dimension::Three, name);
+}
+static const char *Physics_GetEngine(int32_t dimension) {
+  CE_PROFILE_FUNCTION();
+  return Physics::Get().GetBackend(dimension == 2 ? CatPhysics::Dimension::Two : CatPhysics::Dimension::Three).c_str();
+}
+static void Physics_SetGravity(int32_t dimension, glm::vec3 *gravity) {
+  CE_PROFILE_FUNCTION();
+  Physics::Get().SetGravity(dimension == 2 ? CatPhysics::Dimension::Two : CatPhysics::Dimension::Three, *gravity);
+}
+static void Physics_GetGravity(int32_t dimension, glm::vec3 *outGravity) {
+  CE_PROFILE_FUNCTION();
+  *outGravity = Physics::Get().GetGravity(dimension == 2 ? CatPhysics::Dimension::Two : CatPhysics::Dimension::Three);
+}
+static bool Physics_RayCast(int32_t dimension, glm::vec3 *from, glm::vec3 *to, uint64_t *outEntity, glm::vec3 *outPoint,
+                            glm::vec3 *outNormal) {
+  CE_PROFILE_FUNCTION();
+  UUID entity = 0;
+  glm::vec3 point(0.0f), normal(0.0f);
+  const bool hit = Physics::Get().RayCast(dimension == 2 ? CatPhysics::Dimension::Two : CatPhysics::Dimension::Three, *from, *to,
+                                          entity, point, normal);
+  *outEntity = hit ? (uint64_t)entity : 0;
+  *outPoint = point;
+  *outNormal = normal;
+  return hit;
+}
+
+#pragma endregion
+
+#pragma region Rigidbody3D
+
+static void Rigidbody3D_ApplyForce(UUID entityID, glm::vec3 *force, glm::vec3 *point, bool wake) {
+  CE_PROFILE_FUNCTION();
+  Physics::Get().ApplyForce(GetEntity(entityID), *force, point, wake);
+}
+static void Rigidbody3D_ApplyImpulse(UUID entityID, glm::vec3 *impulse, glm::vec3 *point, bool wake) {
+  CE_PROFILE_FUNCTION();
+  Physics::Get().ApplyImpulse(GetEntity(entityID), *impulse, point, wake);
+}
+static void Rigidbody3D_ApplyTorque(UUID entityID, glm::vec3 *torque, bool wake) {
+  CE_PROFILE_FUNCTION();
+  Physics::Get().ApplyTorque(GetEntity(entityID), *torque, wake);
+}
+static void Rigidbody3D_SetVelocity(UUID entityID, glm::vec3 *linear, glm::vec3 *angular) {
+  CE_PROFILE_FUNCTION();
+  Physics::Get().SetVelocity(GetEntity(entityID), *linear, *angular);
+}
+static void Rigidbody3D_GetVelocity(UUID entityID, glm::vec3 *outLinear, glm::vec3 *outAngular) {
+  CE_PROFILE_FUNCTION();
+  CatPhysics::BodyState state;
+  if (Physics::Get().GetState(GetEntity(entityID), state)) {
+    *outLinear = {state.LinearVelocity.x, state.LinearVelocity.y, state.LinearVelocity.z};
+    *outAngular = {state.AngularVelocity.x, state.AngularVelocity.y, state.AngularVelocity.z};
+  } else {
+    *outLinear = *outAngular = glm::vec3(0.0f);
+  }
+}
+
+#pragma endregion
+
+#pragma region Collider3D
+
+// The 3D colliders' properties: a change while playing rebuilds the body (RuntimeDirty).
+#define CE_COLLIDER3D_PROPERTY(Comp, Field, Type)                                                                         \
+  static void Comp##_Get##Field(UUID entityID, Type *out) {                                                              \
+    const Entity &entity = GetEntity(entityID);                                                                          \
+    if (entity.HasComponent<Comp##Component>())                                                                         \
+      *out = entity.GetComponent<Comp##Component>().Field;                                                               \
+  }                                                                                                                      \
+  static void Comp##_Set##Field(UUID entityID, Type *value) {                                                            \
+    const Entity &entity = GetEntity(entityID);                                                                          \
+    if (!entity.HasComponent<Comp##Component>())                                                                        \
+      return;                                                                                                            \
+    auto &component = entity.GetComponent<Comp##Component>();                                                           \
+    component.Field = *value;                                                                                            \
+    component.RuntimeDirty = true;                                                                                       \
+  }
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, Size, glm::vec3)
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, Rotation, glm::vec3)
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, Offset, glm::vec3)
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, IsTrigger, bool)
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, Density, float)
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, Friction, float)
+CE_COLLIDER3D_PROPERTY(BoxCollider3D, Restitution, float)
+CE_COLLIDER3D_PROPERTY(SphereCollider3D, Radius, float)
+CE_COLLIDER3D_PROPERTY(SphereCollider3D, Offset, glm::vec3)
+CE_COLLIDER3D_PROPERTY(SphereCollider3D, IsTrigger, bool)
+CE_COLLIDER3D_PROPERTY(SphereCollider3D, Density, float)
+CE_COLLIDER3D_PROPERTY(SphereCollider3D, Friction, float)
+CE_COLLIDER3D_PROPERTY(SphereCollider3D, Restitution, float)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, Radius, float)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, HalfHeight, float)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, Offset, glm::vec3)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, IsTrigger, bool)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, Density, float)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, Friction, float)
+CE_COLLIDER3D_PROPERTY(CapsuleCollider3D, Restitution, float)
+CE_COLLIDER3D_PROPERTY(MeshCollider3D, Convex, bool)
+CE_COLLIDER3D_PROPERTY(MeshCollider3D, Offset, glm::vec3)
+CE_COLLIDER3D_PROPERTY(MeshCollider3D, IsTrigger, bool)
+CE_COLLIDER3D_PROPERTY(MeshCollider3D, Density, float)
+CE_COLLIDER3D_PROPERTY(MeshCollider3D, Friction, float)
+CE_COLLIDER3D_PROPERTY(MeshCollider3D, Restitution, float)
+#undef CE_COLLIDER3D_PROPERTY
 
 #pragma endregion
 
@@ -371,12 +505,7 @@ static void BoxCollider2D_SetOffset(UUID entityID, glm::vec2 *offset) {
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Offset = *offset;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    b2PolygonShape *shape = (b2PolygonShape *)fixture->GetShape();
-    shape->SetAsBox(collider.Size.x * 0.5f, collider.Size.y * 0.5f,
-                    b2Vec2(offset->x, offset->y), collider.Rotation);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void BoxCollider2D_GetSize(UUID entityID, glm::vec2 *outSize) {
@@ -391,17 +520,7 @@ static void BoxCollider2D_SetSize(UUID entityID, glm::vec2 *size) {
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Size = *size;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    b2PolygonShape *shape = (b2PolygonShape *)fixture->GetShape();
-    shape->SetAsBox(size->x * 0.5f, size->y * 0.5f,
-                    b2Vec2(collider.Offset.x, collider.Offset.y),
-                    collider.Rotation);
-
-    // Recalculate body mass since size/area changed
-    b2Body *body = fixture->GetBody();
-    body->ResetMassData();
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void BoxCollider2D_GetRotation(UUID entityID, float *outRotation) {
@@ -416,12 +535,7 @@ static void BoxCollider2D_SetRotation(UUID entityID, float *rotation) {
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Rotation = *rotation;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    b2PolygonShape *shape = (b2PolygonShape *)fixture->GetShape();
-    shape->SetAsBox(collider.Size.x * 0.5f, collider.Size.y * 0.5f,
-                    b2Vec2(collider.Offset.x, collider.Offset.y), *rotation);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void BoxCollider2D_GetDensity(UUID entityID, float *outDensity) {
@@ -436,14 +550,7 @@ static void BoxCollider2D_SetDensity(UUID entityID, float *density) {
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Density = *density;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetDensity(*density);
-
-    // Density affects total body mass, reset it
-    b2Body *body = fixture->GetBody();
-    body->ResetMassData();
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void BoxCollider2D_GetFriction(UUID entityID, float *outFriction) {
@@ -458,10 +565,7 @@ static void BoxCollider2D_SetFriction(UUID entityID, float *friction) {
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Friction = *friction;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetFriction(*friction);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 // --- Restitution ---
@@ -477,10 +581,7 @@ static void BoxCollider2D_SetRestitution(UUID entityID, float *restitution) {
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Restitution = *restitution;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetRestitution(*restitution);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 // --- RestitutionThreshold ---
@@ -499,10 +600,7 @@ static void BoxCollider2D_SetRestitutionThreshold(UUID entityID,
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.RestitutionThreshold = *threshold;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetRestitutionThreshold(*threshold);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 #pragma endregion
@@ -521,11 +619,7 @@ static void CircleCollider2D_SetOffset(UUID entityID, glm::vec2 *offset) {
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Offset = *offset;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    b2CircleShape *shape = (b2CircleShape *)fixture->GetShape();
-    shape->m_p.Set(offset->x, offset->y);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void CircleCollider2D_GetRadius(UUID entityID, float *outRadius) {
@@ -540,15 +634,7 @@ static void CircleCollider2D_SetRadius(UUID entityID, float *radius) {
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Radius = *radius;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    b2CircleShape *shape = (b2CircleShape *)fixture->GetShape();
-    shape->m_radius = *radius;
-
-    // Recalculate body mass since radius/area changed
-    b2Body *body = fixture->GetBody();
-    body->ResetMassData();
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void CircleCollider2D_GetDensity(UUID entityID, float *outDensity) {
@@ -563,14 +649,7 @@ static void CircleCollider2D_SetDensity(UUID entityID, float *density) {
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Density = *density;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetDensity(*density);
-
-    // Density affects total body mass, reset it
-    b2Body *body = fixture->GetBody();
-    body->ResetMassData();
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void CircleCollider2D_GetFriction(UUID entityID, float *outFriction) {
@@ -585,10 +664,7 @@ static void CircleCollider2D_SetFriction(UUID entityID, float *friction) {
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Friction = *friction;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetFriction(*friction);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void CircleCollider2D_GetRestitution(UUID entityID, float *outRestitution) {
@@ -603,10 +679,7 @@ static void CircleCollider2D_SetRestitution(UUID entityID, float *restitution) {
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Restitution = *restitution;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetRestitution(*restitution);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 static void CircleCollider2D_GetRestitutionThreshold(UUID entityID, float *outThreshold) {
@@ -621,10 +694,7 @@ static void CircleCollider2D_SetRestitutionThreshold(UUID entityID, float *thres
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.RestitutionThreshold = *threshold;
 
-  if (collider.RuntimeFixture) {
-    b2Fixture *fixture = (b2Fixture *)collider.RuntimeFixture;
-    fixture->SetRestitutionThreshold(*threshold);
-  }
+  collider.RuntimeDirty = true; // (the body is rebuilt with it before the next step)
 }
 
 #pragma endregion
@@ -1007,6 +1077,72 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyForceToCenter);
   CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyLinearImpulse);
   CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyLinearImpulseToCenter);
+
+  CE_ADD_INTERNAL_CALL(Physics_RegisterEngine);
+  CE_ADD_INTERNAL_CALL(Physics_UnregisterEngine);
+  CE_ADD_INTERNAL_CALL(Physics_SetEngine);
+  CE_ADD_INTERNAL_CALL(Physics_GetEngine);
+  CE_ADD_INTERNAL_CALL(Physics_SetGravity);
+  CE_ADD_INTERNAL_CALL(Physics_GetGravity);
+  CE_ADD_INTERNAL_CALL(Physics_RayCast);
+  CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyForce);
+  CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyImpulse);
+  CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyTorque);
+  CE_ADD_INTERNAL_CALL(Rigidbody3D_SetVelocity);
+  CE_ADD_INTERNAL_CALL(Rigidbody3D_GetVelocity);
+
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetSize);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetSize);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetRotation);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetRotation);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetOffset);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetOffset);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetIsTrigger);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetIsTrigger);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetDensity);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetDensity);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetFriction);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetFriction);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_GetRestitution);
+  CE_ADD_INTERNAL_CALL(BoxCollider3D_SetRestitution);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_GetRadius);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_SetRadius);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_GetOffset);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_SetOffset);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_GetIsTrigger);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_SetIsTrigger);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_GetDensity);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_SetDensity);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_GetFriction);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_SetFriction);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_GetRestitution);
+  CE_ADD_INTERNAL_CALL(SphereCollider3D_SetRestitution);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetRadius);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetRadius);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetHalfHeight);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetHalfHeight);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetOffset);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetOffset);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetIsTrigger);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetIsTrigger);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetDensity);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetDensity);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetFriction);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetFriction);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_GetRestitution);
+  CE_ADD_INTERNAL_CALL(CapsuleCollider3D_SetRestitution);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_GetConvex);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_SetConvex);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_GetOffset);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_SetOffset);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_GetIsTrigger);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_SetIsTrigger);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_GetDensity);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_SetDensity);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_GetFriction);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_SetFriction);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_GetRestitution);
+  CE_ADD_INTERNAL_CALL(MeshCollider3D_SetRestitution);
 #pragma endregion
 
 #pragma region BoxCollider2D

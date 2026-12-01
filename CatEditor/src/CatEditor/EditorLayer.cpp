@@ -1,5 +1,8 @@
 #include "EditorLayer.h"
 
+#include "CatEngine/Renderer/Mesh.h"
+#include <glm/gtc/quaternion.hpp>
+
 #include <yaml-cpp/yaml.h>
 
 #include "CatEngine/Core/Diagnostics.h"
@@ -199,6 +202,13 @@ void EditorLayer::OnImGuiDraw() {
     ImGuiIO &io = ImGui::GetIO();
     if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable) {
       ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
+      // The selections as the layout was loaded, before the first frame draws into the nodes.
+      if (!m_SavedTabsSettled && ImGui::GetFrameCount() <= 1) {
+        ImGuiContext &g = *ImGui::GetCurrentContext();
+        for (int n = 0; n < g.DockContext.Nodes.Data.Size; n++)
+          if (auto *node = (ImGuiDockNode *)g.DockContext.Nodes.Data[n].val_p; node && node->SelectedTabId)
+            m_SavedSelectedTabs[node->ID] = node->SelectedTabId;
+      }
       ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), dockspace_flags);
     }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
@@ -219,6 +229,7 @@ void EditorLayer::OnImGuiDraw() {
     UI_ScriptWindows();
 
     UI_Toolbar();
+    KeepSavedTabSelection();
 
     ImGui::PopStyleVar();
 
@@ -268,6 +279,7 @@ void EditorLayer::OnOverlayRender() {
       } else {
         // Its box (a mesh's, a sprite's, its children's), turned and scaled with it.
         DrawOrientedBounds(selectedEntity, glm::vec4(0.85f, 0.1f, 0.85f, 1.0f));
+        DrawColliders3D(selectedEntity);
       }
     }
   }
@@ -2106,6 +2118,66 @@ bool EditorLayer::SelectionGroupBounds(std::vector<std::pair<Entity, std::pair<g
 
 // The entity's box in its own space (children included), drawn through its world transform: it
 // turns and scales with the object. A flat (2D) object gets its outline.
+// The selected entity's 3D colliders, as wireframes in green (triggers paler), where the physics
+// will put them: the entity's position and turn, sizes times its scale.
+void EditorLayer::DrawColliders3D(Entity e) {
+  CE_PROFILE_FUNCTION();
+  glm::vec3 position, rotation, scale;
+  Math::DecomposeTransform(e.GetWorldTransform(), position, rotation, scale);
+  scale = glm::abs(scale);
+  const glm::mat4 body = glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(glm::quat(rotation));
+  auto color = [](const Collider3DMaterial &c) {
+    return c.IsTrigger ? glm::vec4(0.55f, 1.0f, 0.55f, 0.6f) : glm::vec4(0.25f, 0.95f, 0.35f, 1.0f);
+  };
+  // A circle in a plane (two axes), `segments` lines.
+  auto circle = [&](const glm::mat4 &m, const glm::vec3 &center, const glm::vec3 &u, const glm::vec3 &v, float r, const glm::vec4 &col,
+                    float from = 0.0f, float to = glm::two_pi<float>()) {
+    constexpr int kSegments = 40;
+    for (int i = 0; i < kSegments; ++i) {
+      const float a0 = from + (to - from) * i / kSegments, a1 = from + (to - from) * (i + 1) / kSegments;
+      Renderer2D::DrawLine(glm::vec3(m * glm::vec4(center + (u * std::cos(a0) + v * std::sin(a0)) * r, 1.0f)),
+                           glm::vec3(m * glm::vec4(center + (u * std::cos(a1) + v * std::sin(a1)) * r, 1.0f)), col, -1);
+    }
+  };
+  const glm::vec3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
+  if (e.HasComponent<BoxCollider3DComponent>()) {
+    const auto &c = e.GetComponent<BoxCollider3DComponent>();
+    const glm::vec3 half = c.Size * scale;
+    const glm::mat4 m = body * glm::translate(glm::mat4(1.0f), c.Offset * scale) * glm::mat4_cast(glm::quat(glm::radians(c.Rotation)));
+    DrawWireBounds(-half, half, color(c), m);
+  }
+  if (e.HasComponent<SphereCollider3DComponent>()) {
+    const auto &c = e.GetComponent<SphereCollider3DComponent>();
+    const float r = c.Radius * std::max({scale.x, scale.y, scale.z});
+    const glm::vec3 o = c.Offset * scale;
+    circle(body, o, X, Y, r, color(c));
+    circle(body, o, Y, Z, r, color(c));
+    circle(body, o, Z, X, r, color(c));
+  }
+  if (e.HasComponent<CapsuleCollider3DComponent>()) {
+    const auto &c = e.GetComponent<CapsuleCollider3DComponent>();
+    const float r = c.Radius * std::max(scale.x, scale.z), h = c.HalfHeight * scale.y;
+    const glm::vec3 o = c.Offset * scale, top = o + Y * h, bottom = o - Y * h;
+    circle(body, top, Z, X, r, color(c));
+    circle(body, bottom, Z, X, r, color(c));
+    circle(body, top, X, Y, r, color(c), 0.0f, glm::pi<float>());
+    circle(body, top, Z, Y, r, color(c), 0.0f, glm::pi<float>());
+    circle(body, bottom, X, Y, r, color(c), glm::pi<float>(), glm::two_pi<float>());
+    circle(body, bottom, Z, Y, r, color(c), glm::pi<float>(), glm::two_pi<float>());
+    for (const glm::vec3 side : {X, -X, Z, -Z})
+      Renderer2D::DrawLine(glm::vec3(body * glm::vec4(top + side * r, 1.0f)), glm::vec3(body * glm::vec4(bottom + side * r, 1.0f)), color(c), -1);
+  }
+  if (e.HasComponent<MeshCollider3DComponent>()) {
+    // The mesh's bounds (its hull would be busier than it helps).
+    const auto &c = e.GetComponent<MeshCollider3DComponent>();
+    AssetHandle handle = c.Mesh;
+    if (!handle && e.HasComponent<MeshRendererComponent>())
+      handle = e.GetComponent<MeshRendererComponent>().Mesh;
+    if (Ref<Mesh> mesh = MeshLibrary::Get(handle))
+      DrawWireBounds(mesh->GetBoundsMin() * scale + c.Offset * scale, mesh->GetBoundsMax() * scale + c.Offset * scale, color(c), body);
+  }
+}
+
 void EditorLayer::DrawOrientedBounds(Entity e, const glm::vec4 &color) {
   CE_PROFILE_FUNCTION();
   const glm::mat4 world = e.GetWorldTransform();
@@ -3111,7 +3183,7 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
           return false;
     }
 
-    if (m_SceneViewportPanel.IsHovered() && !ImGuizmo::IsOver() && !alt) {
+    if (m_SceneViewportPanel.IsHovered() && (!ImGuizmo::IsOver() || !ImGuizmo::IsUsing()) && !alt) {
       Entity picked = m_HoveredEntity;
 
       // UI elements are picked by a ray against each canvas, which is exact and has no
@@ -3583,6 +3655,45 @@ void EditorLayer::BringWindowToFront(const char *name) {
   if (window->DockNode && window->DockNode->TabBar)
     window->DockNode->TabBar->NextSelectedTabId = window->TabId;
   ImGui::FocusWindow(window);
+}
+
+// ImGui focuses every window as it first appears, so the last one drawn takes focus, and a
+// focused docked window's tab is selected every frame: a module's panel (drawn after the
+// Viewport, e.g. the Shader Editor) would come up in front of the tab the layout saved as
+// selected. Until the user does something, a focused window that isn't its dock node's saved
+// tab hands focus back to the one that is.
+void EditorLayer::KeepSavedTabSelection() {
+  CE_PROFILE_FUNCTION();
+  if (m_SavedTabsSettled)
+    return;
+  ImGuiContext &g = *ImGui::GetCurrentContext();
+  ImGuiIO &io = ImGui::GetIO();
+  bool userActed = false;
+  for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
+    userActed |= io.MouseClicked[button];
+  for (ImGuiKey key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; key = (ImGuiKey)(key + 1))
+    userActed |= ImGui::IsKeyPressed(key, false) && !ImGui::IsLRModKey(key);
+  if (userActed || ImGui::GetFrameCount() > 300) {
+    m_SavedTabsSettled = true;
+    m_SavedSelectedTabs.clear();
+    return;
+  }
+
+  if (m_SavedSelectedTabs.empty())
+    return; // no saved layout
+
+  ImGuiWindow *focused = g.NavWindow ? g.NavWindow->RootWindow : nullptr;
+  if (!focused || !focused->DockNode || !focused->DockNode->TabBar)
+    return;
+  auto saved = m_SavedSelectedTabs.find(focused->DockNode->ID);
+  if (saved == m_SavedSelectedTabs.end() || saved->second == focused->TabId)
+    return;
+  for (ImGuiWindow *window : focused->DockNode->Windows)
+    if (window->TabId == saved->second) {
+      focused->DockNode->TabBar->NextSelectedTabId = window->TabId;
+      ImGui::FocusWindow(window);
+      return;
+    }
 }
 
 void EditorLayer::UpdateDragPreview(AssetHandle prefab) {

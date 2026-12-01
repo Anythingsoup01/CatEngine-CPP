@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "CatEngine/Core/LoadingScreen.h"
 #include "SceneSerializer.h"
+#include "CatEngine/Project/Project.h"
 
 #include "Entity.h"
 
@@ -97,6 +98,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::BeginMap; // LayerComponent
 
     out << YAML::Key << "Layer" << YAML::Value << lc.Layer;
+    out << YAML::Key << "RenderLayers" << YAML::Value << lc.RenderLayers;
     out << YAML::Key << "PrefabDirty" << YAML::Value << lc.PrefabDirty;
 
     if (s_ClearEditFlags) lc.EditDirty = false;
@@ -489,6 +491,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "PixelsPerUnit" << YAML::Value << cameraComponent.PixelsPerUnit;
     out << YAML::Key << "ClearMode" << YAML::Value << (int)cameraComponent.ClearMode;
     out << YAML::Key << "BackgroundColor" << YAML::Value << cameraComponent.BackgroundColor;
+    out << YAML::Key << "CullingMask" << YAML::Value << cameraComponent.CullingMask;
     out << YAML::Key << "PrefabDirty" << YAML::Value << cameraComponent.PrefabDirty;
 
     if (s_ClearEditFlags) cameraComponent.EditDirty = false;
@@ -542,6 +545,60 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "PrefabDirty" << YAML::Value << cc2d.PrefabDirty;
     if (s_ClearEditFlags) cc2d.EditDirty = false;
     out << YAML::EndMap; // CircleCollider2DComponent
+  }
+
+  // ---- 3D physics ----
+  auto writeCollider = [&](const char *name, Collider3DMaterial &c, const std::function<void()> &shape) {
+    out << YAML::Key << name << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << c.Active;
+    out << YAML::Key << "IsTrigger" << YAML::Value << c.IsTrigger;
+    out << YAML::Key << "Offset" << YAML::Value << c.Offset;
+    out << YAML::Key << "Density" << YAML::Value << c.Density;
+    out << YAML::Key << "Friction" << YAML::Value << c.Friction;
+    out << YAML::Key << "Restitution" << YAML::Value << c.Restitution;
+    shape();
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  };
+  if (entity.HasComponent<Rigidbody3DComponent>()) {
+    auto &rb = entity.GetComponent<Rigidbody3DComponent>();
+    out << YAML::Key << "Rigidbody3DComponent" << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << rb.Active;
+    out << YAML::Key << "BodyType" << YAML::Value << (int)rb.Type;
+    out << YAML::Key << "LinearDamping" << YAML::Value << rb.LinearDamping;
+    out << YAML::Key << "AngularDamping" << YAML::Value << rb.AngularDamping;
+    out << YAML::Key << "GravityScale" << YAML::Value << rb.GravityScale;
+    out << YAML::Key << "FixedRotation" << YAML::Value << rb.FixedRotation;
+    out << YAML::Key << "Continuous" << YAML::Value << rb.Continuous;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << rb.PrefabDirty;
+    if (s_ClearEditFlags) rb.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<BoxCollider3DComponent>()) {
+    auto &c = entity.GetComponent<BoxCollider3DComponent>();
+    writeCollider("BoxCollider3DComponent", c, [&] {
+      out << YAML::Key << "Size" << YAML::Value << c.Size;
+      out << YAML::Key << "Rotation" << YAML::Value << c.Rotation;
+    });
+  }
+  if (entity.HasComponent<SphereCollider3DComponent>()) {
+    auto &c = entity.GetComponent<SphereCollider3DComponent>();
+    writeCollider("SphereCollider3DComponent", c, [&] { out << YAML::Key << "Radius" << YAML::Value << c.Radius; });
+  }
+  if (entity.HasComponent<CapsuleCollider3DComponent>()) {
+    auto &c = entity.GetComponent<CapsuleCollider3DComponent>();
+    writeCollider("CapsuleCollider3DComponent", c, [&] {
+      out << YAML::Key << "Radius" << YAML::Value << c.Radius;
+      out << YAML::Key << "HalfHeight" << YAML::Value << c.HalfHeight;
+    });
+  }
+  if (entity.HasComponent<MeshCollider3DComponent>()) {
+    auto &c = entity.GetComponent<MeshCollider3DComponent>();
+    writeCollider("MeshCollider3DComponent", c, [&] {
+      out << YAML::Key << "Mesh" << YAML::Value << c.Mesh;
+      out << YAML::Key << "Convex" << YAML::Value << c.Convex;
+    });
   }
 
   if (entity.HasComponent<ScriptComponentContainer>()) {
@@ -853,6 +910,11 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
   }
   auto &lc = deserializedEntity.GetComponent<LayerComponent>();
   lc.Layer = layer;
+  lc.RenderLayers = layerComponent ? layerComponent["RenderLayers"].as<uint32_t>(1u) : 1u;
+  // A layer named in an older scene (free text then): one of the project's interaction layers now.
+  if (!layer.empty() && Project::GetActive() && Project::GetConfig().Layers.InteractionIndex(layer) < 0 &&
+      Project::GetConfig().Layers.EnsureInteraction(layer) >= 0)
+    Project::SaveActive();
   lc.PrefabDirty = layerComponent ? layerComponent["PrefabDirty"].as<bool>(false) : false;
 
   auto objectStateComponent = entity["ObjectStateComponent"];
@@ -1162,6 +1224,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     cc.PixelsPerUnit = cameraComponent["PixelsPerUnit"].as<float>(100.0f);
     cc.ClearMode = (CameraClearMode)cameraComponent["ClearMode"].as<int>(0);
     cc.BackgroundColor = cameraComponent["BackgroundColor"].as<glm::vec4>(glm::vec4{0.1f, 0.1f, 0.1f, 1.0f});
+    cc.CullingMask = cameraComponent["CullingMask"].as<uint32_t>(0xFFFFFFFFu);
     cc.PrefabDirty = cameraComponent["PrefabDirty"].as<bool>(false);
   }
 
@@ -1205,6 +1268,51 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     cc2d.RestitutionThreshold =
         circleCollider2D["RestitutionThreshold"].as<float>();
     cc2d.PrefabDirty = circleCollider2D["PrefabDirty"].as<bool>(false);
+  }
+
+  // ---- 3D physics ----
+  auto readCollider = [](const YAML::Node &node, Collider3DMaterial &c) {
+    c.Active = node["Active"].as<bool>(true);
+    c.IsTrigger = node["IsTrigger"].as<bool>(false);
+    c.Offset = node["Offset"].as<glm::vec3>(glm::vec3(0.0f));
+    c.Density = node["Density"].as<float>(1.0f);
+    c.Friction = node["Friction"].as<float>(0.5f);
+    c.Restitution = node["Restitution"].as<float>(0.0f);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  };
+  if (auto node = entity["Rigidbody3DComponent"]) {
+    auto &rb = deserializedEntity.GetOrAddComponent<Rigidbody3DComponent>();
+    rb.Active = node["Active"].as<bool>(true);
+    rb.Type = (Rigidbody3DComponent::BodyType)std::clamp(node["BodyType"].as<int>(2), 0, 2);
+    rb.LinearDamping = node["LinearDamping"].as<float>(0.0f);
+    rb.AngularDamping = node["AngularDamping"].as<float>(0.05f);
+    rb.GravityScale = node["GravityScale"].as<float>(1.0f);
+    rb.FixedRotation = node["FixedRotation"].as<bool>(false);
+    rb.Continuous = node["Continuous"].as<bool>(false);
+    rb.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["BoxCollider3DComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<BoxCollider3DComponent>();
+    readCollider(node, c);
+    c.Size = node["Size"].as<glm::vec3>(glm::vec3(0.5f));
+    c.Rotation = node["Rotation"].as<glm::vec3>(glm::vec3(0.0f));
+  }
+  if (auto node = entity["SphereCollider3DComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<SphereCollider3DComponent>();
+    readCollider(node, c);
+    c.Radius = node["Radius"].as<float>(0.5f);
+  }
+  if (auto node = entity["CapsuleCollider3DComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<CapsuleCollider3DComponent>();
+    readCollider(node, c);
+    c.Radius = node["Radius"].as<float>(0.5f);
+    c.HalfHeight = node["HalfHeight"].as<float>(0.5f);
+  }
+  if (auto node = entity["MeshCollider3DComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<MeshCollider3DComponent>();
+    readCollider(node, c);
+    c.Mesh = node["Mesh"].as<AssetHandle>(AssetHandle(0));
+    c.Convex = node["Convex"].as<bool>(true);
   }
 
   auto scriptComponentContainer = entity["ScriptComponentContainer"];

@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "ScriptEngine.h"
+#include "CatEngine/Physics/Physics.h"
 
 #include "ScriptGlue.h"
 #include "EditorScripting.h"
@@ -102,6 +103,7 @@ size_t ScriptEngine::PlanLoadWork() {
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(Application::Get().GetMainPath() / "build/CatScriptCore/libCatScriptCore.so",
                                          Application::Get().GetMainPath() / "CatScriptCore/src");
+  Capybara::Capybara::SetExtraIncludeDirectories({Application::Get().GetMainPath() / "CatPhysics/include"});
   Capybara::Jit::SetSourcePath(Project::GetAssetDirectory());
   if (!Capybara::Jit::HasSourceFiles())
     return 0;
@@ -836,6 +838,14 @@ void ScriptEngine::DispatchCollisionEvent(UUID uuidA, UUID uuidB, CollisionType 
       isTrigger = e.GetComponent<BoxCollider2DComponent>().IsTrigger;
     else if (e.HasComponent<CircleCollider2DComponent>())
       isTrigger = e.GetComponent<CircleCollider2DComponent>().IsTrigger;
+    else if (e.HasComponent<BoxCollider3DComponent>())
+      isTrigger = e.GetComponent<BoxCollider3DComponent>().IsTrigger;
+    else if (e.HasComponent<SphereCollider3DComponent>())
+      isTrigger = e.GetComponent<SphereCollider3DComponent>().IsTrigger;
+    else if (e.HasComponent<CapsuleCollider3DComponent>())
+      isTrigger = e.GetComponent<CapsuleCollider3DComponent>().IsTrigger;
+    else if (e.HasComponent<MeshCollider3DComponent>())
+      isTrigger = e.GetComponent<MeshCollider3DComponent>().IsTrigger;
 
     const char *method = type == CollisionType::Begin
         ? (isTrigger ? "OnTriggerEnter" : "OnCollisionEnter")
@@ -957,12 +967,15 @@ void ScriptEngine::CapyInit() {
   // Another project's scripts may be loaded: what points into them goes before they're unloaded.
   ClearEditorInstances();
   EditorScripting::OnScriptsUnloading();
+  Physics::Get().OnScriptsUnloading(); // (engines scripts registered go with them)
 
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(
       Application::Get().GetMainPath() /
           "build/CatScriptCore/libCatScriptCore.so",
       Application::Get().GetMainPath() / "CatScriptCore/src");
+  // Scripts may implement a physics engine (CatPhysics::Backend): its header is theirs to include.
+  Capybara::Capybara::SetExtraIncludeDirectories({Application::Get().GetMainPath() / "CatPhysics/include"});
   Capybara::Jit::Init(Project::GetAssetDirectory());
 
   // Scripts changed since the project was last open compile on a worker thread, while this
@@ -992,6 +1005,7 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
   s_ScriptData->EntityClasses.clear();
   if (reloadLibrary) {
     EditorScripting::OnScriptsUnloading(); // (a fresh load re-registers them)
+    Physics::Get().OnScriptsUnloading();
     Capybara::Capybara::ReloadLibrary(Project::GetAssetDirectory() / ".capy/CapyRuntimeLib.so");
   }
 

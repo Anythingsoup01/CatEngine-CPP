@@ -92,6 +92,9 @@ public:
   // A texture asset slot: its thumbnail (click to pick, or drop a texture from the Assets panel),
   // its name, and Clear. True when it changed.
   static bool TextureSlot(const char *label, const char *tooltip, AssetHandle &handle);
+  // A bit mask over named slots (empty names are unused): "Everything", "Nothing", one name, or
+  // "Mixed", with a checkbox list. True when it changed.
+  static bool LayerMask(const char *id, uint32_t &mask, const std::string *names, int count);
 
   // ---- Colours ----
   static bool ColorEdit4(const std::string &label, glm::vec4 &values);

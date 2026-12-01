@@ -20,7 +20,7 @@ Project = {
 		"../vendor/yaml/include",
 		"../vendor/ImGuizmo",
 		"../vendor/FileWatch",
-		"../vendor/Box2D/include",
+		"../CatPhysics/include",
 		"../vendor/Capybara/Capybara/src",
 	},
 

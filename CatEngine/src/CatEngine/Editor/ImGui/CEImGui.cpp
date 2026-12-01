@@ -502,4 +502,52 @@ bool ImGuiDraw::TextureSlot(const char *label, const char *tooltip, AssetHandle 
 }
 
 
+bool ImGuiDraw::LayerMask(const char *id, uint32_t &mask, const std::string *names, int count) {
+  uint32_t used = 0;
+  for (int i = 0; i < count && i < 32; ++i)
+    if (!names[i].empty())
+      used |= 1u << i;
+  const uint32_t shown = mask & used;
+  std::string preview;
+  if (shown == used)
+    preview = "Everything";
+  else if (shown == 0)
+    preview = "Nothing";
+  else if ((shown & (shown - 1)) == 0) {
+    for (int i = 0; i < count; ++i)
+      if (shown == (1u << i))
+        preview = names[i];
+  } else {
+    preview = "Mixed";
+  }
+  bool changed = false;
+  ImGui::PushID(id);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (ImGui::BeginCombo("##Mask", preview.c_str())) {
+    if (ImGui::Selectable("Everything", false, ImGuiSelectableFlags_NoAutoClosePopups)) {
+      mask = 0xFFFFFFFFu;
+      changed = true;
+    }
+    if (ImGui::Selectable("Nothing", false, ImGuiSelectableFlags_NoAutoClosePopups)) {
+      mask = 0;
+      changed = true;
+    }
+    ImGui::Separator();
+    for (int i = 0; i < count && i < 32; ++i) {
+      if (names[i].empty())
+        continue;
+      bool on = (mask >> i) & 1u;
+      ImGui::PushID(i);
+      if (ImGui::Checkbox(names[i].c_str(), &on)) {
+        mask = on ? mask | (1u << i) : mask & ~(1u << i);
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 } // namespace CatEngine

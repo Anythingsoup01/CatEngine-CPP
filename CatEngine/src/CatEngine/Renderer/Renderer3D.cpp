@@ -123,6 +123,7 @@ struct Renderer3DData {
   Ref<Shader> ShadowShader;
   Ref<Framebuffer> ShadowMap;
   uint32_t ShadowResolution = 2048;
+  float ShadowDistance = 60.0f;
   Renderer3D::Statistics Stats;
 };
 
@@ -169,6 +170,11 @@ void Renderer3D::Init() {
                  s_Data->ShadowShader ? s_Data->ShadowShader->GetCompileLog() : std::string("(no shader)"));
     s_Data->ShadowShader = nullptr;
   }
+}
+
+void Renderer3D::SetShadowDistance(float distance) {
+  if (s_Data)
+    s_Data->ShadowDistance = std::max(distance, 0.1f);
 }
 
 void Renderer3D::SetShadowResolution(uint32_t size) {
@@ -350,36 +356,74 @@ namespace {
 
 // The light's view of everything drawn: an orthographic box around their bounds, facing along
 // the light. Fills ShadowMatrix (world -> shadow clip). False if there's nothing to shadow.
+// The shadow map's box, in light space: what the camera can see (its frustum up to the shadow
+// distance), as a sphere, so its size depends only on the camera: the same however the camera
+// turns, and whatever moves in the scene (an object falling away below it, say, can't stretch the
+// map and blur every shadow). Toward the light it reaches back to the casters there, so things
+// above the view still cast into it.
 bool FitShadow(const glm::vec3 &direction, glm::mat4 &matrix, float &depthRange) {
-  glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
+  constexpr float kHuge = std::numeric_limits<float>::max();
+  if (s_Data->Queue.empty())
+    return false;
+  // The camera's view, up to the shadow distance.
+  const glm::mat4 inverse = glm::inverse(s_Data->Camera.ViewProjection);
+  auto unproject = [&](float x, float y, float z) {
+    const glm::vec4 p = inverse * glm::vec4(x, y, z, 1.0f);
+    return glm::vec3(p) / p.w;
+  };
+  glm::vec3 corners[8];
+  for (int c = 0; c < 4; ++c) {
+    const float x = c & 1 ? 1.0f : -1.0f, y = c & 2 ? 1.0f : -1.0f;
+    const glm::vec3 nearPoint = unproject(x, y, -1.0f), farPoint = unproject(x, y, 1.0f);
+    const glm::vec3 along = farPoint - nearPoint;
+    const float length = glm::length(along);
+    corners[c] = nearPoint;
+    corners[c + 4] = length > 0.0f && std::isfinite(length) ? nearPoint + along * (std::min(length, s_Data->ShadowDistance) / length)
+                                                            : nearPoint;
+  }
+  glm::vec3 viewCenter(0.0f);
+  for (const glm::vec3 &p : corners)
+    viewCenter += p * 0.125f;
+  float viewRadius = 0.01f;
+  for (const glm::vec3 &p : corners)
+    viewRadius = std::max(viewRadius, glm::length(p - viewCenter));
+  // (rounded up, so its size steps rather than drifts as the camera zooms)
+  viewRadius = std::ceil(viewRadius * 4.0f) * 0.25f;
+
+  const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+  const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), direction, up); // (a fixed origin: texel snapping holds)
+  // In light space: x, y across the light; depth = -z, along it.
+  const glm::vec3 lightCenter = glm::vec3(view * glm::vec4(viewCenter, 1.0f));
+  const glm::vec2 seenLo = glm::vec2(lightCenter) - viewRadius, seenHi = glm::vec2(lightCenter) + viewRadius;
+  const float seenNear = -lightCenter.z - viewRadius, seenFar = -lightCenter.z + viewRadius;
+
+  // Casters toward the light that can shade what's seen (not too far up: a huge range would cost
+  // depth precision).
+  float nearDepth = seenNear;
+  const float reach = seenNear - std::max(viewRadius * 2.0f, 20.0f);
   for (const QueuedDraw &d : s_Data->Queue) {
     const glm::vec3 a = d.Geometry->GetBoundsMin(), b = d.Geometry->GetBoundsMax();
+    glm::vec3 blo(kHuge), bhi(-kHuge);
     for (int c = 0; c < 8; ++c) {
-      const glm::vec3 p = glm::vec3(d.Transform * glm::vec4(c & 1 ? b.x : a.x, c & 2 ? b.y : a.y, c & 4 ? b.z : a.z, 1.0f));
-      lo = glm::min(lo, p);
-      hi = glm::max(hi, p);
+      const glm::vec3 p = glm::vec3(view * d.Transform * glm::vec4(c & 1 ? b.x : a.x, c & 2 ? b.y : a.y, c & 4 ? b.z : a.z, 1.0f));
+      blo = glm::min(blo, p);
+      bhi = glm::max(bhi, p);
     }
+    if (bhi.x < seenLo.x || blo.x > seenHi.x || bhi.y < seenLo.y || blo.y > seenHi.y || -bhi.z > seenFar)
+      continue;
+    nearDepth = std::min(nearDepth, std::max(-bhi.z, reach));
   }
-  if (lo.x > hi.x)
-    return false;
-  const glm::vec3 center = (lo + hi) * 0.5f;
-  const float radius = std::max(glm::length(hi - lo) * 0.5f, 0.01f);
-  const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-  const glm::mat4 view = glm::lookAt(center - direction * radius * 2.0f, center, up);
-  // The box in light space, snapped to whole texels (so moving the camera doesn't shimmer them).
-  glm::vec3 llo(std::numeric_limits<float>::max()), lhi(-std::numeric_limits<float>::max());
-  for (int c = 0; c < 8; ++c) {
-    const glm::vec3 p = glm::vec3(view * glm::vec4(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 1.0f));
-    llo = glm::min(llo, p);
-    lhi = glm::max(lhi, p);
-  }
-  const float size = std::max(lhi.x - llo.x, lhi.y - llo.y) * 1.02f + 1e-3f;
+  // (stepped too, so a caster moving up there doesn't shift every shadow's depth bias)
+  nearDepth = std::floor(nearDepth / 4.0f) * 4.0f;
+
+  // Snapped to whole texels (so moving the camera doesn't shimmer them).
+  const float size = viewRadius * 2.0f;
   const float texel = size / (float)s_Data->ShadowResolution;
-  glm::vec2 mid = glm::floor(glm::vec2(llo.x + lhi.x, llo.y + lhi.y) * 0.5f / texel) * texel;
-  const glm::mat4 projection = glm::ortho(mid.x - size * 0.5f, mid.x + size * 0.5f, mid.y - size * 0.5f,
-                                          mid.y + size * 0.5f, -lhi.z - 0.01f, -llo.z + 0.01f);
+  const glm::vec2 mid = glm::floor(glm::vec2(lightCenter) / texel) * texel;
+  const glm::mat4 projection = glm::ortho(mid.x - size * 0.5f, mid.x + size * 0.5f, mid.y - size * 0.5f, mid.y + size * 0.5f,
+                                          nearDepth - 0.01f, seenFar + 0.01f);
   matrix = projection * view;
-  depthRange = (lhi.z - llo.z) + 0.02f;
+  depthRange = (seenFar - nearDepth) + 0.02f;
   s_Data->Lighting.ShadowParams.y = 1.0f / (float)s_Data->ShadowResolution;
   s_Data->Lighting.ShadowParams.w = texel * 1.5f / depthRange; // about a texel and a half, in depth
   return true;

@@ -10,8 +10,9 @@
 #include "CatEngine/Renderer/Texture.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
 
-#include <box2d/b2_body.h>
-#include <box2d/b2_fixture.h>
+#include "CatEngine/Physics/Physics.h"
+
+#include <glm/gtc/quaternion.hpp>
 
 #include <glm/gtc/constants.hpp>
 #include <imgui.h>
@@ -213,33 +214,19 @@ void DebugRigidbody(Entity e) {
   static const char *types[] = {"Static", "Kinematic", "Dynamic"};
   Row("Type", types[std::clamp((int)rb.Type, 0, 2)]);
   Row("Fixed Rotation", Str(rb.FixedRotation));
-  Row("Runtime Body", Ptr(rb.RuntimeBody));
-  if (const b2Body *body = (const b2Body *)rb.RuntimeBody) {
-    const b2Vec2 p = body->GetPosition(), v = body->GetLinearVelocity();
-    Row("Body Position", Str(glm::vec2(p.x, p.y)));
-    Row("Body Angle", Str(glm::degrees(body->GetAngle())) + " deg");
-    Row("Linear Velocity", Str(glm::vec2(v.x, v.y)));
-    Row("Angular Velocity", Str(glm::degrees(body->GetAngularVelocity())) + " deg/s");
-    Row("Mass / Inertia", Str(body->GetMass()) + " / " + Str(body->GetInertia()));
-    Row("Awake / Enabled", Str(body->IsAwake()) + " / " + Str(body->IsEnabled()));
-    Row("Gravity Scale", Str(body->GetGravityScale()));
+  Row("Runtime Body", std::to_string(rb.RuntimeBody));
+  CatPhysics::BodyState state;
+  if (rb.RuntimeBody && Physics::Get().GetState(e, state)) {
+    Row("Engine", Physics::Get().GetBackend(CatPhysics::Dimension::Two));
+    Row("Body Position", Str(glm::vec2(state.Position.x, state.Position.y)));
+    Row("Body Angle", Str(glm::degrees(glm::eulerAngles(glm::quat(state.Rotation.w, state.Rotation.x, state.Rotation.y, state.Rotation.z)).z)) + " deg");
+    Row("Linear Velocity", Str(glm::vec2(state.LinearVelocity.x, state.LinearVelocity.y)));
+    Row("Angular Velocity", Str(glm::degrees(state.AngularVelocity.z)) + " deg/s");
+    Row("Awake", Str(state.Awake));
   } else {
     ImGui::TextDisabled("No physics body (created when Play or Simulate starts)");
   }
   DirtyFlags(rb);
-}
-
-void DebugFixture(const void *runtimeFixture) {
-  CE_PROFILE_FUNCTION();
-  Row("Runtime Fixture", Ptr(runtimeFixture));
-  if (const b2Fixture *f = (const b2Fixture *)runtimeFixture) {
-    Row("Sensor", Str(f->IsSensor()));
-    Row("Density / Friction", Str(f->GetDensity()) + " / " + Str(f->GetFriction()));
-    Row("Restitution", Str(f->GetRestitution()));
-    const b2AABB box = f->GetAABB(0);
-    Row("AABB (min)", Str(glm::vec2(box.lowerBound.x, box.lowerBound.y)));
-    Row("AABB (max)", Str(glm::vec2(box.upperBound.x, box.upperBound.y)));
-  }
 }
 
 void DebugBoxCollider(Entity e) {
@@ -248,7 +235,7 @@ void DebugBoxCollider(Entity e) {
   ActiveFlag(bc);
   Row("Offset / Size", Str(bc.Offset) + " / " + Str(bc.Size));
   Row("Rotation", Str(bc.Rotation));
-  DebugFixture(bc.RuntimeFixture);
+  Row("Trigger / Density / Friction", Str(bc.IsTrigger) + " / " + Str(bc.Density) + " / " + Str(bc.Friction));
   DirtyFlags(bc);
 }
 
@@ -257,7 +244,7 @@ void DebugCircleCollider(Entity e) {
   const auto &cc = e.GetComponent<CircleCollider2DComponent>();
   ActiveFlag(cc);
   Row("Offset / Radius", Str(cc.Offset) + " / " + Str(cc.Radius));
-  DebugFixture(cc.RuntimeFixture);
+  Row("Trigger / Density / Friction", Str(cc.IsTrigger) + " / " + Str(cc.Density) + " / " + Str(cc.Friction));
   DirtyFlags(cc);
 }
 

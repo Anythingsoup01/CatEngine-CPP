@@ -15,6 +15,7 @@ public:
   void Bind() override;
   void Unbind() override;
   void Resize(uint32_t width, uint32_t height) override;
+  void SetSamples(uint32_t samples) override;
   int ReadPixel(uint32_t attachmentIndex, int x, int y) override;
   void ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) override;
   void ClearAttachment(uint32_t attachmentIndex, int value) override;
@@ -24,7 +25,11 @@ public:
   void BindColorAttachmentTexture(uint32_t index, uint32_t slot) override;
 
   // For the context
+  // The colour attachments as read, sampled and shown (multisampled: resolved).
   std::vector<VulkanImage> &GetColorImages() { return m_Colors; }
+  // What drawing goes to: the multisampled images, or the ones above without samples.
+  std::vector<VulkanImage> &GetRenderImages() { return m_Multisampled.empty() ? m_Colors : m_Multisampled; }
+  VkSampleCountFlagBits GetSamples() const { return m_SampleCount; }
   VulkanImage *GetDepthImage() { return m_Depth.IsValid() ? &m_Depth : nullptr; }
   VkExtent2D GetExtent() const { return {m_Specification.Width, m_Specification.Height}; }
   // Colour attachments ready to be shown (sampled) by ImGui.
@@ -36,7 +41,9 @@ private:
 
   FramebufferSpecification m_Specification;
   std::vector<VulkanImage> m_Colors;
-  VulkanImage m_Depth;
+  std::vector<VulkanImage> m_Multisampled; // (empty: no multisampling)
+  VulkanImage m_Depth;                     // (as many samples as the colours drawn into)
+  VkSampleCountFlagBits m_SampleCount = VK_SAMPLE_COUNT_1_BIT;
   mutable std::vector<VkDescriptorSet> m_ImGuiSets; // per colour attachment, made when first shown
 };
 

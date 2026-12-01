@@ -23,6 +23,11 @@ bool DrawCameraComponent(Entity selection);
 bool DrawRigidbody2DComponent(Entity selection);
 bool DrawBoxCollider2DComponent(Entity selection);
 bool DrawCircleCollider2DComponent(Entity selection);
+bool DrawRigidbody3DComponent(Entity selection);
+bool DrawBoxCollider3DComponent(Entity selection);
+bool DrawSphereCollider3DComponent(Entity selection);
+bool DrawCapsuleCollider3DComponent(Entity selection);
+bool DrawMeshCollider3DComponent(Entity selection);
 bool DrawScriptComponent(Entity selection);
 
 bool DrawCanvasComponent(Entity selection);

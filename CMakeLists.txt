@@ -8,13 +8,16 @@ add_compile_options(
 
 # Modules (CatModules/) are built here and loaded by the engine at start-up.
 set(CATMODULES_OUTPUT_DIR "${CMAKE_BINARY_DIR}/Modules")
+# Physics engines (CatPhysics/), loaded the same way.
+set(CATPHYSICS_OUTPUT_DIR "${CMAKE_BINARY_DIR}/Physics")
+add_subdirectory(CatPhysics)
 
 add_subdirectory(CatEngine)
 
 add_subdirectory(CatModules)
 
 add_subdirectory(CatEditor)
-add_dependencies(CatEditor CatModules) # building the editor builds the modules
+add_dependencies(CatEditor CatModules CatPhysics) # building the editor builds the modules and physics engines
 
 add_subdirectory(CatScriptCore)
 
@@ -23,8 +26,6 @@ add_subdirectory(vendor/Glad)
 add_subdirectory(vendor/imgui)
 
 add_subdirectory(vendor/NFD-E)
-
-add_subdirectory(vendor/Box2D)
 
 add_subdirectory(vendor/Capybara)
 

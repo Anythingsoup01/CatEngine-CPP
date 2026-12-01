@@ -6,6 +6,7 @@
 #include "CatEngine/Renderer/Renderer.h"
 
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "CatEngine/Physics/Physics.h"
 
 #include "TimeStep.h"
 
@@ -48,6 +49,8 @@ Application::~Application() {
   Renderer::Shutdown();
 
   ScriptEngine::GetMutable().Shutdown();
+  Physics::Get().Stop();
+  PhysicsBackends::Shutdown();
 
   s_Instance = nullptr;
 

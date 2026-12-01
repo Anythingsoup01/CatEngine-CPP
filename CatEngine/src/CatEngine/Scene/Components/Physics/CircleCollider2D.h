@@ -21,8 +21,6 @@ struct CircleCollider2DComponent {
   bool EditDirty = false;
   bool PrefabDirty = false;
 
-  // Storage for runtime
-  void *RuntimeFixture = nullptr;
 
   CircleCollider2DComponent() = default;
   CircleCollider2DComponent(const CircleCollider2DComponent &) = default;

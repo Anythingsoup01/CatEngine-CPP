@@ -15,7 +15,6 @@
 #include <entt.hpp>
 
 
-class b2World;
 
 namespace CatEngine {
 
@@ -56,6 +55,8 @@ public:
   Entity InstantiatePrefab(const UUID &prefabID, const UUID &parentID = 0);
 
   void DrawEntityRecursive(Entity e, const glm::mat4 &parentWorldMatrix);
+
+  bool IsOnRenderMask(Entity entity) const; // drawn by the current camera (its render layers)
   // The scene's meshes, lit by its lights (nothing if it has no meshes).
   void Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPosition);
 
@@ -180,9 +181,9 @@ private:
   void SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint32_t prefabVersion, bool forceUpdate);
   void RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate = false);
 
-  void OnPhysics2DStart();
-  void OnPhysics2DUpdate(Time ts);
-  void OnPhysics2DStop();
+  void OnPhysicsStart();
+  void OnPhysicsUpdate(Time ts);
+  void OnPhysicsStop();
 
   void OnScriptStart();
 
@@ -236,6 +237,12 @@ private:
 
 
   float m_FixedTimeStep = 0.02f;
+
+
+  // The render layers drawn now (a game camera's Culling Mask; everything in the editor's view).
+
+
+  uint32_t m_RenderMask = 0xFFFFFFFFu;
   float m_Accumulator = 0.0f;
 
   std::vector<UUID> m_DeletedEntities;
@@ -272,7 +279,7 @@ private:
 
   friend class Entity;
   friend class EventSystem;
-  friend class Physics2D;
+  friend class Physics;
   friend class PrefabManager;
   friend class InspectorPanel;
 };

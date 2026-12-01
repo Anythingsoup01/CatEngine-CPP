@@ -10,6 +10,7 @@
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/FileDialog/FileDialog.h"
 #include "CatEngine/Project/Project.h"
+#include "CatEngine/Physics/Physics.h"
 
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -88,6 +89,8 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
   std::vector<Page> pages = {
       {"Scene View", Section::Project, [this] { DrawSceneViewPage(); }, true, ""},
       {"Graphics", Section::Project, [this] { DrawGraphicsPage(); }, true, ""},
+      {"Physics", Section::Project, [this] { DrawPhysicsPage(); }, true, "The 2D and 3D physics engines, gravity and the fixed step"},
+      {"Layers", Section::Project, [this] { DrawLayersPage(); }, true, "Interaction layers (what collides) and render layers (what cameras draw)"},
       {"Fonts", Section::Editor, [this] { DrawFontsPage(); }, false, ""},
   };
   for (const auto &extra : EditorExtensions::GetSettingsPages())
@@ -160,6 +163,167 @@ void SettingsPanel::DrawSceneViewPage() {
     ImGui::SetTooltip("Draw every object's OnDrawGizmosSelected, not only the selected ones'");
 }
 
+void SettingsPanel::DrawLayersPage() {
+  CE_PROFILE_FUNCTION();
+  LayerSettings &layers = Project::GetConfig().Layers;
+  bool changed = false;
+  auto names = [&](const char *table, std::array<std::string, LayerSettings::kCount> &list) {
+    if (ImGui::BeginTable(table, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 28.0f);
+      ImGui::TableSetupColumn("Name");
+      for (int i = 0; i < LayerSettings::kCount; ++i) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%d", i);
+        ImGui::TableSetColumnIndex(1);
+        ImGui::PushID(i);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::BeginDisabled(i == 0); // (Default stays)
+        char buffer[64];
+        std::snprintf(buffer, sizeof(buffer), "%s", list[i].c_str());
+        if (ImGui::InputTextWithHint("##Name", i == 0 ? "" : "(unused)", buffer, sizeof(buffer))) {
+          list[i] = buffer;
+          changed = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+  };
+
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("Interaction layers say what collides with what (an object's Layer, in its Inspector). Render layers "
+                      "say what each camera draws (an object's Render Layers, a camera's Culling Mask).");
+  ImGui::PopTextWrapPos();
+
+  SectionTitle("Interaction Layers");
+  if (ImGui::CollapsingHeader("Names##Interaction"))
+    names("##InteractionNames", layers.Interaction);
+
+  // The matrix: each named layer against each (a triangle: the pairs once).
+  SectionTitle("Collisions");
+  std::vector<int> used;
+  for (int i = 0; i < LayerSettings::kCount; ++i)
+    if (!layers.Interaction[i].empty())
+      used.push_back(i);
+  if (ImGui::BeginTable("##Matrix", (int)used.size() + 1, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollX)) {
+    ImGui::TableSetupColumn("");
+    for (auto it = used.rbegin(); it != used.rend(); ++it)
+      ImGui::TableSetupColumn(layers.Interaction[*it].c_str(), ImGuiTableColumnFlags_AngledHeader);
+    ImGui::TableAngledHeadersRow();
+    for (size_t r = 0; r < used.size(); ++r) {
+      const int a = used[r];
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::AlignTextToFramePadding();
+      ImGui::TextUnformatted(layers.Interaction[a].c_str());
+      // Columns right to left: this row has a box for each layer up to itself.
+      for (size_t c = 0; c < used.size(); ++c) {
+        const int b = used[used.size() - 1 - c];
+        ImGui::TableSetColumnIndex((int)c + 1);
+        if (b < a)
+          continue;
+        bool collide = layers.CollidesWith(a, b);
+        ImGui::PushID(a * 32 + b);
+        if (ImGui::Checkbox("##Collide", &collide)) {
+          layers.SetCollides(a, b, collide);
+          changed = true;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+          ImGui::SetTooltip("%s and %s %s", layers.Interaction[a].c_str(), layers.Interaction[b].c_str(), collide ? "collide" : "pass through each other");
+        ImGui::PopID();
+      }
+    }
+    ImGui::EndTable();
+  }
+
+  SectionTitle("Render Layers");
+  if (ImGui::CollapsingHeader("Names##Render"))
+    names("##RenderNames", layers.Render);
+
+  // Saved once typing ends.
+  static bool s_Pending = false;
+  s_Pending |= changed;
+  if (s_Pending && !ImGui::IsAnyItemActive()) {
+    s_Pending = false;
+    Project::SaveActive();
+  }
+}
+
+void SettingsPanel::DrawPhysicsPage() {
+  CE_PROFILE_FUNCTION();
+  PhysicsSettings &settings = Project::GetConfig().Physics;
+  bool changed = false;
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("Each engine is a CatPhysics backend (a library in build/Physics, or one a script registers). "
+                      "A game can also switch engines while it runs (Physics.SetEngine in scripts).");
+  ImGui::PopTextWrapPos();
+
+  // The engines there are for a dimension, as a combo (and what's missing, said so).
+  auto engineCombo = [&](const char *label, CatPhysics::Dimension dimension, std::string &value) {
+    std::vector<std::string> names;
+    for (const auto &info : PhysicsBackends::List())
+      if (info.Dimension == dimension)
+        names.push_back(info.Name);
+    if (std::find(names.begin(), names.end(), value) == names.end())
+      names.push_back(value); // (chosen, but not here: shown, and warned about)
+    changed |= ImGuiDraw::Combo(label, value, names);
+    if (const PhysicsBackends::Info *info = PhysicsBackends::GetInfo(value)) {
+      ImGui::PushTextWrapPos(0.0f);
+      ImGui::TextDisabled("%s", info->Description.c_str());
+      if (!info->Error.empty())
+        ImGui::TextColored(EditorTheme::Error, "It didn't load: %s", info->Error.c_str());
+      ImGui::PopTextWrapPos();
+    } else {
+      ImGui::TextColored(EditorTheme::Warning, "'%s' isn't built (or registered): another %dD engine runs instead.", value.c_str(),
+                         (int)dimension);
+    }
+  };
+
+  SectionTitle("2D");
+  engineCombo("Engine##2D", CatPhysics::Dimension::Two, settings.Backend2D);
+  changed |= ImGuiDraw::Vec2("Gravity##2D", settings.Gravity2D, 0.05f);
+  changed |= ImGuiDraw::Int1("Sub-steps##2D", settings.SubSteps2D, 1, 1, 32);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Each step solved in this many smaller ones: steadier stacks and joints, more work");
+
+  SectionTitle("3D");
+  engineCombo("Engine##3D", CatPhysics::Dimension::Three, settings.Backend3D);
+  changed |= ImGuiDraw::Vec3("Gravity##3D", settings.Gravity3D, 0.05f);
+  changed |= ImGuiDraw::Int1("Sub-steps##3D", settings.SubSteps3D, 1, 1, 32);
+
+  SectionTitle("Timing");
+  float hertz = 1.0f / std::max(settings.FixedTimeStep, 1e-4f);
+  if (ImGuiDraw::Vec1("Steps per Second", hertz, 1.0f, 10.0f, 1000.0f)) {
+    settings.FixedTimeStep = 1.0f / std::clamp(hertz, 10.0f, 1000.0f);
+    changed = true;
+  }
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("How often physics (and scripts' OnFixedUpdate) runs: %.1f ms a step", settings.FixedTimeStep * 1000.0f);
+
+  // Saved once a drag or typing ends; a running game takes the gravity at once.
+  static bool s_Pending = false;
+  if (changed) {
+    s_Pending = true;
+    if (Physics::Get().IsRunning()) {
+      Physics::Get().SetGravity(CatPhysics::Dimension::Two, glm::vec3(settings.Gravity2D, 0.0f));
+      Physics::Get().SetGravity(CatPhysics::Dimension::Three, settings.Gravity3D);
+    }
+  }
+  if (s_Pending && !ImGui::IsAnyItemActive()) {
+    s_Pending = false;
+    Project::SaveActive();
+  }
+  if (Physics::Get().IsRunning()) {
+    SectionTitle("Running Now");
+    ImGui::Text("2D: %s    3D: %s", Physics::Get().GetBackend(CatPhysics::Dimension::Two).empty() ? "-" : Physics::Get().GetBackend(CatPhysics::Dimension::Two).c_str(),
+                Physics::Get().GetBackend(CatPhysics::Dimension::Three).empty() ? "-" : Physics::Get().GetBackend(CatPhysics::Dimension::Three).c_str());
+    ImGui::TextDisabled("A different engine chosen here applies from the next Play.");
+  }
+}
+
 void SettingsPanel::DrawGraphicsPage() {
   CE_PROFILE_FUNCTION();
   using API = RenderAPI::API;
@@ -183,6 +347,43 @@ void SettingsPanel::DrawGraphicsPage() {
   const bool vulkanAvailable = RenderAPI::IsAvailable(API::Vulkan, &why);
   if (config.Renderer == API::Vulkan && !vulkanAvailable)
     ImGui::TextColored(EditorTheme::Warning, "Vulkan isn't available here (%s): the editor uses OpenGL.", why.c_str());
+
+  ImGui::PopTextWrapPos();
+
+  SectionTitle("Quality");
+  {
+    GraphicsSettings &graphics = config.Graphics;
+    bool changed = false;
+    static const uint32_t kSamples[] = {1, 2, 4, 8};
+    int aa = 0;
+    while (aa < 3 && kSamples[aa] < graphics.AntiAliasing)
+      ++aa;
+    if (ImGuiDraw::Combo("Anti-Aliasing", aa, {"Off", "MSAA 2x", "MSAA 4x", "MSAA 8x"})) {
+      graphics.AntiAliasing = kSamples[aa];
+      changed = true;
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Smooths the edges of everything drawn in the scene view and the camera preview "
+                        "(more samples: smoother, and more work for the GPU).");
+    static const uint32_t kResolutions[] = {512, 1024, 2048, 4096, 8192};
+    int res = 0;
+    while (res < 4 && kResolutions[res] < graphics.ShadowResolution)
+      ++res;
+    if (ImGuiDraw::Combo("Shadow Resolution", res, {"512", "1024", "2048", "4096", "8192"})) {
+      graphics.ShadowResolution = kResolutions[res];
+      changed = true;
+    }
+    float distance = graphics.ShadowDistance;
+    if (ImGuiDraw::Vec1("Shadow Distance", distance, 0.5f, 1.0f, 1000.0f)) {
+      graphics.ShadowDistance = std::clamp(distance, 1.0f, 1000.0f);
+      changed = true;
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("How far from the camera directional shadows reach. Shorter: sharper shadows nearby.");
+    if (changed)
+      Project::SaveActive();
+  }
+  ImGui::PushTextWrapPos(0.0f);
 
   // What the next launch would run with, against what's running now.
   const API running = RenderAPI::Get();

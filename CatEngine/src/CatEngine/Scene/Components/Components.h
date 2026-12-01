@@ -14,6 +14,7 @@
 #include "Physics/BoxCollider2D.h"
 #include "Physics/CircleCollider2D.h"
 #include "Physics/Rigidbody2D.h"
+#include "Physics/Physics3D.h"
 
 #include "Required/InformationComponents.h"
 #include "Required/RelationshipComponent.h" // IWYU pragma: keep
@@ -40,6 +41,7 @@ using AllComponents = ComponentGroup<
     CameraComponent, SpriteRendererComponent, CircleRendererComponent,
     MeshRendererComponent, DirectionalLightComponent, PointLightComponent,
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
+    Rigidbody3DComponent, BoxCollider3DComponent, SphereCollider3DComponent, CapsuleCollider3DComponent, MeshCollider3DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
     ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, CanvasComponent, CanvasGroupComponent,
     EventSystemComponent, SelectableComponent>;

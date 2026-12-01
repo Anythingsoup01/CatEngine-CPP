@@ -37,6 +37,8 @@ struct FramebufferAttachmentSpecification {
 struct FramebufferSpecification {
   uint32_t Width = 0, Height = 0;
   FramebufferAttachmentSpecification Attachments;
+  // Multisampling (anti-aliasing): 1, 2, 4 or 8 samples a pixel (up to what the GPU allows).
+  // Drawing goes to multisampled attachments; what's read, sampled or shown is them resolved.
   uint32_t Samples = 1;
 
   bool SwapChainTarget = false;
@@ -50,6 +52,8 @@ public:
   virtual void Unbind() = 0;
 
   virtual void Resize(uint32_t width, uint32_t height) = 0;
+  // Another sample count (the attachments are made again, blank).
+  virtual void SetSamples(uint32_t samples) = 0;
   virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) = 0;
   // The whole RGBA8 colour attachment, bottom row first (as stored). The framebuffer must be bound.
   virtual void ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) = 0;

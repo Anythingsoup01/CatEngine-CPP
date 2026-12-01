@@ -16,8 +16,11 @@
 #include <unordered_set>
 
 #include "CatScriptCore/Scene/Component/Object.h"
+#include "CatScriptCore/Scene/Component/AllComponents.h" // (every component, and Object::GetComponent for each)
 
 #include "CatScriptCore/Scene/Component/Rigidbody2D.h"
+#include "CatScriptCore/Scene/Component/Rigidbody3D.h"
+#include "CatScriptCore/Physics/Physics.h"
 #include "CatScriptCore/Scene/Component/SpriteRenderer.h"
 #include "CatScriptCore/Scene/Component/Transform.h"
 #include "CatScriptCore/Scene/Component/Tag.h"

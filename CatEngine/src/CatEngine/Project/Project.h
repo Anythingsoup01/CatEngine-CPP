@@ -1,5 +1,8 @@
 #pragma once
 
+#include "CatEngine/Physics/PhysicsSettings.h"
+#include "CatEngine/Project/LayerSettings.h"
+
 #include "CatEngine/Editor/CodeEditorSettings.h"
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManagerBase.h"
@@ -9,6 +12,13 @@
 #include "CatEngine/Renderer/RenderAPI.h"
 
 namespace CatEngine {
+// How the project draws (Settings > Graphics).
+struct GraphicsSettings {
+  uint32_t AntiAliasing = 4;       // samples a pixel in the viewports (1: off; 2, 4, 8)
+  float ShadowDistance = 60.0f;    // how far from the camera directional shadows reach
+  uint32_t ShadowResolution = 2048; // the shadow map's size: sharper, and slower, as it grows
+};
+
 struct ProjectConfig {
   std::string Name = "Untitled";
   std::vector<AssetHandle> OpenScenes;
@@ -23,6 +33,11 @@ struct ProjectConfig {
   // The graphics API the editor runs this project with (Settings > Graphics). It's picked when
   // the window is created, so a change applies on the next launch (or "Restart Now").
   RenderAPI::API Renderer = RenderAPI::API::Vulkan;
+  GraphicsSettings Graphics;
+  // Which physics engines run 2D and 3D, gravity, the fixed step (Settings > Physics).
+  PhysicsSettings Physics;
+  // Interaction layers (names, the collision matrix) and render layers (Settings > Layers).
+  LayerSettings Layers;
 };
 
 class Project {

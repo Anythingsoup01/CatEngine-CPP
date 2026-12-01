@@ -8,18 +8,13 @@ src/CatScriptCore/InternalCalls/InternalCalls.cpp
 src/CatScriptCore/Input/Input.cpp
 src/CatScriptCore/Asset/Prefab.cpp
 src/CatScriptCore/Scene/Editor/Console.cpp
-src/CatScriptCore/Scene/Component/Rigidbody2D.cpp
-src/CatScriptCore/Scene/Component/Tag.cpp
-src/CatScriptCore/Scene/Component/Layer.cpp
-src/CatScriptCore/Scene/Component/Relationship.cpp
-src/CatScriptCore/Scene/Component/AllComponents.cpp
-src/CatScriptCore/Scene/Component/Object.cpp
 src/CatScriptCore/Scene/Commands.cpp
 src/CatScriptCore/Core/Formatter.cpp
 )
 
 target_include_directories(CatScriptCore PRIVATE
 src
+../CatPhysics/include # (scripts may implement a CatPhysics engine)
 )
 
 target_compile_options(CatScriptCore PRIVATE

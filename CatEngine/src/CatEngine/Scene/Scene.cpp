@@ -10,7 +10,7 @@
 #include "CatEngine/AssetManager/Assets/Fonts/TextLayout.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
-#include "CatEngine/Physics/Physics2D.h"
+#include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Project/Project.h"
@@ -139,6 +139,11 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
+    Rigidbody3DComponent,
+    BoxCollider3DComponent,
+    SphereCollider3DComponent,
+    CapsuleCollider3DComponent,
+    MeshCollider3DComponent,
     ScriptComponentContainer,
     PrefabLinkComponent,
     RectTransformComponent,
@@ -272,6 +277,7 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
 
     m_GameViewProjection = mainCamera->Camera.GetProjection() * glm::inverse(cameraTransform);
     m_GameViewSize = glm::vec2(view.Size);
+    m_RenderMask = mainCamera->CullingMask; // (only the render layers it draws)
     Render3D(m_GameViewProjection, glm::vec3(cameraTransform[3]));
     Renderer2D::BeginScene(mainCamera->Camera.GetProjection(), cameraTransform);
     const auto &rootEntities = GetRootEntities();
@@ -282,6 +288,7 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
     }
     DrawWorldCanvases(); // world-space UI is part of what this camera sees
     Renderer2D::EndScene();
+    m_RenderMask = 0xFFFFFFFFu;
   }
 
   DrawUICanvases(); // ortho over m_UILayoutSize, so it fills the current viewport
@@ -296,7 +303,7 @@ void Scene::OnPauseStop() { CE_PROFILE_FUNCTION(); m_IsPaused = false; }
 void Scene::OnRuntimeStart() {
   CE_PROFILE_FUNCTION();
   m_IsRunning = true;
-  OnPhysics2DStart();
+  OnPhysicsStart();
   OnScriptStart();
 }
 
@@ -318,8 +325,8 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
 
       // Update Scripts
       ScriptEngine::GetMutable().OnFixedUpdate(Time(m_FixedTimeStep));
-      // Physics 2D
-      OnPhysics2DUpdate(Time(m_FixedTimeStep));
+      // Physics (2D and 3D)
+      OnPhysicsUpdate(Time(m_FixedTimeStep));
 
       m_Accumulator -= m_FixedTimeStep;
     }
@@ -376,6 +383,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
 
     m_GameViewProjection = mainCamera->Camera.GetProjection() * glm::inverse(cameraTransform);
     m_GameViewSize = glm::vec2(view.Size);
+    m_RenderMask = mainCamera->CullingMask; // (only the render layers it draws)
     Render3D(m_GameViewProjection, glm::vec3(cameraTransform[3]));
     Renderer2D::BeginScene(mainCamera->Camera.GetProjection(), cameraTransform);
     const auto &rootEntities = GetRootEntities();
@@ -386,6 +394,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
     }
     DrawWorldCanvases(); // world-space UI is part of what this camera sees
     Renderer2D::EndScene();
+    m_RenderMask = 0xFFFFFFFFu;
   }
 
   DrawUICanvases();
@@ -416,7 +425,7 @@ void Scene::ShutdownRuntime() {
   m_IsRunning = false;
   ScriptEngine::GetMutable().OnRuntimeStop();
 
-  Physics2D::Get().Stop();
+  Physics::Get().Stop();
 
   if (m_EventSystemActive)
     EventSystem::Get().Reset();
@@ -437,7 +446,7 @@ void Scene::ShutdownRuntime() {
 void Scene::OnRuntimeStop() {
   CE_PROFILE_FUNCTION();
   m_IsRunning = false;
-  OnPhysics2DStop();
+  OnPhysicsStop();
   ScriptEngine::GetMutable().OnRuntimeStop();
 
   if (m_EventSystemActive)
@@ -458,15 +467,19 @@ void Scene::OnRuntimeStop() {
   }
 }
 
-void Scene::OnSimulationStart() { CE_PROFILE_FUNCTION(); OnPhysics2DStart(); }
+void Scene::OnSimulationStart() { CE_PROFILE_FUNCTION(); OnPhysicsStart(); }
 
 void Scene::OnUpdateSimulation(Time time, EditorCamera &camera) {
   CE_PROFILE_FUNCTION();
   ExecuteSceneCommandQueue();
   UpdateTransforms();
   if (!m_IsPaused) {
-    // Physics 2D
-    Physics2D::Get().Update(time);
+    // Physics (2D and 3D), at the fixed step
+    m_Accumulator += std::min(time.deltaTime(), 0.25f);
+    while (m_Accumulator >= m_FixedTimeStep) {
+      Physics::Get().Update(Time(m_FixedTimeStep));
+      m_Accumulator -= m_FixedTimeStep;
+    }
   }
   Render3D(camera.GetViewProjection(), camera.GetPosition());
   Renderer2D::BeginScene(camera);
@@ -483,19 +496,20 @@ void Scene::OnUpdateSimulation(Time time, EditorCamera &camera) {
   // OnUpdateMainCameraPreview. (A second pass here drew it over the scene view too.)
 }
 
-void Scene::OnSimulationStop() { CE_PROFILE_FUNCTION(); OnPhysics2DStop(); }
+void Scene::OnSimulationStop() { CE_PROFILE_FUNCTION(); OnPhysicsStop(); }
 
-void Scene::OnPhysics2DStart() {
+void Scene::OnPhysicsStart() {
   CE_PROFILE_FUNCTION();
 
   UpdateTransforms();
+  m_FixedTimeStep = std::clamp(Project::GetConfig().Physics.FixedTimeStep, 1.0f / 1000.0f, 0.25f);
 
-  Physics2D::Get().Start(this);
+  Physics::Get().Start(this);
 }
 
-void Scene::OnPhysics2DUpdate(Time ts) { CE_PROFILE_FUNCTION(); Physics2D::Get().Update(ts); }
+void Scene::OnPhysicsUpdate(Time ts) { CE_PROFILE_FUNCTION(); Physics::Get().Update(ts); }
 
-void Scene::OnPhysics2DStop() { CE_PROFILE_FUNCTION(); Physics2D::Get().Stop(); }
+void Scene::OnPhysicsStop() { CE_PROFILE_FUNCTION(); Physics::Get().Stop(); }
 
 void Scene::OnScriptStart() { CE_PROFILE_FUNCTION(); ScriptEngine::GetMutable().LoadRuntimeScripts(); }
 
@@ -1503,11 +1517,11 @@ void Scene::DeleteRuntimeEntity(Entity entity) {
     }
 
     if (entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>()) {
-      Physics2D::Get().EnableCollider(entity, false);
+      Physics::Get().EnableCollider(entity, false);
     }
 
-    if (entity.HasComponent<Rigidbody2DComponent>()) {
-      Physics2D::Get().EnableRigidbody(entity, false);
+    if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
+      Physics::Get().EnableRigidbody(entity, false);
     }
 
     if (entity.HasComponent<ScriptComponentContainer>()) {
@@ -1760,22 +1774,22 @@ void Scene::SetEntityActive(Entity entity, bool active) {
     state.HierarchyActive = parentActive;
     state.Active = state.SelfActive && state.HierarchyActive;
 
-    if (entity.HasComponent<Rigidbody2DComponent>()) {
+    if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
       if (!m_IsRunning)
         return;
-      Physics2D::Get().EnableRigidbody(entity, state.Active);
+      Physics::Get().EnableRigidbody(entity, state.Active);
     }
 
     if (entity.HasComponent<BoxCollider2DComponent>()) {
       if (!m_IsRunning)
         return;
-      Physics2D::Get().EnableCollider(entity, state.Active);
+      Physics::Get().EnableCollider(entity, state.Active);
     }
 
     if (entity.HasComponent<CircleCollider2DComponent>()) {
       if (!m_IsRunning)
         return;
-      Physics2D::Get().EnableCollider(entity, state.Active);
+      Physics::Get().EnableCollider(entity, state.Active);
     }
 
     if (entity.HasComponent<ScriptComponentContainer>()) {
@@ -1803,22 +1817,22 @@ void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
   state.HierarchyActive = parentActive;
   bool effectiveActive = state.SelfActive && state.HierarchyActive;
 
-  if (entity.HasComponent<Rigidbody2DComponent>()) {
+  if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
     if (!m_IsRunning)
       return;
-    Physics2D::Get().EnableRigidbody(entity, effectiveActive);
+    Physics::Get().EnableRigidbody(entity, effectiveActive);
   }
 
   if (entity.HasComponent<BoxCollider2DComponent>()) {
     if (!m_IsRunning)
       return;
-    Physics2D::Get().EnableCollider(entity, effectiveActive);
+    Physics::Get().EnableCollider(entity, effectiveActive);
   }
 
   if (entity.HasComponent<CircleCollider2DComponent>()) {
     if (!m_IsRunning)
       return;
-    Physics2D::Get().EnableCollider(entity, effectiveActive);
+    Physics::Get().EnableCollider(entity, effectiveActive);
   }
 
   if (entity.HasComponent<ScriptComponentContainer>()) {
@@ -1888,6 +1902,11 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
+    Rigidbody3DComponent,
+    BoxCollider3DComponent,
+    SphereCollider3DComponent,
+    CapsuleCollider3DComponent,
+    MeshCollider3DComponent,
     ScriptComponentContainer,
     RectTransformComponent,
     ButtonVisualComponent,
@@ -1921,6 +1940,11 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         Rigidbody2DComponent,
         BoxCollider2DComponent,
         CircleCollider2DComponent,
+        Rigidbody3DComponent,
+        BoxCollider3DComponent,
+        SphereCollider3DComponent,
+        CapsuleCollider3DComponent,
+        MeshCollider3DComponent,
         ScriptComponentContainer,
         PrefabLinkComponent,
         RectTransformComponent,
@@ -1990,7 +2014,7 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     if (!e || !e.GetComponent<ObjectStateComponent>().Active)
       return;
     const glm::mat4 world = parent * e.GetComponent<TransformComponent>().GetLocalTransform();
-    if (e.HasComponent<MeshRendererComponent>() && e.GetComponent<MeshRendererComponent>().Active)
+    if (e.HasComponent<MeshRendererComponent>() && e.GetComponent<MeshRendererComponent>().Active && IsOnRenderMask(e))
       items.push_back({world, e});
     if (e.HasComponent<DirectionalLightComponent>()) {
       const auto &light = e.GetComponent<DirectionalLightComponent>();
@@ -2018,6 +2042,11 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
   if (!anyLight)
     lights = LightEnvironment::Default(); // a scene without lights is still visible
 
+  if (Project::GetActive()) {
+    const GraphicsSettings &graphics = Project::GetConfig().Graphics;
+    Renderer3D::SetShadowDistance(graphics.ShadowDistance);
+    Renderer3D::SetShadowResolution(graphics.ShadowResolution);
+  }
   Renderer3D::BeginScene(viewProjection, cameraPosition, lights);
   for (Item &item : items) {
     const auto &mrc = item.E.GetComponent<MeshRendererComponent>();
@@ -2033,6 +2062,10 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     Renderer3D::DrawMesh(item.World, mesh, materials, (int)item.E.GetEntityID());
   }
   Renderer3D::EndScene();
+}
+
+bool Scene::IsOnRenderMask(Entity entity) const {
+  return !entity.HasComponent<LayerComponent>() || (entity.GetComponent<LayerComponent>().RenderLayers & m_RenderMask) != 0;
 }
 
 void Scene::DrawEntityRecursive(Entity entity, const glm::mat4 &parentWorldMatrix) {
@@ -2052,14 +2085,15 @@ void Scene::DrawEntityRecursive(Entity entity, const glm::mat4 &parentWorldMatri
   // 2. Update cached world components for physics and other systems
   Math::DecomposeTransform(worldMatrix, tc.WorldPosition, tc.WorldRotation, tc.WorldScale);
 
-  // 3. Render Sprites
-  if (entity.HasComponent<SpriteRendererComponent>()) {
+  // 3. Render Sprites (if this camera draws its render layers; its children are still visited)
+  const bool drawn = IsOnRenderMask(entity);
+  if (drawn && entity.HasComponent<SpriteRendererComponent>()) {
     auto &sprite = entity.GetComponent<SpriteRendererComponent>();
     Renderer2D::DrawSprite(worldMatrix, sprite, (int)entity.GetEntityID());
   }
 
   // 4. Render Circles
-  if (entity.HasComponent<CircleRendererComponent>()) {
+  if (drawn && entity.HasComponent<CircleRendererComponent>()) {
     auto &circle = entity.GetComponent<CircleRendererComponent>();
     Renderer2D::DrawCircle(worldMatrix, circle, (int)entity.GetEntityID());
   }
@@ -2240,6 +2274,11 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       Rigidbody2DComponent,
       BoxCollider2DComponent,
       CircleCollider2DComponent,
+      Rigidbody3DComponent,
+      BoxCollider3DComponent,
+      SphereCollider3DComponent,
+      CapsuleCollider3DComponent,
+      MeshCollider3DComponent,
       ScriptComponentContainer,
       RectTransformComponent,
       ButtonVisualComponent,
@@ -2266,6 +2305,11 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       Rigidbody2DComponent,
       BoxCollider2DComponent,
       CircleCollider2DComponent,
+      Rigidbody3DComponent,
+      BoxCollider3DComponent,
+      SphereCollider3DComponent,
+      CapsuleCollider3DComponent,
+      MeshCollider3DComponent,
       ScriptComponentContainer,
       RectTransformComponent,
       ButtonVisualComponent,
@@ -2317,6 +2361,11 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<Rigidbody2DComponent>();
   removeIfMissingOnPrefab.template operator()<BoxCollider2DComponent>();
   removeIfMissingOnPrefab.template operator()<CircleCollider2DComponent>();
+  removeIfMissingOnPrefab.template operator()<Rigidbody3DComponent>();
+  removeIfMissingOnPrefab.template operator()<BoxCollider3DComponent>();
+  removeIfMissingOnPrefab.template operator()<SphereCollider3DComponent>();
+  removeIfMissingOnPrefab.template operator()<CapsuleCollider3DComponent>();
+  removeIfMissingOnPrefab.template operator()<MeshCollider3DComponent>();
   removeIfMissingOnPrefab.template operator()<ScriptComponentContainer>();
   removeIfMissingOnPrefab.template operator()<RectTransformComponent>();
   removeIfMissingOnPrefab.template operator()<ButtonVisualComponent>();
@@ -2500,12 +2549,47 @@ template <>
 void Scene::OnComponentAdded<SpriteRendererComponent>(Entity entity, SpriteRendererComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
+void Scene::OnComponentAdded<Rigidbody3DComponent>(Entity entity, Rigidbody3DComponent &component) {
+  CE_PROFILE_FUNCTION();
+  if (m_IsRunning)
+    Physics::Get().EnableRigidbody(entity, true);
+}
+
+template <>
+void Scene::OnComponentAdded<BoxCollider3DComponent>(Entity entity, BoxCollider3DComponent &component) {
+  CE_PROFILE_FUNCTION();
+  if (m_IsRunning)
+    Physics::Get().EnableCollider(entity, true);
+}
+
+template <>
+void Scene::OnComponentAdded<SphereCollider3DComponent>(Entity entity, SphereCollider3DComponent &component) {
+  CE_PROFILE_FUNCTION();
+  if (m_IsRunning)
+    Physics::Get().EnableCollider(entity, true);
+}
+
+template <>
+void Scene::OnComponentAdded<CapsuleCollider3DComponent>(Entity entity, CapsuleCollider3DComponent &component) {
+  CE_PROFILE_FUNCTION();
+  if (m_IsRunning)
+    Physics::Get().EnableCollider(entity, true);
+}
+
+template <>
+void Scene::OnComponentAdded<MeshCollider3DComponent>(Entity entity, MeshCollider3DComponent &component) {
+  CE_PROFILE_FUNCTION();
+  if (m_IsRunning)
+    Physics::Get().EnableCollider(entity, true);
+}
+
+template <>
 void Scene::OnComponentAdded<Rigidbody2DComponent>(Entity entity, Rigidbody2DComponent &component) {
   CE_PROFILE_FUNCTION();
   if (!m_IsRunning)
     return;
 
-  Physics2D::Get().EnableRigidbody(entity, true);
+  Physics::Get().EnableRigidbody(entity, true);
 }
 
 template <>
@@ -2517,7 +2601,7 @@ void Scene::OnComponentAdded<BoxCollider2DComponent>(Entity entity, BoxCollider2
   if (!m_IsRunning)
     return;
 
-  Physics2D::Get().EnableCollider(entity, true);
+  Physics::Get().EnableCollider(entity, true);
 }
 
 template <>
@@ -2526,7 +2610,7 @@ void Scene::OnComponentAdded<CircleCollider2DComponent>(Entity entity, CircleCol
   if (!m_IsRunning)
     return;
 
-  Physics2D::Get().EnableCollider(entity, true);
+  Physics::Get().EnableCollider(entity, true);
 }
 
 template <>

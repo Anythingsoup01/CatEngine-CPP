@@ -98,6 +98,9 @@ public:
   static void ResetStats();
   // The shadow map's size (texels a side; 0: shadows off everywhere).
   static void SetShadowResolution(uint32_t size);
+  // How far from the camera directional shadows reach (the shadow map covers what the camera
+  // sees up to there, so its detail doesn't depend on how big the scene is).
+  static void SetShadowDistance(float distance);
   static Statistics GetStats();
 };
 

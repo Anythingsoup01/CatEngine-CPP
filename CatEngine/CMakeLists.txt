@@ -87,8 +87,8 @@ src/CatEngine/Platform/Vulkan/VulkanTexture2D.cpp
 src/CatEngine/Layer/Layer.cpp
 src/CatEngine/Layer/LayerStack.cpp
 src/CatEngine/FileDialog/FileDialog.cpp
-src/CatEngine/Physics/Physics2D.cpp
-src/CatEngine/Physics/ContactListener.cpp
+src/CatEngine/Physics/Physics.cpp
+src/CatEngine/Physics/PhysicsBackends.cpp
 src/CatEngine/Math/Math.cpp
 src/CatEngine/Project/Project.cpp
 src/CatEngine/Project/ProjectSerializer.cpp
@@ -429,7 +429,6 @@ src
 ../vendor/NFD-E/src/include
 ../vendor/yaml/include
 ../vendor/ImGuizmo
-../vendor/Box2D/include
 ../vendor/FileWatch
 ../vendor/Capybara/Capybara/src
 ../vendor/nlohmann
@@ -446,12 +445,12 @@ $<LINK_LIBRARY:WHOLE_ARCHIVE,ImGui>
 target_link_libraries(CatEngine PUBLIC
 yaml-cpp # (the system's shared library: one copy for everyone)
 ffi      # (Capybara's headers call it inline: whoever includes them needs it)
+CatPhysicsAPI # (the physics engines are CatPhysics backends, loaded at run time; Physics.h uses its types)
 )
 target_link_libraries(CatEngine PRIVATE
 glfw
 Glad
 nfd
-Box2D
 GL
 vulkan
 shaderc_shared
@@ -463,7 +462,7 @@ GLFW_INCLUDE_NONE
 CE_DISPLAY_WAYLAND
 )
 # Where ModuleManager looks for modules first: this build's (see CatModules/).
-target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}")
+target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}" CE_PHYSICS_BUILD_DIR="${CATPHYSICS_OUTPUT_DIR}")
 
 if(CMAKE_BUILD_TYPE STREQUAL Debug)
 

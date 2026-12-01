@@ -22,8 +22,6 @@ struct BoxCollider2DComponent {
   bool PrefabDirty = false;
 
 
-  // Storage for runtime
-  void *RuntimeFixture = nullptr;
 
   BoxCollider2DComponent() = default;
   BoxCollider2DComponent(const BoxCollider2DComponent &) = default;

@@ -12,8 +12,7 @@ struct Rigidbody2DComponent {
   bool EditDirty = false;
   bool PrefabDirty = false;
 
-  // Storage for runtime
-  void *RuntimeBody = nullptr;
+  uint64_t RuntimeBody = 0; // (the physics engine's body, while playing)
 
   Rigidbody2DComponent() = default;
   Rigidbody2DComponent(const Rigidbody2DComponent &) = default;

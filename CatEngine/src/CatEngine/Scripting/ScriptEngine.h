@@ -300,6 +300,7 @@ public:
   void CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID);
 
   static ScriptEngine &GetMutable() { return *s_Instance; }
+  static bool Exists() { return s_Instance != nullptr; } // (tools and tests run without one)
 
   // ---- Edit mode (the editor's script API: OnInspectorGUI, gizmos, OnEditorUpdate...) ----
   // An object of an entity's script while editing, with the inspector's current values pushed in.

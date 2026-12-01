@@ -262,6 +262,7 @@ private:
     std::array<VkFormat, 4> ColorFormats;
     uint32_t ColorCount;
     VkFormat DepthFormat;
+    VkSampleCountFlagBits Samples;
     bool Lines, DepthTest, DepthWrite;
     bool operator==(const PipelineKey &) const = default;
   };

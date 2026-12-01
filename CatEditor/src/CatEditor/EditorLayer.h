@@ -114,6 +114,7 @@ private:
   void DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, const glm::vec4 &color,
                       const glm::mat4 &transform = glm::mat4(1.0f));
   void DrawOrientedBounds(Entity e, const glm::vec4 &color);
+  void DrawColliders3D(Entity e);
   glm::vec3 GridPoint(const glm::vec3 &p) const;           // p dropped onto the 2D/3D grid plane
   bool MouseOnGrid(glm::vec3 &out);                        // where the cursor's ray meets that plane
   void RecenterCamera();                                   // Home / the overlay button
@@ -141,6 +142,8 @@ private:
   void UpdateDragPreview(AssetHandle prefab);
   void EndDragPreview(bool keep);
   void BringWindowToFront(const char *name); // selects its dock tab and focuses it
+  // Start-up: keeps each dock node on the tab the layout saved as selected (see the .cpp).
+  void KeepSavedTabSelection();
   void OpenNewInspector();                    // Window > New Inspector
 
   // Loading-screen planning: the steps loading this scene takes (its entities, and the fonts it
@@ -260,6 +263,8 @@ private:
   // Play brings the main camera view to the front ("Focus on Play" in its toolbar); Stop goes
   // back to the scene view. Applied as the windows begin.
   const char *m_FocusWindowPending = nullptr;
+  std::unordered_map<ImGuiID, ImGuiID> m_SavedSelectedTabs; // dock node -> its tab saved as selected
+  bool m_SavedTabsSettled = false;
   bool m_CameraViewOpenedForPlay = false;
 
   Ref<Scene> m_CurrentScene;
