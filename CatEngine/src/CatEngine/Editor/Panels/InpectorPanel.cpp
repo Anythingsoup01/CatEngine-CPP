@@ -2,7 +2,8 @@
 #include "InpectorPanel.h"
 
 #include "AtlasEditorPanel.h"
-#include "ShaderEditorPanel.h"
+#include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
+#include "CatEngine/Editor/EditorExtensions.h"
 #include "DebugComponents.h"
 #include "DrawComponents.h"
 #include "SceneHierarchyPanel.h"
@@ -764,9 +765,11 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
         ImGui::TextWrapped("%s", shader->GetErrors().c_str());
         ImGui::PopStyleColor();
       }
-      ImGui::Spacing();
-      if (ImGui::Button("Open in Shader Editor", ImVec2(-FLT_MIN, 0.0f)))
-        ShaderEditorPanel::Open(handle);
+      if (const std::string *label = EditorExtensions::GetAssetOpenerLabel(AssetType::Shader)) {
+        ImGui::Spacing();
+        if (ImGui::Button(label->c_str(), ImVec2(-FLT_MIN, 0.0f)))
+          EditorExtensions::OpenAsset(handle);
+      }
       break;
     }
     default:

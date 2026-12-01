@@ -3,10 +3,10 @@
 #include "SettingsPanel.h"
 
 #include "CatEngine/Core/Application.h"
-#include "CatEngine/Editor/CodeEditor/CodeEditorSettings.h"
 #include "CatEngine/Editor/EditorPreferences.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
-#include "CatEngine/Editor/LanguageServer/LanguageServers.h"
+#include "CatEngine/Editor/EditorExtensions.h"
+#include "CatEngine/Module/ModuleManager.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/FileDialog/FileDialog.h"
 #include "CatEngine/Project/Project.h"
@@ -58,11 +58,14 @@ void SettingsPanel::Open() {
   ImGui::SetWindowFocus("Settings");
 }
 
-void SettingsPanel::SaveState(YAML::Emitter &out) const { CE_PROFILE_FUNCTION(); out << YAML::Key << "Page" << YAML::Value << (int)m_Page; }
+void SettingsPanel::SaveState(YAML::Emitter &out) const {
+  CE_PROFILE_FUNCTION();
+  out << YAML::Key << "PageName" << YAML::Value << m_Page;
+}
 
 void SettingsPanel::LoadState(const YAML::Node &state) {
   CE_PROFILE_FUNCTION();
-  m_Page = (Page)std::clamp(state["Page"].as<int>(0), 0, (int)Page::Count - 1);
+  m_Page = state["PageName"].as<std::string>(m_Page);
 }
 
 void SettingsPanel::OnImGuiRender(bool &isOpen) {
@@ -73,44 +76,72 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
     return;
   }
 
-  // Pages
-  const bool project = (bool)Project::GetActive();
+  // The pages: the editor's own, and the ones modules add (EditorExtensions).
+  struct Page {
+    std::string Name;
+    EditorExtensions::SettingsSection Section;
+    std::function<void()> Draw;
+    bool NeedsProject = false;
+    std::string Tooltip;
+  };
+  using Section = EditorExtensions::SettingsSection;
+  std::vector<Page> pages = {
+      {"Scene View", Section::Project, [this] { DrawSceneViewPage(); }, true, ""},
+      {"Graphics", Section::Project, [this] { DrawGraphicsPage(); }, true, ""},
+      {"Fonts", Section::Editor, [this] { DrawFontsPage(); }, false, ""},
+  };
+  for (const auto &extra : EditorExtensions::GetSettingsPages())
+    pages.push_back({extra.Name, extra.Section, extra.Draw, extra.Section == Section::Project, extra.Tooltip});
+  std::stable_sort(pages.begin(), pages.end(), [](const Page &a, const Page &b) {
+    return a.Section != b.Section ? a.Section < b.Section : a.Name < b.Name;
+  });
+  const Page modulesPage{"Modules", Section::Editor, [this] { DrawModulesPage(); }, false, ""};
+  const Page *current = m_Page == modulesPage.Name ? &modulesPage : nullptr;
+  for (const Page &p : pages)
+    if (p.Name == m_Page)
+      current = &p;
+  if (!current) { // (a page from a module that isn't loaded now)
+    current = &pages.front();
+    m_Page = current->Name;
+  }
+
+  const bool project = !Project::GetProjectFilePath().empty();
   if (ImGui::BeginChild("##Pages", ImVec2(190.0f, 0.0f), ImGuiChildFlags_Borders)) {
-    auto page = [&](const char *name, Page p, bool enabled) {
-      ImGui::BeginDisabled(!enabled);
-      if (ImGui::Selectable(name, m_Page == p))
-        m_Page = p;
+    auto item = [&](const Page &p) {
+      ImGui::BeginDisabled(p.NeedsProject && !project);
+      if (ImGui::Selectable(p.Name.c_str(), m_Page == p.Name))
+        m_Page = p.Name;
       ImGui::EndDisabled();
+      if (!p.Tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("%s", p.Tooltip.c_str());
     };
-    ImGui::TextDisabled("Project");
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("Saved with the project (its .catproj)");
-    page("Code Editor", Page::CodeEditor, project);
-    page("Scene View", Page::SceneView, project);
-    page("Graphics", Page::Graphics, project);
-    page("Language Servers", Page::LanguageServers, project);
+    auto heading = [](const char *title, const char *tooltip) {
+      ImGui::TextDisabled("%s", title);
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", tooltip);
+    };
+    heading("Project", "Saved with the project (its .catproj)");
+    for (const Page &p : pages)
+      if (p.Section == Section::Project)
+        item(p);
     ImGui::Spacing();
-    ImGui::TextDisabled("Editor");
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("Yours, for every project (EditorPreferences.yaml)");
-    page("Fonts", Page::Fonts, true);
+    heading("Editor", "Yours, for every project (EditorPreferences.yaml)");
+    for (const Page &p : pages)
+      if (p.Section == Section::Editor)
+        item(p);
+    ImGui::Spacing();
+    heading("Engine", "This CatEngine (Modules.ini, at the repo root)");
+    item(modulesPage);
   }
   ImGui::EndChild();
   ImGui::SameLine();
 
   if (ImGui::BeginChild("##Page", ImVec2(0.0f, 0.0f))) {
-    if (!project && m_Page != Page::Fonts) {
+    if (current->NeedsProject && !project) {
       ImGui::Spacing();
       ImGui::TextDisabled("Open a project to change its settings.");
-    } else {
-      switch (m_Page) {
-      case Page::CodeEditor:      DrawCodeEditorPage(); break;
-      case Page::SceneView:       DrawSceneViewPage(); break;
-      case Page::Graphics:        DrawGraphicsPage(); break;
-      case Page::Count:           break;
-      case Page::LanguageServers: DrawLanguageServersPage(); break;
-      case Page::Fonts:           DrawFontsPage(); break;
-      }
+    } else if (current->Draw) {
+      current->Draw();
     }
   }
   ImGui::EndChild();
@@ -118,78 +149,6 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
 }
 
 // ---- Project ---------------------------------------------------------------------------------
-
-void SettingsPanel::DrawCodeEditorPage() {
-  CE_PROFILE_FUNCTION();
-  CodeEditorSettings s = Project::GetConfig().CodeEditor;
-  bool changed = false;
-  ImGui::TextWrapped("The Sources panel and the Shader Editor, for this project.");
-
-  SectionTitle("Style");
-  int style = (int)s.Style;
-  if (ImGuiDraw::Combo("Editor Style", style, {"Generic (VS Code)", "Advanced (LazyVim)"})) {
-    s.Style = (CodeEditorStyle)style;
-    changed = true;
-  }
-  ImGui::PushTextWrapPos(0.0f);
-  if (s.Style == CodeEditorStyle::Generic) {
-    ImGui::TextDisabled("VS Code's keys. Ctrl+C/X/V (a whole line with nothing selected), Ctrl+Z/Y, Ctrl+/ comments, "
-                        "Alt+Up/Down moves lines, Ctrl+L selects a line. Several cursors: Alt+click, Ctrl+Alt+Up/Down, "
-                        "Ctrl+D (next match), Ctrl+Shift+L (all), Shift+Alt+drag (a box).");
-  } else {
-    ImGui::TextDisabled("Vim, set up as LazyVim: normal, insert and visual modes, counts, operators and text objects, "
-                        ". to repeat, / to search, :w :q :s. LazyVim's keys: gd definition, K hover, gcc comment, "
-                        "]d [d diagnostics, H / L tabs, <Space>cf format, <Space>h header/source. Pause after Space, "
-                        "g, z, [ ] or an operator to see what can follow. Yanks use the system clipboard.");
-  }
-  ImGui::PopTextWrapPos();
-  if (s.Style == CodeEditorStyle::Advanced) {
-    char seq[3] = {};
-    std::strncpy(seq, s.VimEscapeSequence.c_str(), 2);
-    ImGuiDraw::PropertyLabel("Escape With", "Two keys typed quickly in insert mode that act as Esc, such as jk or jj.\nEmpty: off.");
-    if (ImGui::InputTextWithHint("##EscapeSequence", "off (e.g. jk)", seq, sizeof(seq))) {
-      s.VimEscapeSequence = std::strlen(seq) == 2 ? std::string(seq) : std::string();
-      changed = true;
-    }
-    changed |= ImGuiDraw::CheckBox("Relative Line Numbers", s.RelativeLineNumbers);
-  }
-
-  SectionTitle("Indentation");
-  ImGuiDraw::PropertyLabel("Tab Size", "Columns per indent level, and how wide a tab character is drawn");
-  changed |= ImGui::SliderInt("##TabSize", &s.TabSize, CodeEditorSettings::kMinTabSize, CodeEditorSettings::kMaxTabSize);
-  int indentWith = s.InsertSpaces ? 0 : 1;
-  if (ImGuiDraw::Combo("Indent With", indentWith, {"Spaces", "Tabs"})) {
-    s.InsertSpaces = indentWith == 0;
-    changed = true;
-  }
-  changed |= ImGuiDraw::CheckBox("Auto Indent", s.AutoIndent);
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-    ImGui::SetTooltip("Enter keeps the line's indent (one level more after { ( [),\n"
-                      "and a closing bracket typed on an empty line lines up with its opener");
-
-  SectionTitle("When Saving");
-  changed |= ImGuiDraw::CheckBox("Trim Trailing Whitespace", s.TrimTrailingWhitespace);
-  changed |= ImGuiDraw::CheckBox("Insert Final Newline", s.InsertFinalNewline);
-
-  SectionTitle("Display");
-  changed |= ImGuiDraw::CheckBox("Line Numbers", s.ShowLineNumbers);
-  changed |= ImGuiDraw::CheckBox("Highlight Current Line", s.HighlightCurrentLine);
-
-  ImGui::Spacing();
-  ImGui::Spacing();
-  ImGui::BeginDisabled(s == CodeEditorSettings{});
-  if (ImGui::Button("Reset to Defaults")) {
-    s = CodeEditorSettings{};
-    changed = true;
-  }
-  ImGui::EndDisabled();
-
-  if (changed) {
-    s.TabSize = std::clamp(s.TabSize, CodeEditorSettings::kMinTabSize, CodeEditorSettings::kMaxTabSize);
-    Project::GetConfig().CodeEditor = s;
-    Project::SaveActive();
-  }
-}
 
 void SettingsPanel::DrawSceneViewPage() {
   CE_PROFILE_FUNCTION();
@@ -247,46 +206,68 @@ void SettingsPanel::DrawGraphicsPage() {
   ImGui::PopTextWrapPos();
 }
 
-void SettingsPanel::DrawLanguageServersPage() {
-  CE_PROFILE_FUNCTION();
-  CodeEditorSettings &s = Project::GetConfig().CodeEditor;
-  ImGui::TextWrapped("Language servers give the code editors completion, hover info, errors as you type, go to "
-                     "definition and formatting.");
-  SectionTitle("Language Servers");
-  if (ImGuiDraw::CheckBox("Enabled", s.LanguageServers))
-    Project::SaveActive();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-    ImGui::SetTooltip("Off: highlighting only, and no server processes are started");
+// ---- Engine ----------------------------------------------------------------------------------
 
-  ImGui::Spacing();
-  if (ImGui::BeginTable("##Servers", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-    ImGui::TableSetupColumn("Server", ImGuiTableColumnFlags_WidthFixed, 120.0f);
-    ImGui::TableSetupColumn("Languages", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-    ImGui::TableSetupColumn("Status");
+void SettingsPanel::DrawModulesPage() {
+  CE_PROFILE_FUNCTION();
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextWrapped("Optional features, each its own library (the CatModules repo). The editor loads the ones "
+                     "turned on here when it starts: a change applies after a restart.");
+  SectionTitle("Modules");
+  bool pending = false;
+  const auto &modules = ModuleManager::All();
+  if (modules.empty()) {
+    ImGui::TextColored(EditorTheme::Warning, "No modules were found. Build them (cmake --build build), or point "
+                                             "$CE_MODULES_PATH at their folder.");
+  } else if (ImGui::BeginTable("##Modules", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+    ImGui::TableSetupColumn("Module", ImGuiTableColumnFlags_WidthFixed, 150.0f);
+    ImGui::TableSetupColumn("This Session", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    ImGui::TableSetupColumn("About");
     ImGui::TableHeadersRow();
-    for (const LanguageServerDefinition &d : LanguageServers::GetDefinitions()) {
+    for (const ModuleInfo &m : modules) {
+      ImGui::PushID(m.Name.c_str());
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
-      ImGui::TextUnformatted(d.Name.c_str());
+      bool enabled = ModuleManager::IsEnabledInConfig(m.Name);
+      if (ImGui::Checkbox(m.DisplayName.c_str(), &enabled))
+        ModuleManager::SetEnabledInConfig(m.Name, enabled);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("Load it when the editor starts");
+      pending |= enabled != m.Loaded;
       ImGui::TableSetColumnIndex(1);
-      std::string languages;
-      for (const std::string &l : d.Languages)
-        languages += (languages.empty() ? "" : ", ") + l;
-      ImGui::TextUnformatted(languages.c_str());
-      ImGui::TableSetColumnIndex(2);
-      const std::filesystem::path where = LanguageServers::Locate(d);
-      ImGui::PushTextWrapPos(0.0f);
-      if (where.empty())
-        ImGui::TextColored(EditorTheme::Warning, "Not installed");
+      if (m.Loaded)
+        ImGui::TextColored(EditorTheme::Success, "Loaded");
+      else if (!m.Error.empty())
+        ImGui::TextColored(EditorTheme::Error, "Failed");
       else
-        ImGui::TextUnformatted(LanguageServers::GetStatus(d.Languages.front()).c_str());
-      ImGui::TextDisabled("%s", where.empty() ? "" : where.string().c_str());
-      ImGui::PopTextWrapPos();
+        ImGui::TextDisabled("Off");
+      ImGui::TableSetColumnIndex(2);
+      ImGui::TextWrapped("%s", m.Description.c_str());
+      if (!m.Requires.empty()) {
+        std::string needs;
+        for (const std::string &r : m.Requires) {
+          const ModuleInfo *other = ModuleManager::Find(r);
+          needs += (needs.empty() ? "" : ", ") + (other ? other->DisplayName : r);
+        }
+        ImGui::TextDisabled("Needs: %s", needs.c_str());
+      }
+      if (!m.Error.empty())
+        ImGui::TextColored(EditorTheme::Error, "Didn't load: %s", m.Error.c_str());
+      ImGui::PopID();
     }
     ImGui::EndTable();
   }
   ImGui::Spacing();
-  ImGui::TextDisabled("Bundled servers: run Resources/Tools/LanguageServers/Fetch.sh. Otherwise one on PATH is used.");
+  if (pending) {
+    ImGui::TextColored(EditorTheme::Warning, "Restart the editor to apply.");
+    const std::filesystem::path projectFile = Project::GetProjectFilePath();
+    if (ImGui::Button("Restart Now"))
+      // Asks about unsaved changes first; reopens this project (if one is open).
+      Application::Get().RequestRestart(projectFile.empty() ? std::vector<std::string>{}
+                                                            : std::vector<std::string>{projectFile.string()});
+  }
+  ImGui::TextDisabled("%s", ModuleManager::ConfigPath().string().c_str());
+  ImGui::PopTextWrapPos();
 }
 
 // ---- Editor ----------------------------------------------------------------------------------

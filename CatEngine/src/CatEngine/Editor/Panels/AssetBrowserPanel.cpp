@@ -3,8 +3,8 @@
 #include "AssetBrowserPanel.h"
 
 #include "AtlasEditorPanel.h"
-#include "ShaderEditorPanel.h"
-#include "SourcesPanel.h"
+#include "CatEngine/Core/System.h"
+#include "CatEngine/Editor/EditorExtensions.h"
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManager.h"
@@ -506,7 +506,7 @@ void AssetBrowserPanel::DrawBackgroundContextMenu() {
 
     if (ImGui::MenuItem("Create Shader")) {
       if (AssetHandle shader = CreateNewShader(m_CurrentDirectory, "NewShader"))
-        ShaderEditorPanel::Open(shader);
+        EditorExtensions::OpenAsset(shader); // (in the Shader Editor, if that module is loaded)
     }
 
     ImGui::EndPopup();
@@ -767,8 +767,8 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       if (asset->GetType() == AssetType::Scene ||
           asset->GetType() == AssetType::Prefab) {
         Application::Get().OpenSceneFromHandle(handle);
-      } else if (asset->GetType() == AssetType::Shader) {
-        ShaderEditorPanel::Open(handle);
+      } else {
+        EditorExtensions::OpenAsset(handle); // whatever module edits this type
       }
     }
 
@@ -796,9 +796,9 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
           ImGui::CloseCurrentPopup();
         }
       }
-      if (asset->GetType() == AssetType::Shader) {
-        if (ImGui::MenuItem("Open in Shader Editor")) {
-          ShaderEditorPanel::Open(handle);
+      if (const std::string *label = EditorExtensions::GetAssetOpenerLabel(asset->GetType())) {
+        if (ImGui::MenuItem(label->c_str())) {
+          EditorExtensions::OpenAsset(handle);
           ImGui::CloseCurrentPopup();
         }
       }
@@ -1005,8 +1005,8 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
       if (isDirectory)
         NavigateTo(fullPath);
-      else if (SourcesPanel::CanOpen(fullPath))
-        SourcesPanel::Open(fullPath); // scripts and other text: the Sources panel
+      else
+        EditorExtensions::OpenFile(fullPath); // a module's editor (Sources), else the desktop's app
     }
 
     if (isDirectory) {
@@ -1032,17 +1032,19 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
           ImGui::CloseCurrentPopup();
         }
         ImGui::Separator();
-      } else if (SourcesPanel::CanOpen(fullPath)) {
-        if (ImGui::MenuItem("Open in Sources")) {
-          SourcesPanel::Open(fullPath);
+      }
+      else if (const EditorExtensions::FileOpener *opener = EditorExtensions::FindFileOpener(fullPath)) {
+        if (ImGui::MenuItem(opener->Label.c_str())) {
+          opener->Open(fullPath);
           ImGui::CloseCurrentPopup();
         }
         // Script headers are hidden next to their .cpp: open them from here.
         std::filesystem::path header = fullPath;
         header.replace_extension(".h");
         std::error_code headerEc;
-        if (header != fullPath && std::filesystem::exists(header, headerEc) && ImGui::MenuItem("Open Header in Sources")) {
-          SourcesPanel::Open(header);
+        if (header != fullPath && std::filesystem::exists(header, headerEc) && opener->CanOpen(header) &&
+            ImGui::MenuItem((opener->Label + " (Header)").c_str())) {
+          opener->Open(header);
           ImGui::CloseCurrentPopup();
         }
         ImGui::Separator();

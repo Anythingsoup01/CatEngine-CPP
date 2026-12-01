@@ -59,4 +59,9 @@ void VulkanRenderAPI::SetDepthTest(bool enabled) {
   VulkanContext::Get().SetDepthTest(enabled);
 }
 
+void VulkanRenderAPI::SetDepthWrite(bool enabled) {
+  CE_PROFILE_FUNCTION();
+  VulkanContext::Get().SetDepthWrite(enabled);
+}
+
 } // namespace CatEngine

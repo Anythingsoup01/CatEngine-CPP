@@ -96,4 +96,9 @@ void OpenGLRenderAPI::SetDepthTest(bool enabled) {
   CE_PROFILE_FUNCTION();
   enabled ? glEnable(GL_DEPTH_TEST) : glDisable(GL_DEPTH_TEST);
 }
+
+void OpenGLRenderAPI::SetDepthWrite(bool enabled) {
+  CE_PROFILE_FUNCTION();
+  glDepthMask(enabled ? GL_TRUE : GL_FALSE);
+}
 } // namespace CatEngine

@@ -53,47 +53,24 @@ Panels:
             - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
             - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
             - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/EnemyController.cpp
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PrefabSpawner.cpp
             - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
-            - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Scene/Component/Object.h
-            - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Editor/Editor.h
           Active: 1
       Files:
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.cpp
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/EnemyController.cpp
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PrefabSpawner.cpp
           Line: 0
           Column: 0
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.h
           Line: 0
           Column: 0
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
-          Line: 23
-          Column: 27
-        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Scene/Component/Object.h
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Editor/Editor.h
-          Line: 0
-          Column: 0
+          Line: 8
+          Column: 21
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
-          Line: 0
+          Line: 5
           Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
+          Line: 32
+          Column: 30
   - ID: SettingsPanel
     IsOpen: false
     State:

@@ -10,13 +10,15 @@ namespace CatEngine {
 // ---------------------------------------------------------------------------------------------
 // Settings (Edit > Settings...): a page list on the left, the page on the right.
 //   Project (saved in the .catproj, applied at once):
-//     Code Editor       style (Generic: VS Code / Advanced: LazyVim), tab size, auto-indent...
 //     Scene View        gizmos for every object
 //     Graphics          the renderer (Vulkan / OpenGL); applies on restart ("Restart Now")
-//     Language Servers  on/off, and each server's status
 //   Editor (yours, every project; EditorPreferences.yaml):
 //     Fonts             a Global font, and Editor UI / Code Editor / Shader Editor fonts that
 //                       follow it unless set
+//   Engine (Modules.ini):
+//     Modules           which modules load (on a restart)
+// Modules add pages of their own (EditorExtensions::RegisterSettingsPage): the Code Editor
+// module's Code Editor and Language Servers pages.
 // ---------------------------------------------------------------------------------------------
 class SettingsPanel : public EditorPanel {
 public:
@@ -27,19 +29,16 @@ public:
   static void Open();
 
 private:
-  // (Saved by number in the layout: new pages go at the end.)
-  enum class Page { CodeEditor, SceneView, LanguageServers, Fonts, Graphics, Count };
-  void DrawCodeEditorPage();
   void DrawSceneViewPage();
   void DrawGraphicsPage();
-  void DrawLanguageServersPage();
+  void DrawModulesPage();
   void DrawFontsPage();
   // One font row; returns true when the choice changed.
   bool FontRow(const char *label, FontChoice &choice, const char *defaultLabel, ImFont *previewFont,
                float previewSize, const char *previewText, const char *id);
 
 private:
-  Page m_Page = Page::CodeEditor;
+  std::string m_Page = "Scene View"; // by name: modules add pages (EditorExtensions)
   std::string m_FontSearch;
   bool m_FocusFontSearch = false;
 };

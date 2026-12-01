@@ -389,13 +389,17 @@ void VulkanContext::CreateFrameResources() {
 }
 
 void VulkanContext::CreateSharedObjects() {
-  // One set layout for every engine shader: 0 Camera, 1 Globals (uniform blocks), 2 the textures.
-  VkDescriptorSetLayoutBinding bindings[3]{};
-  for (uint32_t b = 0; b < kUniformBindings; ++b)
-    bindings[b] = {b, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-  bindings[2] = {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kTextureSlots, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+  // One set layout for every engine shader: uniform blocks (0 Camera, 1 Globals, 3 Object,
+  // 4 Lighting) and 2 the textures.
+  VkDescriptorSetLayoutBinding bindings[kBindingCount]{};
+  for (uint32_t b = 0; b < kBindingCount; ++b)
+    bindings[b] = IsUniformBinding(b)
+                      ? VkDescriptorSetLayoutBinding{b, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+                                                     VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}
+                      : VkDescriptorSetLayoutBinding{b, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kTextureSlots,
+                                                     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
   VkDescriptorSetLayoutCreateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-  setInfo.bindingCount = 3;
+  setInfo.bindingCount = kBindingCount;
   setInfo.pBindings = bindings;
   CE_VK_CHECK(vkCreateDescriptorSetLayout(m_Device, &setInfo, nullptr, &m_SetLayout));
   VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -427,16 +431,16 @@ void VulkanContext::CreateSharedObjects() {
 
   // Zeros, for uniform blocks nothing has set yet.
   VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-  buffer.size = 256;
+  buffer.size = kZeroBufferSize;
   buffer.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
   VmaAllocationCreateInfo alloc{};
   alloc.usage = VMA_MEMORY_USAGE_AUTO;
   alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
   VmaAllocationInfo info;
   CE_VK_CHECK(vmaCreateBuffer(m_Allocator, &buffer, &alloc, &m_ZeroBuffer, &m_ZeroAllocation, &info));
-  std::memset(info.pMappedData, 0, 256);
+  std::memset(info.pMappedData, 0, kZeroBufferSize);
   for (auto &u : m_Uniforms)
-    u = {m_ZeroBuffer, 0, 256};
+    u = {m_ZeroBuffer, 0, kZeroBufferSize};
 
   // ImGui's texture layout (imgui_impl_vulkan): one combined image sampler, fragment stage.
   VkDescriptorSetLayoutBinding imguiBinding{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -697,7 +701,7 @@ VkDescriptorSet VulkanContext::AllocateDescriptorSet() {
   Frame &f = m_Frames[m_FrameIndex];
   while (true) {
     if (f.DescriptorPoolUsed == f.DescriptorPools.size()) {
-      VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512},
+      VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 256 * (kBindingCount - 1)},
                                       {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 256 * kTextureSlots}};
       VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
       info.maxSets = 256;
@@ -897,7 +901,7 @@ void VulkanContext::BindTexture(uint32_t slot, VkImageView view, VkSampler sampl
 }
 
 void VulkanContext::SetUniform(uint32_t binding, const void *data, uint32_t size) {
-  if (binding >= kUniformBindings || size == 0)
+  if (!IsUniformBinding(binding) || size == 0)
     return;
   const VkDeviceSize alignment = m_Properties.limits.minUniformBufferOffsetAlignment;
   Transient t = AllocateTransient(size, alignment);
@@ -918,7 +922,7 @@ size_t VulkanContext::PipelineKeyHash::operator()(const PipelineKey &k) const {
   size_t h = std::hash<const void *>()(k.Shader) ^ (k.VertexLayout * 1099511628211ull);
   for (uint32_t i = 0; i < k.ColorCount; ++i)
     h = h * 31 + (size_t)k.ColorFormats[i];
-  return h * 31 + (size_t)k.DepthFormat * 7 + (k.Lines ? 3 : 0) + (k.DepthTest ? 5 : 0);
+  return h * 31 + (size_t)k.DepthFormat * 7 + (k.Lines ? 3 : 0) + (k.DepthTest ? 5 : 0) + (k.DepthWrite ? 11 : 0);
 }
 
 VkPipeline VulkanContext::GetPipeline(bool lines) {
@@ -933,6 +937,7 @@ VkPipeline VulkanContext::GetPipeline(bool lines) {
   key.DepthFormat = target->GetDepthImage() ? target->GetDepthImage()->Format : VK_FORMAT_UNDEFINED;
   key.Lines = lines;
   key.DepthTest = m_DepthTest && key.DepthFormat != VK_FORMAT_UNDEFINED;
+  key.DepthWrite = key.DepthTest && m_DepthWrite;
   if (auto it = m_Pipelines.find(key); it != m_Pipelines.end())
     return it->second;
 
@@ -973,7 +978,7 @@ VkPipeline VulkanContext::GetPipeline(bool lines) {
 
   VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
   depth.depthTestEnable = key.DepthTest;
-  depth.depthWriteEnable = key.DepthTest;
+  depth.depthWriteEnable = key.DepthWrite;
   depth.depthCompareOp = VK_COMPARE_OP_LESS;
 
   // Alpha blending on colour targets (OpenGL: SRC_ALPHA, ONE_MINUS_SRC_ALPHA), none on integer
@@ -1076,10 +1081,10 @@ void VulkanContext::Draw(bool lines, uint32_t count) {
     m_BoundPipeline = pipeline;
   }
 
-  for (uint32_t b = 0; b < kUniformBindings; ++b)
-    if (m_UniformSerial[b] != m_FrameSerial) {
+  for (uint32_t b = 0; b < kBindingCount; ++b)
+    if (IsUniformBinding(b) && m_UniformSerial[b] != m_FrameSerial) {
       if (m_UniformData[b].empty())
-        m_Uniforms[b] = {m_ZeroBuffer, 0, 256};
+        m_Uniforms[b] = {m_ZeroBuffer, 0, kZeroBufferSize};
       else
         SetUniform(b, m_UniformData[b].data(), (uint32_t)m_UniformData[b].size());
     }
@@ -1090,22 +1095,22 @@ void VulkanContext::Draw(bool lines, uint32_t count) {
     const auto &[view, sampler] = m_TextureSlots[i];
     images[i] = {view ? sampler : m_DefaultSampler, view ? view : m_WhiteImage.View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
   }
-  VkWriteDescriptorSet writes[3]{};
-  for (uint32_t b = 0; b < kUniformBindings; ++b) {
+  VkWriteDescriptorSet writes[kBindingCount]{};
+  for (uint32_t b = 0; b < kBindingCount; ++b) {
     writes[b] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     writes[b].dstSet = set;
     writes[b].dstBinding = b;
-    writes[b].descriptorCount = 1;
-    writes[b].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    writes[b].pBufferInfo = &m_Uniforms[b];
+    if (IsUniformBinding(b)) {
+      writes[b].descriptorCount = 1;
+      writes[b].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      writes[b].pBufferInfo = &m_Uniforms[b];
+    } else {
+      writes[b].descriptorCount = kTextureSlots;
+      writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      writes[b].pImageInfo = images;
+    }
   }
-  writes[2] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-  writes[2].dstSet = set;
-  writes[2].dstBinding = 2;
-  writes[2].descriptorCount = kTextureSlots;
-  writes[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-  writes[2].pImageInfo = images;
-  vkUpdateDescriptorSets(m_Device, 3, writes, 0, nullptr);
+  vkUpdateDescriptorSets(m_Device, kBindingCount, writes, 0, nullptr);
   vkCmdBindDescriptorSets(m_Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_PipelineLayout, 0, 1, &set, 0, nullptr);
 
   uint32_t binding = 0;

@@ -19,5 +19,6 @@ public:
                          const uint32_t vertexCount) override;
   virtual void SetLineThickness(float thickness) override;
   virtual void SetDepthTest(bool enabled) override;
+  virtual void SetDepthWrite(bool enabled) override;
 };
 } // namespace CatEngine

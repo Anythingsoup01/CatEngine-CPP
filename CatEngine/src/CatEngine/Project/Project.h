@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CatEngine/Editor/CodeEditor/CodeEditorSettings.h"
+#include "CatEngine/Editor/CodeEditorSettings.h"
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManagerBase.h"
 #include "CatEngine/AssetManager/EditorAssetManager.h"

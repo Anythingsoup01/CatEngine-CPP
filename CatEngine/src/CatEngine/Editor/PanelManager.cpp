@@ -97,6 +97,14 @@ void PanelManager::Serialize() const {
     out << YAML::EndMap;
     out << YAML::EndMap;
   }
+  for (const auto &[id, yaml] : m_KeptPanels) {
+    if (std::any_of(m_Panels.begin(), m_Panels.end(), [&](const PanelData &p) { return p.ID == id; }))
+      continue; // (made since)
+    try {
+      out << YAML::Load(yaml);
+    } catch (const YAML::Exception &) {
+    }
+  }
   out << YAML::EndSeq;
 
   out << YAML::EndMap;
@@ -125,6 +133,7 @@ void PanelManager::Deserialize() {
     return;
   }
 
+  m_KeptPanels.clear();
   for (auto panelNode : data["Panels"]) {
     const std::string id = panelNode["ID"].as<std::string>("");
     if (id.empty())
@@ -133,8 +142,11 @@ void PanelManager::Deserialize() {
     PanelData *panelData = &GetPanelData(id);
     if (panelData->ID == "NULL_PANEL") {
       Ref<EditorPanel> made = m_Factory ? m_Factory(id) : nullptr;
-      if (!made)
-        continue; // a panel this editor doesn't have (any more)
+      if (!made) {
+        // A panel this editor doesn't have now (its module is off, or gone): kept as it was.
+        m_KeptPanels.emplace_back(id, YAML::Dump(panelNode));
+        continue;
+      }
       m_Panels.push_back(PanelData{id, made, false});
       panelData = &m_Panels.back();
     }

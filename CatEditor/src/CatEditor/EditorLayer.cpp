@@ -18,12 +18,10 @@
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
-#include "CatEngine/Editor/Panels/ShaderEditorPanel.h"
-#include "CatEngine/Editor/Panels/SourcesPanel.h"
 #include "CatEngine/Editor/Panels/SettingsPanel.h"
-#include "CatEngine/Editor/CodeEditor/CodeEditor.h"
 #include "CatEngine/Editor/EditorPreferences.h"
-#include "CatEngine/Editor/LanguageServer/LanguageServers.h"
+#include "CatEngine/Editor/EditorExtensions.h"
+#include "CatEngine/Module/ModuleManager.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -70,9 +68,10 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<AssetBrowserPanel>("AssetBrowserPanel", true);
   m_PanelManager->AddPanel<ConsolePanel>("ConsolePanel", true);
   m_PanelManager->AddPanel<AtlasEditorPanel>("AtlasEditorPanel", false);
-  m_PanelManager->AddPanel<ShaderEditorPanel>("ShaderEditorPanel", false);
-  m_PanelManager->AddPanel<SourcesPanel>("SourcesPanel", false);
   m_PanelManager->AddPanel<SettingsPanel>("SettingsPanel", false);
+  // The enabled modules (Modules.ini) add their panels and hooks, before the saved layout below
+  // restores them.
+  ModuleManager::LoadEnabled();
 
   // Last session's panels: which were open and their state (open atlas/shader, locks, zoom...).
   // Extra inspectors ("InspectorPanel#3") are made again here.
@@ -108,7 +107,7 @@ void EditorLayer::OnDetach() {
     StoreSceneCamera();
     Project::SaveActive();
   }
-  LanguageServers::Shutdown(); // the code editors' clangd / glsl_analyzer
+  ModuleManager::UnloadAll(); // (after the panels saved their state)
   s_Instance = nullptr;
 }
 
@@ -116,7 +115,7 @@ void EditorLayer::OnUpdate(Time deltaTime) {
   CE_PROFILE_FUNCTION();
   m_DeltaTime = deltaTime;
   // The code editors follow the open project's settings (Settings > Code Editor).
-  CodeEditor::SetSettings(m_ProjectActive && Project::GetActive() ? Project::GetConfig().CodeEditor : CodeEditorSettings{});
+  ModuleManager::Update(deltaTime);
 
   // The mouse belongs to the viewport only while it's under the cursor (or held by a drag that
   // started there). Focus alone no longer counts, so moving onto another panel hands the mouse
@@ -2981,7 +2980,7 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   }
   case KeyCode::S: {
     // The code editors (Sources, Shader Editor) save their own file with Ctrl+S.
-    if (SourcesPanel::IsFocused() || ShaderEditorPanel::IsFocused())
+    if (EditorExtensions::IsKeyboardCaptured())
       break;
     if (control && shift) {
       SaveSceneAs();

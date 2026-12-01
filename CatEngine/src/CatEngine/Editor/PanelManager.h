@@ -91,6 +91,9 @@ private:
   // Worked out up front: the layout is also saved while the editor shuts down, after
   // Application::Get() has gone.
   std::filesystem::path m_LayoutPath;
+  // Saved panels nobody here makes (a module that's off this session): written back as they
+// were, so their state (open tabs, unsaved edits) is still there when the module returns.
+  std::vector<std::pair<std::string, std::string>> m_KeptPanels; // id, its YAML
 
 public:
   // For the Window menu: every panel and whether it is open. Changing it saves the layout.

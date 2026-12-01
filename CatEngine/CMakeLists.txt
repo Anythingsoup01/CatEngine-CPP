@@ -1,4 +1,6 @@
-add_library(CatEngine STATIC)
+# A shared library: the editor and the modules (CatModules, loaded at start-up) all use this one
+# copy of the engine, ImGui and the rest.
+add_library(CatEngine SHARED)
 
 set_property(TARGET CatEngine PROPERTY CXX_STANDARD 20)
 target_sources(CatEngine PRIVATE
@@ -8,6 +10,7 @@ src/CatEngine/Renderer/Shader.cpp
 src/CatEngine/Renderer/RenderCommand.cpp
 src/CatEngine/Renderer/Renderer.cpp
 src/CatEngine/Renderer/Renderer2D.cpp
+src/CatEngine/Renderer/Mesh.cpp
 src/CatEngine/Renderer/ShaderGraph.cpp
 src/CatEngine/Renderer/Camera.cpp
 src/CatEngine/Renderer/Texture.cpp
@@ -31,18 +34,9 @@ src/CatEngine/Editor/Panels/AtlasEditorPanel.cpp
 src/CatEngine/Editor/Panels/InpectorPanel.cpp
 src/CatEngine/Editor/Panels/DrawComponents.cpp
 src/CatEngine/Editor/Panels/DebugComponents.cpp
-src/CatEngine/Editor/Panels/ShaderEditorPanel.cpp
-src/CatEngine/Editor/Panels/SourcesPanel.cpp
 src/CatEngine/Editor/Panels/SettingsPanel.cpp
 src/CatEngine/Editor/ImGui/EditorFonts.cpp
 src/CatEngine/Editor/EditorPreferences.cpp
-src/CatEngine/Editor/CodeEditor/CodeEditor.cpp
-src/CatEngine/Editor/CodeEditor/SyntaxHighlighter.cpp
-src/CatEngine/Editor/CodeEditor/TextDocument.cpp
-src/CatEngine/Editor/CodeEditor/VimMode.cpp
-src/CatEngine/Editor/LanguageServer/LanguageClient.cpp
-src/CatEngine/Editor/LanguageServer/LanguageServerProcess.cpp
-src/CatEngine/Editor/LanguageServer/LanguageServers.cpp
 src/CatEngine/Editor/ThumbnailCache.cpp
 src/CatEngine/ImGui/ImGuiBackend.cpp
 src/CatEngine/ImGui/ImGuiBuild.cpp
@@ -51,6 +45,7 @@ src/CatEngine/AssetManager/AssetPostprocessor.cpp
 src/CatEngine/AssetManager/AssetImporter.cpp
 src/CatEngine/AssetManager/Importers/AtlasImporter.cpp
 src/CatEngine/AssetManager/Importers/ShaderImporter.cpp
+src/CatEngine/AssetManager/Importers/MeshImporter.cpp
 src/CatEngine/AssetManager/Assets/Shader/ShaderAsset.cpp
 src/CatEngine/AssetManager/Importers/PrefabImporter.cpp
 src/CatEngine/AssetManager/Importers/TextureImporter.cpp
@@ -109,6 +104,8 @@ src/CatEngine/Core/UUID.cpp
 src/CatEngine/Core/Log.cpp
 src/CatEngine/Core/LoadingScreen.cpp
 src/CatEngine/Core/Application.cpp
+src/CatEngine/Module/ModuleManager.cpp
+src/CatEngine/Editor/EditorExtensions.cpp
 src/CatEngine/Debug/Instrumentor.cpp
 src/CatEngine/Prefab/PrefabSerializer.cpp
 src/CatEngine/Prefab/PrefabManager.cpp
@@ -411,7 +408,8 @@ src/CatEngine/Prefab/PrefabManager.cpp
 
 target_precompile_headers(CatEngine PUBLIC src/cepch.h)
 
-target_include_directories(CatEngine PRIVATE
+# Public: modules and the editor build against the same headers.
+target_include_directories(CatEngine PUBLIC
 src
 ../vendor/spdlog/include
 ../vendor/glfw/include
@@ -428,14 +426,23 @@ src
 ../vendor/Capybara/Capybara/src
 ../vendor/nlohmann
 ../vendor/VulkanMemoryAllocator
+../vendor/cgltf
 )
 
-target_link_libraries(CatEngine
-ImGui
+# ImGui whole, and only here: modules call parts of it the engine itself doesn't, and must use
+# the engine's copy (one ImGui context). Its headers reach modules through the include
+# directories above, its code through this library's exports.
+target_link_libraries(CatEngine PRIVATE
+$<LINK_LIBRARY:WHOLE_ARCHIVE,ImGui>
+)
+target_link_libraries(CatEngine PUBLIC
+yaml-cpp # (the system's shared library: one copy for everyone)
+ffi      # (Capybara's headers call it inline: whoever includes them needs it)
+)
+target_link_libraries(CatEngine PRIVATE
 glfw
 Glad
 nfd
-yaml-cpp
 Box2D
 GL
 vulkan
@@ -447,6 +454,8 @@ target_compile_definitions(CatEngine PUBLIC
 GLFW_INCLUDE_NONE
 CE_DISPLAY_WAYLAND
 )
+# Where ModuleManager looks for modules first: this build's (see CatModules/).
+target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}")
 
 if(CMAKE_BUILD_TYPE STREQUAL Debug)
 
@@ -464,7 +473,7 @@ CE_RELEASE
 endif()
 if (UNIX AND NOT APPLE)
 
-target_link_libraries(CatEngine
+target_link_libraries(CatEngine PRIVATE
 X11
 )
 

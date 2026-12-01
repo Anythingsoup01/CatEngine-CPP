@@ -5,7 +5,7 @@
 #include <glad/glad.h>
 
 namespace CatEngine {
-OpenGLUniformBuffer::OpenGLUniformBuffer(uint32_t size, uint32_t binding) {
+OpenGLUniformBuffer::OpenGLUniformBuffer(uint32_t size, uint32_t binding) : m_Binding(binding) {
   CE_PROFILE_FUNCTION();
   glCreateBuffers(1, &m_RendererID);
   glNamedBufferData(m_RendererID, size, nullptr,
@@ -22,6 +22,9 @@ void OpenGLUniformBuffer::SetData(const void *data, uint32_t size,
                                   uint32_t offset) {
   CE_PROFILE_FUNCTION();
   glNamedBufferSubData(m_RendererID, offset, size, data);
+  // The last one set is the one draws use (as on Vulkan): two renderers can share a binding,
+  // like 2D and 3D both setting the camera.
+  glBindBufferBase(GL_UNIFORM_BUFFER, m_Binding, m_RendererID);
 }
 
 } // namespace CatEngine

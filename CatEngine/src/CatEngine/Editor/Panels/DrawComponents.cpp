@@ -1,7 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "DrawComponents.h"
-#include "ShaderEditorPanel.h"
+#include "CatEngine/Editor/EditorExtensions.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
@@ -1585,10 +1585,12 @@ static bool DrawShaderSlot(const char *label, AssetHandle &shader) {
   if (ImGui::Button((name + "##ShaderSlot").c_str(), ImVec2(std::max(80.0f, ImGui::GetContentRegionAvail().x - clearW), 0.0f)))
     ImGui::OpenPopup("##PickShader");
   ImGui::PopStyleColor(3);
-  if (valid && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-    ShaderEditorPanel::Open(shader);
+  const bool editable = EditorExtensions::CanOpenAsset(AssetType::Shader);
+  if (editable && valid && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    EditorExtensions::OpenAsset(shader);
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-    ImGui::SetTooltip("Click to pick, drop a shader here, double-click to edit it");
+    ImGui::SetTooltip(editable ? "Click to pick, drop a shader here, double-click to edit it"
+                               : "Click to pick, or drop a shader here");
 
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {

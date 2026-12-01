@@ -31,8 +31,8 @@ Project:
       Yaw: 0
       View3D: false
     - AssetHandle: 7495987576117382183
-      FocalPoint: [0, 0, 0]
-      Distance: 10
+      FocalPoint: [-3.71999907, 0.283822447, 0]
+      Distance: 8.75290012
       Pitch: 0
       Yaw: 0
       View3D: false

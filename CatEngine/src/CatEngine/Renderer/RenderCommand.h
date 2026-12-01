@@ -47,6 +47,7 @@ public:
   }
 
   static inline void SetDepthTest(bool enabled) { s_RenderAPI->SetDepthTest(enabled); }
+  static inline void SetDepthWrite(bool enabled) { s_RenderAPI->SetDepthWrite(enabled); }
 
 private:
   static inline Scope<RenderAPI> s_RenderAPI = nullptr;

@@ -6,9 +6,15 @@ add_compile_options(
     -g
 )
 
+# Modules (CatModules/) are built here and loaded by the engine at start-up.
+set(CATMODULES_OUTPUT_DIR "${CMAKE_BINARY_DIR}/Modules")
+
 add_subdirectory(CatEngine)
 
+add_subdirectory(CatModules)
+
 add_subdirectory(CatEditor)
+add_dependencies(CatEditor CatModules) # building the editor builds the modules
 
 add_subdirectory(CatScriptCore)
 

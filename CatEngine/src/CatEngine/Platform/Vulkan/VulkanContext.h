@@ -40,7 +40,12 @@ class VulkanContext : public GraphicsContext {
 public:
   static constexpr uint32_t kFramesInFlight = 2;
   static constexpr uint32_t kTextureSlots = 32;
-  static constexpr uint32_t kUniformBindings = 2; // 0 Camera, 1 Globals; 2 is the texture array
+  // The engine's descriptor bindings: 0 Camera, 1 Globals, 2 the texture array, 3 Object (one
+  // mesh's matrices and material), 4 Lighting. Every binding but 2 is a uniform block.
+  static constexpr uint32_t kBindingCount = 5;
+  static constexpr uint32_t kTextureBinding = 2;
+  static constexpr uint32_t kZeroBufferSize = 1024; // bound to uniform blocks nothing has set (the largest: Lighting)
+  static constexpr bool IsUniformBinding(uint32_t b) { return b < kBindingCount && b != kTextureBinding; }
 
   VulkanContext();
   ~VulkanContext() override;
@@ -105,6 +110,7 @@ public:
   void SetUniform(uint32_t binding, const void *data, uint32_t size);
   void SetLineWidth(float width) { m_LineWidth = width; }
   void SetDepthTest(bool enabled) { m_DepthTest = enabled; }
+  void SetDepthWrite(bool enabled) { m_DepthWrite = enabled; } // (while the depth test is on)
   void DrawIndexed(uint32_t indexCount);
   void DrawLines(uint32_t vertexCount);
 
@@ -227,11 +233,11 @@ private:
   VulkanShader *m_Shader = nullptr;
   VulkanVertexArray *m_VertexArray = nullptr;
   std::array<std::pair<VkImageView, VkSampler>, kTextureSlots> m_TextureSlots{};
-  std::array<VkDescriptorBufferInfo, kUniformBindings> m_Uniforms{};
+  std::array<VkDescriptorBufferInfo, kBindingCount> m_Uniforms{}; // (index = binding)
   // The last values each block was set to: carried into the next frame's ring memory (OpenGL
   // buffers keep their contents).
-  std::array<std::vector<uint8_t>, kUniformBindings> m_UniformData;
-  std::array<uint64_t, kUniformBindings> m_UniformSerial{};
+  std::array<std::vector<uint8_t>, kBindingCount> m_UniformData;
+  std::array<uint64_t, kBindingCount> m_UniformSerial{};
   uint64_t m_FrameSerial = 1;
 
   // CE_CAPTURE_FRAME=<file.ppm>: the window's 120th frame saved there (testing without a screen grab).
@@ -246,6 +252,7 @@ private:
   void WriteCapture();
   float m_LineWidth = 1.0f;
   bool m_DepthTest = false;
+  bool m_DepthWrite = true;
   VkPipeline m_BoundPipeline = VK_NULL_HANDLE;
 
   struct PipelineKey {
@@ -254,7 +261,7 @@ private:
     std::array<VkFormat, 4> ColorFormats;
     uint32_t ColorCount;
     VkFormat DepthFormat;
-    bool Lines, DepthTest;
+    bool Lines, DepthTest, DepthWrite;
     bool operator==(const PipelineKey &) const = default;
   };
   struct PipelineKeyHash {

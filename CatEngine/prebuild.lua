@@ -1,6 +1,6 @@
 Project = {
 	name = "CatEngine",
-	kind = "StaticLib",
+	kind = "SharedLib", -- the editor and the modules (CatModules) share it
 	language = "C++",
 	dialect = "20",
 
@@ -34,6 +34,7 @@ Project = {
 		"../vendor/Capybara/Capybara/src",
 		"../vendor/nlohmann",
 		"../vendor/VulkanMemoryAllocator",
+		"../vendor/cgltf",
 	},
 
 	links = {
@@ -47,6 +48,7 @@ Project = {
 		"vulkan",
 		"shaderc_shared",
 		"Capybara",
+		"ffi",
 	},
 
 	defines = {

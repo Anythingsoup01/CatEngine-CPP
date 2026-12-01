@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CatEngine/Editor/CodeEditor/CodeEditorSettings.h"
+#include "CatEngine/Editor/CodeEditorSettings.h"
 #include "CatEngine/Editor/ImGui/EditorFonts.h"
 
 #include <optional>

@@ -22,3 +22,7 @@
 [submodule "vendor/ImGuizmo"]
 	path = vendor/ImGuizmo
 	url = https://github.com/Anythingsoup01/Imguizmo
+[submodule "CatModules"]
+	path = CatModules
+	url = https://github.com/Anythingsoup01/CatModules
+	branch = main
