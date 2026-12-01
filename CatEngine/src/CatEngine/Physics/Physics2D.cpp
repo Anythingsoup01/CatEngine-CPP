@@ -10,6 +10,7 @@
 namespace CatEngine {
 
 static b2BodyType Rigidbody2DTypeToBox2DType(Rigidbody2DComponent::BodyType bodyType) {
+  CE_PROFILE_FUNCTION();
   switch (bodyType) {
   case Rigidbody2DComponent::BodyType::Static:
     return b2_staticBody;
@@ -24,11 +25,13 @@ static b2BodyType Rigidbody2DTypeToBox2DType(Rigidbody2DComponent::BodyType body
 }
 
 Physics2D &Physics2D::Get() {
+  CE_PROFILE_FUNCTION();
   static Physics2D instance;
   return instance;
 }
 
 void Physics2D::Start(Scene *context) {
+  CE_PROFILE_FUNCTION();
   m_Context = context;
   m_PhysicsWorld = new b2World({0.0f, -9.8f});
   m_PhysicsWorld->SetContactListener(&m_ContactListenter);
@@ -98,6 +101,7 @@ void Physics2D::Start(Scene *context) {
 }
 
 void Physics2D::Update(Time ts) {
+  CE_PROFILE_FUNCTION();
   ExecutePhysicsCommandQueue();
   SyncColliders();
 
@@ -161,6 +165,7 @@ void Physics2D::Update(Time ts) {
 }
 
 void Physics2D::Stop() {
+  CE_PROFILE_FUNCTION();
   if (m_PhysicsWorld) {
     m_PhysicsWorld->SetContactListener(nullptr);
     delete m_PhysicsWorld;
@@ -170,6 +175,7 @@ void Physics2D::Stop() {
 
 void Physics2D::ApplyForce(const Entity &entity, const glm::vec2 &impulse,
                            const glm::vec2 &point, bool wake) {
+  CE_PROFILE_FUNCTION();
   if (!entity.HasComponent<Rigidbody2DComponent>())
     return;
 
@@ -183,6 +189,7 @@ void Physics2D::ApplyForce(const Entity &entity, const glm::vec2 &impulse,
 
 void Physics2D::ApplyForceToCenter(const Entity &entity,
                                    const glm::vec2 &impulse, bool wake) {
+  CE_PROFILE_FUNCTION();
   if (!entity.HasComponent<Rigidbody2DComponent>())
     return;
 
@@ -196,6 +203,7 @@ void Physics2D::ApplyForceToCenter(const Entity &entity,
 void Physics2D::ApplyLinearImpulse(const Entity &entity,
                                    const glm::vec2 &impulse,
                                    const glm::vec2 &point, bool wake) {
+  CE_PROFILE_FUNCTION();
   if (!entity.HasComponent<Rigidbody2DComponent>())
     return;
 
@@ -210,6 +218,7 @@ void Physics2D::ApplyLinearImpulse(const Entity &entity,
 void Physics2D::ApplyLinearImpulseToCenter(const Entity &entity,
                                            const glm::vec2 &impulse,
                                            bool wake) {
+  CE_PROFILE_FUNCTION();
   if (!entity.HasComponent<Rigidbody2DComponent>())
     return;
 
@@ -221,6 +230,7 @@ void Physics2D::ApplyLinearImpulseToCenter(const Entity &entity,
 }
 
 void Physics2D::EnableCollider(const Entity &entity, bool enable) {
+  CE_PROFILE_FUNCTION();
   m_PhysicsCommandQueue.emplace_back([this, entity, enable](){
     if (entity.HasComponent<BoxCollider2DComponent>() && entity.HasComponent<Rigidbody2DComponent>()) {
       auto &bc2d = entity.GetComponent<BoxCollider2DComponent>();
@@ -293,6 +303,7 @@ void Physics2D::EnableCollider(const Entity &entity, bool enable) {
 }
 
 void Physics2D::EnableRigidbody(const Entity &entity, bool enable) {
+  CE_PROFILE_FUNCTION();
   m_PhysicsCommandQueue.emplace_back([this, entity, enable](){
 
     if (entity.HasComponent<Rigidbody2DComponent>()) {
@@ -321,6 +332,7 @@ void Physics2D::EnableRigidbody(const Entity &entity, bool enable) {
 }
 
 void Physics2D::SyncColliders() {
+  CE_PROFILE_FUNCTION();
   if (!m_PhysicsWorld || !m_Context)
     return;
 
@@ -411,6 +423,7 @@ void Physics2D::SyncColliders() {
 }
 
 void Physics2D::ExecutePhysicsCommandQueue() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::function<void()>> copy;
   {
     std::scoped_lock<std::mutex> lock(m_PhysicsCommandQueueMutex);

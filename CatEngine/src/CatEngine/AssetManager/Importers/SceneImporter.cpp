@@ -18,6 +18,7 @@ Ref<Scene> SceneImporter::ConstImportScene(AssetHandle handle,
 }
 
 Ref<Scene> SceneImporter::LoadScene(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   Ref<Scene> scene = CreateRef<Scene>();
   SceneSerializer::Deserialize(filePath, scene);
 

@@ -7,6 +7,7 @@
 namespace CatEngine {
 
 FontBakeResult FontBaker::BakeFile(const std::filesystem::path &path, const FontBakeSettings &settings) {
+  CE_PROFILE_FUNCTION();
   std::ifstream in(path, std::ios::binary);
   std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   if (data.empty()) {
@@ -18,6 +19,7 @@ FontBakeResult FontBaker::BakeFile(const std::filesystem::path &path, const Font
 }
 
 FontBakeResult FontBaker::Bake(const std::vector<uint8_t> &fontData, const FontBakeSettings &settings) {
+  CE_PROFILE_FUNCTION();
   FontBakeResult out;
 
   if (fontData.empty()) {
@@ -131,11 +133,13 @@ FontBakeResult FontBaker::Bake(const std::vector<uint8_t> &fontData, const FontB
 }
 
 void FontBaker::GetGlyphUV(const BakedGlyph &g, int w, int h, glm::vec2 &uvMin, glm::vec2 &uvMax) {
+  CE_PROFILE_FUNCTION();
   uvMin = {(float)g.AtlasPos.x / (float)w, 1.0f - (float)(g.AtlasPos.y + g.AtlasSize.y) / (float)h};
   uvMax = {(float)(g.AtlasPos.x + g.AtlasSize.x) / (float)w, 1.0f - (float)g.AtlasPos.y / (float)h};
 }
 
 Ref<Texture2D> FontBaker::CreateAtlasTexture(const FontBakeResult &bake) {
+  CE_PROFILE_FUNCTION();
   if (!bake.Success || bake.Width <= 0 || bake.Height <= 0)
     return nullptr;
 

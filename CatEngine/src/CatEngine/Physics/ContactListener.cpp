@@ -7,6 +7,7 @@
 namespace CatEngine {
 
 void ContactListener::BeginContact(b2Contact *contact) {
+  CE_PROFILE_FUNCTION();
   const auto &handleA = static_cast<UUID>(contact->GetFixtureA()->GetUserData().pointer);
   const auto &handleB = static_cast<UUID>(contact->GetFixtureB()->GetUserData().pointer);
 
@@ -14,6 +15,7 @@ void ContactListener::BeginContact(b2Contact *contact) {
 }
 
 void ContactListener::EndContact(b2Contact *contact) {
+  CE_PROFILE_FUNCTION();
   const auto &handleA = static_cast<UUID>(contact->GetFixtureA()->GetUserData().pointer);
   const auto &handleB = static_cast<UUID>(contact->GetFixtureB()->GetUserData().pointer);
 

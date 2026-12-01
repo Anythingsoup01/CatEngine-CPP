@@ -25,6 +25,7 @@ struct SavedSize {
 std::unordered_map<std::string, SavedSize> s_SavedSizes;
 
 void RegisterSettingsHandler() {
+  CE_PROFILE_FUNCTION();
   static bool registered = false;
   if (registered || !ImGui::GetCurrentContext())
     return;
@@ -56,6 +57,7 @@ void RegisterSettingsHandler() {
 
 // The largest rect of `aspect` (w/h) that fits in `avail`.
 ImVec2 FitAspect(ImVec2 avail, float aspect) {
+  CE_PROFILE_FUNCTION();
   if (avail.x <= 0.0f || avail.y <= 0.0f || aspect <= 0.0f)
     return {0.0f, 0.0f};
   return (avail.x / avail.y > aspect) ? ImVec2(avail.y * aspect, avail.y) : ImVec2(avail.x, avail.x / aspect);
@@ -64,6 +66,7 @@ ImVec2 FitAspect(ImVec2 avail, float aspect) {
 } // namespace
 
 const std::vector<ViewportSizePreset> &SceneViewportPanel::GetSizePresets() {
+  CE_PROFILE_FUNCTION();
   static const std::vector<ViewportSizePreset> s_Presets = {
       {"Free Aspect", Kind::Free},
       {"16:9 Landscape", Kind::Aspect, 16, 9},
@@ -84,18 +87,21 @@ const std::vector<ViewportSizePreset> &SceneViewportPanel::GetSizePresets() {
 }
 
 void SceneViewportPanel::EnableSizePresets(const std::string &settingsKey) {
+  CE_PROFILE_FUNCTION();
   m_SizePresetsEnabled = true;
   m_SettingsKey = settingsKey;
   RegisterSettingsHandler(); // before imgui.ini is read on the first frame
 }
 
 bool SceneViewportPanel::FocusOnPlay() const {
+  CE_PROFILE_FUNCTION();
   // Read from the saved settings, so it's right before the panel has ever been drawn.
   auto it = s_SavedSizes.find(m_SettingsKey);
   return it == s_SavedSizes.end() || it->second.FocusOnPlay != 0;
 }
 
 void SceneViewportPanel::SaveSizeSettings() {
+  CE_PROFILE_FUNCTION();
   SavedSize &saved = s_SavedSizes[m_SettingsKey];
   saved.Mode = (int)m_SizeMode;
   saved.Width = m_SizeMode == Kind::Resolution ? (float)m_Resolution.x : m_Ratio.x;
@@ -105,6 +111,7 @@ void SceneViewportPanel::SaveSizeSettings() {
 }
 
 void SceneViewportPanel::DrawSizePresetToolbar() {
+  CE_PROFILE_FUNCTION();
   const auto &presets = GetSizePresets();
 
   // imgui.ini is read on the first NewFrame, after EnableSizePresets, so restore here.
@@ -230,10 +237,12 @@ void SceneViewportPanel::DrawSizePresetToolbar() {
 }
 
 SceneViewportPanel::SceneViewportPanel(const FramebufferSpecification &spec) {
+  CE_PROFILE_FUNCTION();
   m_Framebuffer = Framebuffer::Create(spec);
 }
 
 bool SceneViewportPanel::FramebufferResized() {
+  CE_PROFILE_FUNCTION();
   m_Scene->OnViewportResize(m_PanelWidth, m_PanelHeight);
 
   if (FramebufferSpecification spec = m_Framebuffer->GetSpecification();
@@ -248,6 +257,7 @@ bool SceneViewportPanel::FramebufferResized() {
 }
 
 void SceneViewportPanel::OnImGuiRender() {
+  CE_PROFILE_FUNCTION();
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
     // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
     // a panel would close any combo open in it (the viewport now releases the mouse itself).
@@ -327,7 +337,7 @@ void SceneViewportPanel::OnImGuiRender() {
                                               IM_COL32(16, 16, 18, 255));
 
   ImGui::SetCursorScreenPos(imageMin);
-  uint32_t textureID = m_Framebuffer->GetColorAttachmentRendererID(0);
+  const uint64_t textureID = m_Framebuffer->GetColorAttachmentImGuiID(0);
   ImGui::Image((ImTextureID)(uint64_t)textureID, shown, ImVec2(0, 1), ImVec2(1, 0));
 }
 } // namespace CatEngine

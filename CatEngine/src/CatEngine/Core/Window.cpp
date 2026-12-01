@@ -2,6 +2,8 @@
 
 #include "Window.h"
 
+#include "CatEngine/Renderer/RenderAPI.h"
+
 // Event
 #include "CatEngine/Event/ApplicationEvent.h"
 #include "CatEngine/Event/KeyEvent.h"
@@ -12,10 +14,12 @@ namespace CatEngine {
 static bool s_GLFWInitialized = false;
 
 static void GLFWErrorCallback(int error, const char *description) {
+  CE_PROFILE_FUNCTION();
   CE_API_ERROR("GLFW Error ({0}) : {1}", error, description);
 }
 
 void Window::Init(const WindowProps &props) {
+  CE_PROFILE_FUNCTION();
   // Setting Data props to equal inputted props
   m_Data.Title = props.Title;
   m_Data.Width = props.Width;
@@ -31,6 +35,10 @@ void Window::Init(const WindowProps &props) {
     CE_API_ASSERT(success, "Could not load GLFW!");
   }
 
+  // Vulkan draws through its own swapchain: no OpenGL context on the window.
+  glfwDefaultWindowHints();
+  if (RenderAPI::Get() == RenderAPI::API::Vulkan)
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   m_Window = glfwCreateWindow((int)props.Width, (int)props.Height,
                               m_Data.Title.c_str(), nullptr, nullptr);
 
@@ -151,18 +159,23 @@ void Window::Init(const WindowProps &props) {
       });
 }
 
-Window::~Window() { glfwDestroyWindow(m_Window); }
+Window::~Window() {
+  CE_PROFILE_FUNCTION();
+  m_Context.reset(); // (a Vulkan surface goes before its window)
+  glfwDestroyWindow(m_Window);
+}
 
 void Window::OnUpdate() {
+  CE_PROFILE_FUNCTION();
   glfwPollEvents();
   m_Context->SwapBuffers();
 }
 
 void Window::SetVSync(bool enabled) {
-  if (enabled)
-    glfwSwapInterval(1);
-  else
-    glfwSwapInterval(0);
+  CE_PROFILE_FUNCTION();
+  if (RenderAPI::Get() == RenderAPI::API::OpenGL)
+    glfwSwapInterval(enabled ? 1 : 0);
+  m_Context->SetVSync(enabled);
   m_Data.VSync = enabled;
 }
 

@@ -12,11 +12,12 @@ struct Line {
   float Width = 0.0f;
 };
 
-bool IsSpace(uint32_t cp) { return cp == ' ' || cp == '\t'; }
+bool IsSpace(uint32_t cp) { CE_PROFILE_FUNCTION(); return cp == ' ' || cp == '\t'; }
 
 } // namespace
 
 TextLayoutResult LayoutText(const Font &font, std::string_view utf8, const TextLayoutSettings &settings) {
+  CE_PROFILE_FUNCTION();
   TextLayoutResult result;
   if (utf8.empty() || settings.FontSize <= 0.0f || font.GetPixelSize() <= 0.0f)
     return result;
@@ -143,6 +144,7 @@ TextLayoutResult LayoutText(const Font &font, std::string_view utf8, const TextL
 }
 
 float FitFontSize(const Font &font, std::string_view utf8, TextLayoutSettings settings, float minSize, float maxSize) {
+  CE_PROFILE_FUNCTION();
   minSize = std::max(minSize, 1.0f);
   maxSize = std::max(maxSize, minSize);
   if (utf8.empty() || settings.BoxSize.x <= 0.0f || settings.BoxSize.y <= 0.0f)

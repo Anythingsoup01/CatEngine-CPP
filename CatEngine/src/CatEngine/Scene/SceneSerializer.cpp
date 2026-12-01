@@ -11,6 +11,7 @@ namespace CatEngine {
 
 static std::string GetNamedComponents(YAML::Node &node, std::string component,
                                       std::string targetItem) {
+  CE_PROFILE_FUNCTION();
   std::string entityComponent;
   auto entityNode = node[component];
   if (entityNode)
@@ -21,6 +22,7 @@ static std::string GetNamedComponents(YAML::Node &node, std::string component,
 void SceneSerializer::SerializeEntityScriptVector(YAML::Emitter &out,
                                                   const DataType &elementType,
                                                   const void *elementPtr) {
+  CE_PROFILE_FUNCTION();
   if (!elementPtr)
     return;
 
@@ -672,6 +674,7 @@ bool SceneSerializer::Serialize(const std::filesystem::path &filepath, const Ref
 void SceneSerializer::DeserializeEntityScriptVector(
     YAML::Node &vectorNode, DataType elementType, size_t elementSize,
     VectorBuffer &outVectorData) {
+  CE_PROFILE_FUNCTION();
   if (!vectorNode.IsSequence())
     return;
 
@@ -761,6 +764,7 @@ void SceneSerializer::DeserializeEntityScriptVector(
 static size_t s_EntitiesLoaded = 0, s_EntitiesTotal = 0;
 
 static size_t CountEntities(const YAML::Node &entity) {
+  CE_PROFILE_FUNCTION();
   size_t count = 1;
   if (auto rel = entity["RelationshipComponent"])
     for (const auto &child : rel["Children"])
@@ -770,6 +774,7 @@ static size_t CountEntities(const YAML::Node &entity) {
 }
 
 void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Scene> scene) {
+  CE_PROFILE_FUNCTION();
   uint64_t uuid = entity["Entity"].as<uint64_t>();
 
   std::string name;
@@ -1246,6 +1251,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
 }
 
 static void CollectFonts(const YAML::Node &entity, std::vector<AssetHandle> &fonts) {
+  CE_PROFILE_FUNCTION();
   for (const char *key : {"TextComponent", "DropdownComponent"})
     if (auto component = entity[key])
       fonts.push_back(component["Font"].as<AssetHandle>(AssetHandle(0)));
@@ -1256,6 +1262,7 @@ static void CollectFonts(const YAML::Node &entity, std::vector<AssetHandle> &fon
 }
 
 size_t SceneSerializer::PlanLoad(const std::filesystem::path &path, std::vector<AssetHandle> &fonts) {
+  CE_PROFILE_FUNCTION();
   YAML::Node data;
   try {
     data = YAML::LoadFile(path);

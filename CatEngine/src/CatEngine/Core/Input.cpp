@@ -32,6 +32,7 @@ KeyMod Input::GetHeldModifiers() {
 }
 
 bool Input::IsModifierDown(KeyMod mods) {
+  CE_PROFILE_FUNCTION();
   const KeyMod held = GetHeldModifiers();
   for (KeyMod m : {KeyMod::Ctrl, KeyMod::Shift, KeyMod::Alt, KeyMod::Super})
     if ((mods & m) && !(held & m))

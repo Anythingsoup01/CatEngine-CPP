@@ -33,6 +33,7 @@ Project = {
 		"../vendor/FileWatch",
 		"../vendor/Capybara/Capybara/src",
 		"../vendor/nlohmann",
+		"../vendor/VulkanMemoryAllocator",
 	},
 
 	links = {
@@ -43,6 +44,8 @@ Project = {
 		"yaml-cpp",
 		"Box2D",
 		"GL",
+		"vulkan",
+		"shaderc_shared",
 		"Capybara",
 	},
 

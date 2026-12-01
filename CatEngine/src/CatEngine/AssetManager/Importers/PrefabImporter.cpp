@@ -15,6 +15,7 @@ Ref<Prefab> PrefabImporter::ConstImportPrefab(AssetHandle handle, const Asset::M
   return LoadPrefab(handle, Project::GetAssetDirectory() / metaData.SourceFilePath);
 }
 Ref<Prefab> PrefabImporter::LoadPrefab(const AssetHandle &handle, const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   Ref<Prefab> prefab = CreateRef<Prefab>();
   PrefabSerializer::Deserialize(filePath, prefab);
 

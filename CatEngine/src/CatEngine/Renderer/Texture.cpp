@@ -5,6 +5,7 @@
 #include "RenderAPI.h"
 
 #include "CatEngine/Platform/OpenGL/OpenGLTexture2D.h"
+#include "CatEngine/Platform/Vulkan/VulkanTexture2D.h"
 
 #include <stb_image.h>
 
@@ -18,8 +19,7 @@ Ref<Texture2D> Texture2D::Create(const TextureSpecification &specification,
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLTexture2D>(specification, data);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanTexture2D>(specification, data);
   default:
     CE_API_ASSERT(false, "CatEngine Headless not supported!");
     return nullptr;
@@ -28,6 +28,7 @@ Ref<Texture2D> Texture2D::Create(const TextureSpecification &specification,
 
 Buffer TextureHelper::BufferTexture(const std::filesystem::path &filePath,
                                     int &width, int &height) {
+  CE_PROFILE_FUNCTION();
   int channels;
   stbi_set_flip_vertically_on_load(1);
   Buffer data;

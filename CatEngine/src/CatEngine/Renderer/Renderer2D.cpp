@@ -84,6 +84,12 @@ struct Renderer2DData {
   };
   CameraData CameraBuffer;
   Ref<UniformBuffer> CameraUniformBuffer;
+  // Binding 1: what custom shaders read besides the camera (u_Time).
+  struct GlobalsData {
+    float Time;
+    float Padding[3];
+  };
+  Ref<UniformBuffer> GlobalsUniformBuffer;
 
   ShaderLibrary Shaders;
   // The custom sprite shader the quads in this batch use (null = QuadShader). A quad with
@@ -199,6 +205,7 @@ void Renderer2D::Init() {
 
   s_Data.CameraUniformBuffer =
       UniformBuffer::Create(sizeof(Renderer2DData::CameraBuffer), 0);
+  s_Data.GlobalsUniformBuffer = UniformBuffer::Create(sizeof(Renderer2DData::GlobalsData), 1);
 
   SetLineThickness(2.0f);
 }
@@ -248,10 +255,12 @@ void Renderer2D::EndScene() {
 }
 
 float Renderer2D::GetTime() {
+  CE_PROFILE_FUNCTION();
   return std::chrono::duration<float>(std::chrono::steady_clock::now() - s_Data.StartTime).count();
 }
 
 void Renderer2D::StartBatch() {
+  CE_PROFILE_FUNCTION();
   s_Data.QuadIndexCount = 0;
   s_Data.QuadVertexBufferPtr = s_Data.QuadVertexBufferBase;
 
@@ -265,6 +274,7 @@ void Renderer2D::StartBatch() {
 }
 
 void Renderer2D::Flush() {
+  CE_PROFILE_FUNCTION();
   if (s_Data.QuadIndexCount) {
     uint32_t dataSize = (uint32_t)((uint8_t *)s_Data.QuadVertexBufferPtr -
                                    (uint8_t *)s_Data.QuadVertexBufferBase);
@@ -275,7 +285,8 @@ void Renderer2D::Flush() {
 
     if (s_Data.BatchShader) {
       s_Data.BatchShader->Bind();
-      s_Data.BatchShader->SetFloat("u_Time", GetTime());
+      const Renderer2DData::GlobalsData globals{GetTime(), {}};
+      s_Data.GlobalsUniformBuffer->SetData(&globals, sizeof(globals));
     } else {
       s_Data.Shaders.Get("QuadShader")->Bind();
     }
@@ -307,6 +318,7 @@ void Renderer2D::Flush() {
 }
 
 void Renderer2D::NextBatch() {
+  CE_PROFILE_FUNCTION();
   Flush();
   StartBatch();
 }
@@ -314,6 +326,7 @@ void Renderer2D::NextBatch() {
 
 void Renderer2D::DrawCircle(const glm::mat4 &transform,
                             CircleRendererComponent &crc, int entityID) {
+  CE_PROFILE_FUNCTION();
   if (s_Data.CircleIndexCount >= Renderer2DData::MaxIndices)
     NextBatch();
 
@@ -336,6 +349,7 @@ void Renderer2D::DrawCircle(const glm::mat4 &transform,
 
 void Renderer2D::DrawLine(const glm::vec3 &p0, const glm::vec3 &p1,
                           const glm::vec4 &color, int entityID) {
+  CE_PROFILE_FUNCTION();
   // Flush a full line buffer instead of writing past its end (quads already do this).
   if (s_Data.LineVertexCount + 2 > Renderer2DData::MaxVertices)
     NextBatch();
@@ -355,6 +369,7 @@ void Renderer2D::DrawLine(const glm::vec3 &p0, const glm::vec3 &p1,
 }
 
 void Renderer2D::DrawRect(const glm::mat4 &transform, const glm::vec4 &color, int entityID) {
+  CE_PROFILE_FUNCTION();
   glm::vec3 lineVertices[4];
   for (size_t i = 0; i < 4; i++)
     lineVertices[i] = transform * s_Data.QuadVertexPositions[i];
@@ -367,41 +382,49 @@ void Renderer2D::DrawRect(const glm::mat4 &transform, const glm::vec4 &color, in
 }
 
 void Renderer2D::DrawQuad(const glm::mat4 &transform, const glm::vec4 &color, int entityID) {
+  CE_PROFILE_FUNCTION();
   SubmitQuad(transform, nullptr, {0.0f, 0.0f}, {1.0f, 1.0f}, color, 1.0f, entityID);
 }
 
 void Renderer2D::DrawQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
                           const glm::vec4 &color, float tiling, int entityID) {
+  CE_PROFILE_FUNCTION();
   SubmitQuad(transform, texture, {0.0f, 0.0f}, {1.0f, 1.0f}, color, tiling, entityID);
 }
 
 void Renderer2D::DrawQuad(const glm::mat4 &transform, const Ref<Texture2D> &texture,
                           const glm::vec2 &uvMin, const glm::vec2 &uvMax,
                           const glm::vec4 &color, float tiling, int entityID) {
+  CE_PROFILE_FUNCTION();
   SubmitQuad(transform, texture, uvMin, uvMax, color, tiling, entityID);
 }
 
 void Renderer2D::DrawQuad(const glm::mat4 &transform, const SpriteFrame &frame,
                           const glm::vec4 &color, float tiling, int entityID) {
+  CE_PROFILE_FUNCTION();
   // Tiling a sub-rectangle would sample its neighbours, so atlas regions ignore it.
   SubmitQuad(transform, frame.Texture, frame.UVMin, frame.UVMax, color,
              frame.FromAtlas ? 1.0f : tiling, entityID);
 }
 
 static glm::mat4 CenterSizeTransform(const glm::vec3 &center, const glm::vec2 &size) {
+  CE_PROFILE_FUNCTION();
   return glm::translate(glm::mat4(1.0f), center) * glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
 }
 
 void Renderer2D::DrawQuad(const glm::vec3 &center, const glm::vec2 &size, const glm::vec4 &color, int entityID) {
+  CE_PROFILE_FUNCTION();
   DrawQuad(CenterSizeTransform(center, size), color, entityID);
 }
 
 void Renderer2D::DrawQuad(const glm::vec3 &center, const glm::vec2 &size, const SpriteFrame &frame,
                           const glm::vec4 &color, int entityID) {
+  CE_PROFILE_FUNCTION();
   DrawQuad(CenterSizeTransform(center, size), frame, color, 1.0f, entityID);
 }
 
 void Renderer2D::DrawSprite(const glm::mat4 &transform, SpriteRendererComponent &sprite, int entityID) {
+  CE_PROFILE_FUNCTION();
   const SpriteFrame frame = ResolveSpriteFrame(sprite.Texture, sprite.Atlas, sprite.AtlasRegion);
   // A custom shader, once it has compiled (until then, or if it never does, the built-in one).
   Ref<Shader> shader;
@@ -417,19 +440,22 @@ void Renderer2D::DrawSprite(const glm::mat4 &transform, SpriteRendererComponent 
 void Renderer2D::DrawQuadWithShader(const glm::mat4 &transform, const Ref<Texture2D> &texture,
                                     const glm::vec2 &uvMin, const glm::vec2 &uvMax, const glm::vec4 &color,
                                     float tiling, const Ref<Shader> &shader, int entityID) {
+  CE_PROFILE_FUNCTION();
   SubmitQuad(transform, texture, uvMin, uvMax, color, tiling, entityID, shader);
 }
 
 void Renderer2D::SetLineThickness(float thickness) {
+  CE_PROFILE_FUNCTION();
   s_Data.LineWidth = thickness;
   RenderCommand::SetLineThickness(thickness);
 }
 
-void Renderer2D::ResetStats() { memset(&s_Data.Stats, 0, sizeof(Statistics)); }
+void Renderer2D::ResetStats() { CE_PROFILE_FUNCTION(); memset(&s_Data.Stats, 0, sizeof(Statistics)); }
 
-Renderer2D::Statistics Renderer2D::GetStats() { return s_Data.Stats; }
+Renderer2D::Statistics Renderer2D::GetStats() { CE_PROFILE_FUNCTION(); return s_Data.Stats; }
 
 float Renderer2D::AcquireTextureSlot(const Ref<Texture2D> &texture) {
+  CE_PROFILE_FUNCTION();
   if (!texture)
     return 0.0f;
 

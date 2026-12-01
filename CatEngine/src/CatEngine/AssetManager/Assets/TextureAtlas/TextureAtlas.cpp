@@ -14,6 +14,7 @@ constexpr bool kFlipV = true;
 // Sprite Frame
 
 Ref<Texture2D> LoadTexture(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   if (handle == 0 || !AssetManager::IsAssetHandleValid(handle) ||
       AssetManager::GetAssetType(handle) != AssetType::Texture2D)
     return nullptr;
@@ -21,6 +22,7 @@ Ref<Texture2D> LoadTexture(AssetHandle handle) {
 }
 
 SpriteFrame ResolveSpriteFrame(AssetHandle texture, AssetHandle atlasHandle, const std::string &region) {
+  CE_PROFILE_FUNCTION();
   SpriteFrame frame;
 
   // 1. Atlas region
@@ -56,6 +58,7 @@ SpriteFrame ResolveSpriteFrame(AssetHandle texture, AssetHandle atlasHandle, con
 // ------------------------------------------------------------------ texture
 
 void TextureAtlas::SetTexture(AssetHandle texture) {
+  CE_PROFILE_FUNCTION();
   if (m_Texture == texture)
     return;
   m_Texture = texture;
@@ -64,6 +67,7 @@ void TextureAtlas::SetTexture(AssetHandle texture) {
 }
 
 bool TextureAtlas::SyncTextureSize() {
+  CE_PROFILE_FUNCTION();
   glm::ivec2 size{0};
   if (m_Texture != 0 && AssetManager::IsAssetHandleValid(m_Texture) &&
       AssetManager::GetAssetType(m_Texture) == AssetType::Texture2D) {
@@ -75,6 +79,7 @@ bool TextureAtlas::SyncTextureSize() {
 }
 
 void TextureAtlas::SetTextureSize(glm::ivec2 size) {
+  CE_PROFILE_FUNCTION();
   size = glm::max(size, glm::ivec2(0));
   if (m_TextureSize == size)
     return;
@@ -85,6 +90,7 @@ void TextureAtlas::SetTextureSize(glm::ivec2 size) {
 }
 
 void TextureAtlas::SetHalfTexelInset(bool enabled) {
+  CE_PROFILE_FUNCTION();
   if (m_HalfTexelInset == enabled)
     return;
   m_HalfTexelInset = enabled;
@@ -94,6 +100,7 @@ void TextureAtlas::SetHalfTexelInset(bool enabled) {
 // ------------------------------------------------------------------ helpers
 
 void TextureAtlas::ClampToTexture(AtlasRegion &r) const {
+  CE_PROFILE_FUNCTION();
   r.Size = glm::max(r.Size, glm::ivec2(0));
   if (!HasValidTexture())
     return;
@@ -103,6 +110,7 @@ void TextureAtlas::ClampToTexture(AtlasRegion &r) const {
 }
 
 std::string TextureAtlas::MakeUniqueName(std::string base, int ignoreIndex) const {
+  CE_PROFILE_FUNCTION();
   if (base.empty())
     base = "Region";
 
@@ -123,6 +131,7 @@ std::string TextureAtlas::MakeUniqueName(std::string base, int ignoreIndex) cons
 }
 
 void TextureAtlas::RebuildLookup() {
+  CE_PROFILE_FUNCTION();
   m_Lookup.clear();
   for (int i = 0; i < (int)m_Regions.size(); ++i)
     m_Lookup.emplace(m_Regions[i].Name, i); // first one wins if a loaded file has duplicates
@@ -131,10 +140,12 @@ void TextureAtlas::RebuildLookup() {
 // ------------------------------------------------------------------ regions
 
 const AtlasRegion *TextureAtlas::GetRegion(int index) const {
+  CE_PROFILE_FUNCTION();
   return (index >= 0 && index < (int)m_Regions.size()) ? &m_Regions[index] : nullptr;
 }
 
 int TextureAtlas::AddRegion(AtlasRegion region) {
+  CE_PROFILE_FUNCTION();
   if (m_Regions.size() >= kMaxRegions)
     return kInvalidIndex;
 
@@ -154,6 +165,7 @@ int TextureAtlas::AddRegion(AtlasRegion region) {
 }
 
 bool TextureAtlas::RemoveRegion(int index) {
+  CE_PROFILE_FUNCTION();
   if (!GetRegion(index))
     return false;
   m_Regions.erase(m_Regions.begin() + index);
@@ -163,6 +175,7 @@ bool TextureAtlas::RemoveRegion(int index) {
 }
 
 bool TextureAtlas::RenameRegion(int index, std::string_view newName) {
+  CE_PROFILE_FUNCTION();
   AtlasRegion *r = (index >= 0 && index < (int)m_Regions.size()) ? &m_Regions[index] : nullptr;
   if (!r || newName.empty())
     return false;
@@ -182,6 +195,7 @@ bool TextureAtlas::RenameRegion(int index, std::string_view newName) {
 }
 
 bool TextureAtlas::SetRegionRect(int index, glm::ivec2 pos, glm::ivec2 size) {
+  CE_PROFILE_FUNCTION();
   if (index < 0 || index >= (int)m_Regions.size())
     return false;
 
@@ -198,6 +212,7 @@ bool TextureAtlas::SetRegionRect(int index, glm::ivec2 pos, glm::ivec2 size) {
 }
 
 bool TextureAtlas::SetRegionPivot(int index, glm::vec2 pivot) {
+  CE_PROFILE_FUNCTION();
   if (index < 0 || index >= (int)m_Regions.size())
     return false;
   m_Regions[index].Pivot = glm::clamp(pivot, glm::vec2(0.0f), glm::vec2(1.0f));
@@ -206,6 +221,7 @@ bool TextureAtlas::SetRegionPivot(int index, glm::vec2 pivot) {
 }
 
 bool TextureAtlas::SetRegionBorder(int index, glm::ivec4 border) {
+  CE_PROFILE_FUNCTION();
   if (index < 0 || index >= (int)m_Regions.size())
     return false;
   AtlasRegion &r = m_Regions[index];
@@ -221,6 +237,7 @@ bool TextureAtlas::SetRegionBorder(int index, glm::ivec4 border) {
 }
 
 void TextureAtlas::ClearRegions() {
+  CE_PROFILE_FUNCTION();
   if (m_Regions.empty())
     return;
   m_Regions.clear();
@@ -229,6 +246,7 @@ void TextureAtlas::ClearRegions() {
 }
 
 std::vector<AtlasRegion> TextureAtlas::PreviewGrid(const AtlasGridSlice &s) const {
+  CE_PROFILE_FUNCTION();
   std::vector<AtlasRegion> out;
   if (!HasValidTexture() || s.CellSize.x <= 0 || s.CellSize.y <= 0)
     return out;
@@ -262,17 +280,20 @@ std::vector<AtlasRegion> TextureAtlas::PreviewGrid(const AtlasGridSlice &s) cons
 }
 
 int TextureAtlas::FindIndex(std::string_view name) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_Lookup.find(std::string(name));
   return it != m_Lookup.end() ? it->second : kInvalidIndex;
 }
 
 const AtlasRegion *TextureAtlas::Find(std::string_view name) const {
+  CE_PROFILE_FUNCTION();
   return GetRegion(FindIndex(name));
 }
 
 // ------------------------------------------------------------------ UVs
 
 bool TextureAtlas::GetUV(const AtlasRegion &r, AtlasUV &out) const {
+  CE_PROFILE_FUNCTION();
   if (!HasValidTexture() || r.Size.x <= 0 || r.Size.y <= 0)
     return false;
 
@@ -302,11 +323,13 @@ bool TextureAtlas::GetUV(const AtlasRegion &r, AtlasUV &out) const {
 }
 
 bool TextureAtlas::GetUV(int index, AtlasUV &out) const {
+  CE_PROFILE_FUNCTION();
   const AtlasRegion *r = GetRegion(index);
   return r && GetUV(*r, out);
 }
 
 bool TextureAtlas::GetUV(std::string_view name, AtlasUV &out) const {
+  CE_PROFILE_FUNCTION();
   const AtlasRegion *r = Find(name);
   return r && GetUV(*r, out);
 }
@@ -314,6 +337,7 @@ bool TextureAtlas::GetUV(std::string_view name, AtlasUV &out) const {
 // ------------------------------------------------------------------ slicing
 
 int TextureAtlas::SliceGrid(const AtlasGridSlice &s) {
+CE_PROFILE_FUNCTION();
 std::vector<AtlasRegion> cells = PreviewGrid(s);
   if (cells.empty())
     return 0; // nothing fit: existing regions stay untouched
@@ -333,6 +357,7 @@ std::vector<AtlasRegion> cells = PreviewGrid(s);
 // ------------------------------------------------------------------ validation
 
 std::vector<std::string> TextureAtlas::Validate() const {
+  CE_PROFILE_FUNCTION();
   std::vector<std::string> problems;
 
   if (m_Texture == 0)
@@ -363,11 +388,13 @@ std::vector<std::string> TextureAtlas::Validate() const {
 }
 
 void TextureAtlas::MarkDirty() {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   assetManager->MarkDirty(m_Handle);
 }
 
 AssetHandle CreateNewAtlas(const std::filesystem::path &dir, const std::string &name, AssetHandle texture) {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path path = dir / (name + ".cattextureatlas");
   for (int i = 1; std::filesystem::exists(path); ++i)
     path = dir / (name + "_" + std::to_string(i) + ".cattextureatlas");
@@ -377,6 +404,7 @@ AssetHandle CreateNewAtlas(const std::filesystem::path &dir, const std::string &
 }
 
 bool SetAtlasTexture(AssetHandle atlasHandle, AssetHandle texture) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   if (am->GetAssetType(atlasHandle) != AssetType::TextureAtlas) return false;
   if (texture != 0 && am->GetAssetType(texture) != AssetType::Texture2D) return false;

@@ -20,12 +20,14 @@ constexpr uint32_t kSelectableBits =
 
 // These always get delivered, so scripts and visuals never get stuck in a state.
 bool IsCleanup(UIEventType t) {
+  CE_PROFILE_FUNCTION();
   return t == UIEventType::PointerExit || t == UIEventType::PointerUp ||
          t == UIEventType::EndDrag || t == UIEventType::Deselect;
 }
-bool Has(const std::vector<UUID> &v, UUID id) { return std::find(v.begin(), v.end(), id) != v.end(); }
+bool Has(const std::vector<UUID> &v, UUID id) { CE_PROFILE_FUNCTION(); return std::find(v.begin(), v.end(), id) != v.end(); }
 
 void EventSystem::Reset() {
+  CE_PROFILE_FUNCTION();
   m_Frame = {};
   m_Pointer = {0.0f, 0.0f};
   m_RawHit = m_Selected = 0;
@@ -38,14 +40,16 @@ void EventSystem::Reset() {
   m_Time = 0.0f;
 }
 
-bool EventSystem::IsHovered(UUID id) const { return Has(m_HoverChain, id); }
+bool EventSystem::IsHovered(UUID id) const { CE_PROFILE_FUNCTION(); return Has(m_HoverChain, id); }
 bool EventSystem::IsPressed(UUID id) const {
+  CE_PROFILE_FUNCTION();
   return m_Btn[0].Down && !m_Btn[0].Ignored && Has(m_PressChain, id);
 }
 
 // ---------------------------------------------------------------- queries
 
 bool EventSystem::IsRaycastTarget(Entity e) {
+  CE_PROFILE_FUNCTION();
   if (e.HasComponent<PanelComponent>() && e.GetComponent<PanelComponent>().RaycastTarget) return true;
   if (e.HasComponent<ButtonVisualComponent>() && e.GetComponent<ButtonVisualComponent>().RaycastTarget) return true;
   if (e.HasComponent<TextComponent>() && e.GetComponent<TextComponent>().RaycastTarget) return true;
@@ -54,6 +58,7 @@ bool EventSystem::IsRaycastTarget(Entity e) {
 }
 
 bool EventSystem::CanInteract(Entity e) {
+  CE_PROFILE_FUNCTION();
   const UIDrawItem *item = m_Context->FindUIDrawItem(e.GetUUID());
   if (!item || !item->Interactable)
     return false;
@@ -61,6 +66,7 @@ bool EventSystem::CanInteract(Entity e) {
 }
 
 UUID EventSystem::FirstNavigationTarget() {
+  CE_PROFILE_FUNCTION();
   if (m_Settings.FirstSelected != 0) {
     Entity e = m_Context->GetEntityByUUID(m_Settings.FirstSelected);
     if (e && e.HasComponent<SelectableComponent>() && m_Context->FindUIDrawItem(e.GetUUID()) && CanInteract(e))
@@ -70,11 +76,13 @@ UUID EventSystem::FirstNavigationTarget() {
 }
 
 glm::vec2 EventSystem::PointerFor(UUID uiEntity) const {
+  CE_PROFILE_FUNCTION();
   glm::vec2 local;
   return m_Context->ViewToCanvas(uiEntity, m_Pointer, local) ? local : m_Pointer;
 }
 
 UUID EventSystem::Raycast(const glm::vec2 &p) {
+  CE_PROFILE_FUNCTION();
   const auto &list = m_Context->GetUIDrawList();
   for (auto it = list.rbegin(); it != list.rend(); ++it) {
     if (!it->BlocksRaycasts)
@@ -97,6 +105,7 @@ UUID EventSystem::Raycast(const glm::vec2 &p) {
 }
 
 void EventSystem::BuildChain(UUID leaf, std::vector<UUID> &out) {
+  CE_PROFILE_FUNCTION();
   out.clear();
   Entity cur = m_Context->GetEntityByUUID(leaf);
   for (int guard = 0; cur && guard < 256; ++guard) {
@@ -112,6 +121,7 @@ void EventSystem::BuildChain(UUID leaf, std::vector<UUID> &out) {
 // First entity from `from` upward whose scripts handle any of the events.
 // A handler that can't interact (CanvasGroup / disabled selectable) swallows the event.
 UUID EventSystem::FindHandler(UUID from, uint32_t eventBits) {
+  CE_PROFILE_FUNCTION();
   Entity cur = m_Context->GetEntityByUUID(from);
   for (int guard = 0; cur && guard < 256; ++guard) {
     if (m_Context->FindUIDrawItem(cur.GetUUID()) && HandlesEvent(cur, eventBits))
@@ -125,6 +135,7 @@ UUID EventSystem::FindHandler(UUID from, uint32_t eventBits) {
 }
 
 UUID EventSystem::FindSelectable(UUID from) {
+  CE_PROFILE_FUNCTION();
   Entity cur = m_Context->GetEntityByUUID(from);
   for (int guard = 0; cur && guard < 256; ++guard) {
     if (cur.HasComponent<SelectableComponent>() && m_Context->FindUIDrawItem(cur.GetUUID()))
@@ -141,6 +152,7 @@ UUID EventSystem::FindSelectable(UUID from) {
 
 bool EventSystem::Send(UIEventType type, UUID target, int button, glm::vec2 delta,
                        int clickCount, UINavDirection dir) {
+  CE_PROFILE_FUNCTION();
   if (target == 0 || !m_Context->IsRunning())
     return false;
 
@@ -167,6 +179,7 @@ bool EventSystem::Send(UIEventType type, UUID target, int button, glm::vec2 delt
 // ---------------------------------------------------------------- built-in controls
 
 void EventSystem::Notify(Entity source, UIEventType type, float value, int index) {
+  CE_PROFILE_FUNCTION();
   if (!m_Context->IsRunning())
     return;
   const UUID target = FindHandler(source.GetUUID(), Bit(type));
@@ -184,6 +197,7 @@ void EventSystem::Notify(Entity source, UIEventType type, float value, int index
 }
 
 bool EventSystem::SliderFromPointer(Entity e) {
+  CE_PROFILE_FUNCTION();
   const UIScreenRect *r = m_Context->GetUIRect(e.GetUUID());
   if (!r || !r->IsValid())
     return false;
@@ -202,6 +216,7 @@ bool EventSystem::SliderFromPointer(Entity e) {
 }
 
 bool EventSystem::SliderStep(Entity e, UINavDirection dir) {
+  CE_PROFILE_FUNCTION();
   auto &s = e.GetComponent<SliderComponent>();
   // Which key moves the value toward MaxValue, from the slider's direction.
   UINavDirection up, down;
@@ -224,6 +239,7 @@ bool EventSystem::SliderStep(Entity e, UINavDirection dir) {
 }
 
 void EventSystem::OpenDropdown(UUID id) {
+  CE_PROFILE_FUNCTION();
   Entity e = id ? m_Context->GetEntityByUUID(id) : Entity{};
   if (!e || !e.HasComponent<DropdownComponent>() || e.GetComponent<DropdownComponent>().Options.empty())
     return;
@@ -234,12 +250,14 @@ void EventSystem::OpenDropdown(UUID id) {
 }
 
 void EventSystem::CloseDropdown() {
+  CE_PROFILE_FUNCTION();
   m_OpenDropdown = 0;
   m_DropdownHover = -1;
   m_DropdownPressItem = -2;
 }
 
 void EventSystem::ChooseDropdownOption(Entity e, int index) {
+  CE_PROFILE_FUNCTION();
   auto &d = e.GetComponent<DropdownComponent>();
   CloseDropdown();
   if (index < 0 || index >= (int)d.Options.size() || index == d.Value)
@@ -249,6 +267,7 @@ void EventSystem::ChooseDropdownOption(Entity e, int index) {
 }
 
 bool EventSystem::HandleBuiltin(Entity e, const UIEvent &ev) {
+  CE_PROFILE_FUNCTION();
   if (e.HasComponent<ButtonVisualComponent>()) {
     // Exit/Up are delivered even to disabled entities so visuals can reset; events must not run.
     auto fire = [&](UIButtonEvent which) {
@@ -315,6 +334,7 @@ bool EventSystem::HandleBuiltin(Entity e, const UIEvent &ev) {
 // While a dropdown is open it is modal, like Unity's blocker: a press in its list picks an
 // option on release, a press anywhere else just closes it. Returns true if it took the input.
 bool EventSystem::ProcessDropdownPointer(int b, bool pressedNow, bool releasedNow, bool inside) {
+  CE_PROFILE_FUNCTION();
   if (m_OpenDropdown == 0)
     return false;
   Entity e = m_Context->GetEntityByUUID(m_OpenDropdown);
@@ -348,6 +368,7 @@ bool EventSystem::ProcessDropdownPointer(int b, bool pressedNow, bool releasedNo
 }
 
 void EventSystem::SetSelected(UUID id) {
+  CE_PROFILE_FUNCTION();
   if (id != 0) {
     Entity e = m_Context->GetEntityByUUID(id);
     if (!e || !e.HasComponent<SelectableComponent>() || !CanInteract(e))
@@ -416,6 +437,7 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
 
 // Drops references to entities that were destroyed, deactivated or disabled.
 void EventSystem::Validate() {
+  CE_PROFILE_FUNCTION();
   std::erase_if(m_HoverChain, [&](UUID id) { return !m_Context->FindUIDrawItem(id); });
   std::erase_if(m_PressChain, [&](UUID id) { return !m_Context->FindUIDrawItem(id); });
 
@@ -443,6 +465,7 @@ void EventSystem::Validate() {
 
 // Enter/exit go to every entity whose hover state changed, not just the leaf.
 void EventSystem::UpdateHover() {
+  CE_PROFILE_FUNCTION();
   std::vector<UUID> next;
   BuildChain(m_RawHit, next);
 
@@ -457,6 +480,7 @@ void EventSystem::UpdateHover() {
 }
 
 void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &pos) {
+  CE_PROFILE_FUNCTION();
   auto &s = m_Btn[b];
 
   const bool pressedNow = down && !s.Down;
@@ -546,6 +570,7 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
 // Keyboard and gamepad events go to the selected entity only; they don't bubble.
 
 std::vector<UUID> EventSystem::CollectNavigable() {
+  CE_PROFILE_FUNCTION();
   std::vector<UUID> out;
   for (const UIDrawItem &item : m_Context->GetUIDrawList()) {
     if (!item.Interactable)
@@ -561,6 +586,7 @@ std::vector<UUID> EventSystem::CollectNavigable() {
 }
 
 UUID EventSystem::FindNavigationTarget(UUID from, UINavDirection dir) {
+  CE_PROFILE_FUNCTION();
   const UIScreenRect *fromRect = m_Context->GetUIRect(from);
   if (!fromRect)
     return 0;
@@ -601,6 +627,7 @@ UUID EventSystem::FindNavigationTarget(UUID from, UINavDirection dir) {
 }
 
 UUID EventSystem::FindTabTarget(UUID from, bool forward) {
+  CE_PROFILE_FUNCTION();
   const auto list = CollectNavigable();
   if (list.empty())
     return 0;
@@ -616,6 +643,7 @@ UUID EventSystem::FindTabTarget(UUID from, bool forward) {
   return list[forward ? (i + 1) % n : (i + n - 1) % n];
 }
 bool EventSystem::HandlesEvent(Entity e, uint32_t eventBits) {
+  CE_PROFILE_FUNCTION();
   if (e.HasComponent<SelectableComponent>() && (eventBits & kSelectableBits))
     return true;
   if (e.HasComponent<SliderComponent>() && (eventBits & (kSelectableBits | kDragBits)))
@@ -628,6 +656,7 @@ bool EventSystem::HandlesEvent(Entity e, uint32_t eventBits) {
 }
 
 void EventSystem::ProcessNavigation(const UIInputFrame &f) {
+  CE_PROFILE_FUNCTION();
   if (f.Move != UINavDirection::None) {
     // The selected entity gets first refusal (e.g. a slider consuming Left/Right).
     const bool consumed = m_Selected != 0 &&

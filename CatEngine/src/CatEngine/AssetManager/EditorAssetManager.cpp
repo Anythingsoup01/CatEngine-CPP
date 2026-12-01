@@ -20,24 +20,28 @@
 namespace CatEngine {
 
 uint32_t PathHash(const std::filesystem::path &p) {
+  CE_PROFILE_FUNCTION();
   return Hash::GenerateFNVHash(std::filesystem::absolute(p).generic_string());
 }
 
-std::filesystem::path AssetRoot() { return Project::GetAssetDirectory(); }
+std::filesystem::path AssetRoot() { CE_PROFILE_FUNCTION(); return Project::GetAssetDirectory(); }
 
 void RemoveIfExists(const std::filesystem::path &p) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   if (!p.empty() && std::filesystem::exists(p, ec))
     std::filesystem::remove(p, ec);
 }
 
 void ConsoleError(const std::string &message) {
+  CE_PROFILE_FUNCTION();
   CE_API_ERROR("{}", message);
   if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
     console->WriteError(message);
 }
 
 static bool ReadAssetFile(const std::filesystem::path &path, AssetHandle &handle, Asset::MetaData &meta) {
+  CE_PROFILE_FUNCTION();
   YAML::Node data;
   try {
     data = YAML::LoadFile(path.string());
@@ -61,10 +65,12 @@ static bool ReadAssetFile(const std::filesystem::path &path, AssetHandle &handle
 }
 
 void EditorAssetManager::Init() {
+  CE_PROFILE_FUNCTION();
   m_FileWatcher.Init(std::filesystem::absolute(AssetRoot()));
 }
 
 void EditorAssetManager::Poll() {
+  CE_PROFILE_FUNCTION();
   // Prefab sources hot-reload for now. The version-driven reimport replaces this.
   for (const auto &change : m_FileWatcher.Poll()) {
     if (change.Path.extension() != ".catprefab")
@@ -76,6 +82,7 @@ void EditorAssetManager::Poll() {
 }
 
 Ref<Asset> EditorAssetManager::GetAsset(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   if (auto engine = m_EngineRegistry.find(handle); engine != m_EngineRegistry.end()) {
     if (auto it = m_LoadedEngineAssets.find(handle); it != m_LoadedEngineAssets.end())
       return it->second;
@@ -105,10 +112,12 @@ Ref<Asset> EditorAssetManager::GetAsset(AssetHandle handle) {
 }
 
 bool EditorAssetManager::IsAssetHandleValid(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   return m_AssetRegistry.contains(handle) || m_EngineRegistry.contains(handle);
 }
 
 bool EditorAssetManager::IsAssetLoaded(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   if (m_LoadedEngineAssets.contains(handle))
     return true;
   auto it = m_LoadedAssets.find(handle);
@@ -116,6 +125,7 @@ bool EditorAssetManager::IsAssetLoaded(AssetHandle handle) const {
 }
 
 AssetType EditorAssetManager::GetAssetType(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   if (auto it = m_AssetRegistry.find(handle); it != m_AssetRegistry.end())
     return it->second.Type;
   auto engine = m_EngineRegistry.find(handle);
@@ -123,17 +133,20 @@ AssetType EditorAssetManager::GetAssetType(AssetHandle handle) const {
 }
 
 AssetHandle EditorAssetManager::GetAssetHandle(const uint32_t &fileHash) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_AssetRegistryFileMap.find(fileHash);
   return it != m_AssetRegistryFileMap.end() ? it->second : AssetHandle(0);
 }
 
 Asset::MetaData EditorAssetManager::GetAssetMetaData(const uint32_t &fileHash) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_AssetRegistryFileMap.find(fileHash);
   return it != m_AssetRegistryFileMap.end() ? GetMetaData(it->second) : Asset::MetaData{};
 }
 
 AssetHandle EditorAssetManager::ImportNewAsset(const std::filesystem::path &sourcePath,
                                                const std::function<void(Asset::MetaData &)> &configure) {
+  CE_PROFILE_FUNCTION();
   const AssetTypeInfo *type = AssetTypes::FindBySourceExtension(sourcePath.extension().string());
   if (!type) {
     CE_API_WARN("No asset type for extension '{}'", sourcePath.extension().string());
@@ -164,12 +177,14 @@ AssetHandle EditorAssetManager::ImportNewAsset(const std::filesystem::path &sour
 }
 
 AssetHandle EditorAssetManager::ImportAssetFromDisk(const AssetHandle &handle, const Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   if (!handle)
     return 0;
   return CommitImport(handle, AssetImporter::ImportAsset(handle, metaData), metaData);
 }
 
 bool EditorAssetManager::Reimport(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   if (!m_AssetRegistry.contains(handle)) // engine assets are read-only
     return false;
 
@@ -190,6 +205,7 @@ bool EditorAssetManager::Reimport(AssetHandle handle) {
 }
 
 AssetHandle EditorAssetManager::ReloadAssetWithNewMetaData(const AssetHandle &handle, const Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   if (!m_AssetRegistry.contains(handle))
     return 0;
 
@@ -214,6 +230,7 @@ AssetHandle EditorAssetManager::ReloadAssetWithNewMetaData(const AssetHandle &ha
 }
 
 bool EditorAssetManager::ReloadAssetFromDisk(const std::filesystem::path &assetFilePath) {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path absPath = std::filesystem::absolute(assetFilePath);
 
   AssetHandle handle;
@@ -229,6 +246,7 @@ bool EditorAssetManager::ReloadAssetFromDisk(const std::filesystem::path &assetF
 }
 
 void EditorAssetManager::DeleteAsset(AssetHandle handle, bool deleteSource, bool retainSceneFocus) {
+  CE_PROFILE_FUNCTION();
   if (!m_AssetRegistry.contains(handle))
     return;
 
@@ -254,6 +272,7 @@ void EditorAssetManager::DeleteAsset(AssetHandle handle, bool deleteSource, bool
 }
 
 const Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   static Asset::MetaData s_Null;
   if (auto it = m_AssetRegistry.find(handle); it != m_AssetRegistry.end())
     return it->second;
@@ -262,6 +281,7 @@ const Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) const
 }
 
 Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   static Asset::MetaData s_Null;
   if (auto it = m_AssetRegistry.find(handle); it != m_AssetRegistry.end())
     return it->second;
@@ -272,30 +292,36 @@ Asset::MetaData &EditorAssetManager::GetMetaData(AssetHandle handle) {
 }
 
 const std::filesystem::path &EditorAssetManager::GetFilePath(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   return GetMetaData(handle).FilePath;
 }
 
 const std::filesystem::path &EditorAssetManager::GetSourceFilePath(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   return GetMetaData(handle).SourceFilePath;
 }
 
 uint32_t EditorAssetManager::GetVersion(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_LoadedAssets.find(handle);
   return (it != m_LoadedAssets.end() && it->second) ? it->second->GetVersion() : 0;
 }
 
 bool EditorAssetManager::IsDirty(AssetHandle handle) const {
+  CE_PROFILE_FUNCTION();
   Ref<Asset> src = GetSaveSource(handle);
   return src && src->m_AssetDirty;
 }
 
 void EditorAssetManager::MarkDirty(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   Ref<Asset> src = GetSaveSource(handle);
   if (src)
     src->m_AssetDirty = true;
 }
 
 bool EditorAssetManager::SaveAsset(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   if (!m_AssetRegistry.contains(handle))
     return false;
 
@@ -341,6 +367,7 @@ bool EditorAssetManager::SaveAsset(AssetHandle handle) {
 }
 
 int EditorAssetManager::SaveDirty() {
+  CE_PROFILE_FUNCTION();
   std::vector<AssetHandle> dirty;
   for (const auto &[handle, asset] : m_LoadedAssets)
     if (IsDirty(handle))
@@ -353,6 +380,7 @@ int EditorAssetManager::SaveDirty() {
 }
 
 void EditorAssetManager::SerializeAsset(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   auto meta = m_AssetRegistry.find(handle);
   if (meta == m_AssetRegistry.end())
     return;
@@ -376,6 +404,7 @@ void EditorAssetManager::SerializeAsset(const AssetHandle &handle) {
 }
 
 bool EditorAssetManager::DeserializeAssetRegistry() {
+  CE_PROFILE_FUNCTION();
   LoadEngineAssets();
 
   std::vector<std::filesystem::path> assetFiles;
@@ -411,6 +440,7 @@ bool EditorAssetManager::DeserializeAssetRegistry() {
 }
 
 void EditorAssetManager::RebuildAssetRegistry() {
+  CE_PROFILE_FUNCTION();
   m_AssetRegistry.clear();
   m_AssetRegistryFileMap.clear();
   m_LoadedAssets.clear();
@@ -421,6 +451,7 @@ void EditorAssetManager::RebuildAssetRegistry() {
 
 bool EditorAssetManager::CommitImport(AssetHandle handle, const Ref<Asset> &asset,
                                       const Asset::MetaData &metaData, bool isReimport) {
+  CE_PROFILE_FUNCTION();
   if (!asset)
     return false;
 
@@ -449,12 +480,14 @@ bool EditorAssetManager::CommitImport(AssetHandle handle, const Ref<Asset> &asse
 }
 
 AssetHandle EditorAssetManager::EngineAssetHandle(const std::filesystem::path &resourcePath) {
+  CE_PROFILE_FUNCTION();
   // Tagged in the top bits so it can't realistically collide with a random project handle.
   const uint32_t hash = Hash::GenerateFNVHash(resourcePath.lexically_normal().generic_string());
   return AssetHandle((0xCA7Eull << 48) | hash);
 }
 
 void EditorAssetManager::LoadEngineAssets() {
+  CE_PROFILE_FUNCTION();
   m_EngineRegistry.clear();
   m_LoadedEngineAssets.clear();
   m_DefaultFont = 0;
@@ -504,6 +537,7 @@ void EditorAssetManager::LoadEngineAssets() {
 }
 
 std::vector<AssetHandle> EditorAssetManager::GetEngineFonts() const {
+  CE_PROFILE_FUNCTION();
   std::vector<AssetHandle> out;
   for (const auto &[handle, meta] : m_EngineRegistry)
     if (meta.Type == AssetType::Font)
@@ -515,6 +549,7 @@ std::vector<AssetHandle> EditorAssetManager::GetEngineFonts() const {
 }
 
 Ref<Asset> EditorAssetManager::GetSaveSource(AssetHandle h) const {
+  CE_PROFILE_FUNCTION();
   if (auto it = m_WorkingCopies.find(h); it != m_WorkingCopies.end())
     if (Ref<Asset> copy = it->second.lock()) return copy;
   auto loaded = m_LoadedAssets.find(h);

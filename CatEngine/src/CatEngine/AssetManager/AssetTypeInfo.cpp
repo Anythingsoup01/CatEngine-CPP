@@ -22,6 +22,7 @@ namespace CatEngine {
 
 
 std::string AssetTypes::NormalizeExtension(std::string_view ext) {
+  CE_PROFILE_FUNCTION();
   std::string out(ext);
   std::transform(out.begin(), out.end(), out.begin(),
                  [](unsigned char c) { return (char)std::tolower(c); });
@@ -31,6 +32,7 @@ std::string AssetTypes::NormalizeExtension(std::string_view ext) {
 }
 
 bool AssetTypes::Register(AssetTypeInfo info) {
+  CE_PROFILE_FUNCTION();
   auto fail = [&](const std::string &why) {
     CE_API_ERROR("AssetTypes::Register('{0}'): {1}", info.Name, why);
     auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
@@ -74,6 +76,7 @@ bool AssetTypes::Register(AssetTypeInfo info) {
 }
 
 void AssetTypes::RegisterBuiltins() {
+  CE_PROFILE_FUNCTION();
   static bool s_Done = false;
   if (s_Done)
     return;
@@ -247,6 +250,7 @@ void AssetTypes::RegisterBuiltins() {
 }
 
 const AssetTypeInfo *AssetTypes::Get(AssetType type) {
+  CE_PROFILE_FUNCTION();
   for (const auto &t : s_Storage)
     if (t->Type == type)
       return t.get();
@@ -254,6 +258,7 @@ const AssetTypeInfo *AssetTypes::Get(AssetType type) {
 }
 
 const AssetTypeInfo *AssetTypes::FindByName(std::string_view name) {
+  CE_PROFILE_FUNCTION();
   for (const auto &t : s_Storage)
     if (t->Name == name)
       return t.get();
@@ -261,6 +266,7 @@ const AssetTypeInfo *AssetTypes::FindByName(std::string_view name) {
 }
 
 const AssetTypeInfo *AssetTypes::FindBySourceExtension(std::string_view ext) {
+  CE_PROFILE_FUNCTION();
   const std::string e = NormalizeExtension(ext);
   for (const auto &t : s_Storage)
     if (std::find(t->SourceExtensions.begin(), t->SourceExtensions.end(), e) != t->SourceExtensions.end())
@@ -269,6 +275,7 @@ const AssetTypeInfo *AssetTypes::FindBySourceExtension(std::string_view ext) {
 }
 
 const AssetTypeInfo *AssetTypes::FindByAssetExtension(std::string_view ext) {
+  CE_PROFILE_FUNCTION();
   const std::string e = NormalizeExtension(ext);
   for (const auto &t : s_Storage)
     if (t->AssetExtension == e)
@@ -277,15 +284,17 @@ const AssetTypeInfo *AssetTypes::FindByAssetExtension(std::string_view ext) {
 }
 
 std::string AssetTypes::ToString(AssetType type) {
+  CE_PROFILE_FUNCTION();
   const AssetTypeInfo *t = Get(type);
   return t ? t->Name : "None";
 }
 
 AssetType AssetTypes::FromString(std::string_view name) {
+  CE_PROFILE_FUNCTION();
   const AssetTypeInfo *t = FindByName(name);
   return t ? t->Type : AssetType::None;
 }
 
-const std::vector<std::unique_ptr<AssetTypeInfo>> &AssetTypes::All() { return s_Storage; }
+const std::vector<std::unique_ptr<AssetTypeInfo>> &AssetTypes::All() { CE_PROFILE_FUNCTION(); return s_Storage; }
 
 } // namespace CatEngine

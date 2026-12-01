@@ -35,6 +35,7 @@
 
 namespace CatEngine {
 void EditorLayer::OnAttach() {
+  CE_PROFILE_FUNCTION();
   s_Instance = this;
 
   IconManager::Init();
@@ -99,6 +100,7 @@ void EditorLayer::OnAttach() {
 }
 
 void EditorLayer::OnDetach() {
+  CE_PROFILE_FUNCTION();
   if (m_PanelManager)
     m_PanelManager->Serialize(); // the panels' layout and state, for next time
   // Quitting keeps the open scenes and where the camera was.
@@ -229,6 +231,7 @@ void EditorLayer::OnImGuiDraw() {
 }
 
 void EditorLayer::OnOverlayRender() {
+  CE_PROFILE_FUNCTION();
   // Overlays (grid, outlines, handles) go over the scene and UI regardless of depth.
   RenderCommand::SetDepthTest(false);
   Renderer2D::BeginScene(m_EditorCamera);
@@ -313,6 +316,7 @@ void EditorLayer::OnOverlayRender() {
   Renderer2D::EndScene();
 }
 void EditorLayer::OnUIOverlay(Entity selectedEntity) {
+  CE_PROFILE_FUNCTION();
   glm::mat4 toWorld(1.0f); // each canvas has its own; the lambdas below read whichever is set
 
   // Canvas pixels to world. A small z offset keeps lines in front of the UI quads.
@@ -420,6 +424,7 @@ void EditorLayer::OnUIOverlay(Entity selectedEntity) {
 }
 
 bool EditorLayer::MouseRay(const glm::vec2 &m, glm::vec3 &origin, glm::vec3 &dir) {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
   const glm::vec2 size = b[1] - b[0];
   if (size.x <= 0.0f || size.y <= 0.0f)
@@ -436,16 +441,19 @@ bool EditorLayer::MouseRay(const glm::vec2 &m, glm::vec3 &origin, glm::vec3 &dir
 }
 
 bool EditorLayer::MouseToCanvas(UUID uiEntity, glm::vec2 &out) {
+  CE_PROFILE_FUNCTION();
   const ImVec2 m = ImGui::GetMousePos();
   return ScreenToCanvas(uiEntity, {m.x, m.y}, out);
 }
 
 bool EditorLayer::ScreenToCanvas(UUID uiEntity, const glm::vec2 &m, glm::vec2 &out) {
+  CE_PROFILE_FUNCTION();
   glm::vec3 origin, dir;
   return MouseRay(m, origin, dir) && m_CurrentScene->RayToCanvas(uiEntity, origin, dir, out);
 }
 
 float EditorLayer::CanvasUnitsPerScreenPixel(UUID uiEntity) {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
   const glm::vec2 c = (b[0] + b[1]) * 0.5f;
   glm::vec2 p0, p1;
@@ -456,6 +464,7 @@ float EditorLayer::CanvasUnitsPerScreenPixel(UUID uiEntity) {
 }
 
 const UIScreenRect *EditorLayer::FindParentUIRect(Entity e) {
+  CE_PROFILE_FUNCTION();
   UUID parentID = e.GetComponent<RelationshipComponent>().Parent;
   for (int guard = 0; parentID != 0 && guard < 64; ++guard) {
     if (const UIScreenRect *r = m_CurrentScene->GetUIRect(parentID))
@@ -469,6 +478,7 @@ const UIScreenRect *EditorLayer::FindParentUIRect(Entity e) {
 }
 
 bool EditorLayer::CanEditUIRect(Entity e) {
+  CE_PROFILE_FUNCTION();
   return m_SceneState == SceneState::Edit && e && e.HasComponent<RectTransformComponent>() &&
          !e.HasComponent<CanvasComponent>() &&          // canvases fill the screen, don't move them
          !e.GetComponent<ObjectStateComponent>().Locked &&
@@ -476,6 +486,7 @@ bool EditorLayer::CanEditUIRect(Entity e) {
 }
 
 int EditorLayer::HitTestUIHandle(Entity selected, const glm::vec2 &p) {
+  CE_PROFILE_FUNCTION();
   if (!CanEditUIRect(selected))
     return 0;
   const UIScreenRect &r = *m_CurrentScene->GetUIRect(selected.GetUUID());
@@ -493,6 +504,7 @@ int EditorLayer::HitTestUIHandle(Entity selected, const glm::vec2 &p) {
 }
 
 void EditorLayer::BeginUIDrag(Entity selected) {
+  CE_PROFILE_FUNCTION();
   m_UIDrag = {};
   if (!CanEditUIRect(selected))
     return;
@@ -514,6 +526,7 @@ void EditorLayer::BeginUIDrag(Entity selected) {
 }
 
 bool EditorLayer::BeginUIResize(Entity selected, int edges) {
+  CE_PROFILE_FUNCTION();
   BeginUIDrag(selected);
   if (!m_UIDrag.Active || !m_UIDrag.HasParent) { // resizing needs the parent to map back into
     m_UIDrag = {};
@@ -528,6 +541,7 @@ namespace {
 // Moves `value` onto the nearest target within `threshold`. Returns the shift applied (0 if none)
 // and writes the target hit into `snappedTo`.
 float SnapToNearest(float value, std::initializer_list<float> targets, float threshold, float &snappedTo) {
+  CE_PROFILE_FUNCTION();
   float best = threshold, shift = 0.0f;
   for (float t : targets) {
     const float d = std::abs(t - value);
@@ -544,6 +558,7 @@ float SnapToNearest(float value, std::initializer_list<float> targets, float thr
 // `parent`, for any anchors and pivot.
 void RectToTransform(RectTransformComponent &rt, const UIScreenRect &rect, const UIScreenRect &parent,
                      float scale) {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 parentSize = parent.Max - parent.Min;
   const glm::vec2 anchorMinPx = parent.Min + rt.AnchorMin * parentSize;
   const glm::vec2 anchorSize = (rt.AnchorMax - rt.AnchorMin) * parentSize;
@@ -556,6 +571,7 @@ void RectToTransform(RectTransformComponent &rt, const UIScreenRect &rect, const
 } // namespace
 
 void EditorLayer::UpdateUIDrag() {
+  CE_PROFILE_FUNCTION();
   if (!m_UIDrag.Active)
     return;
 
@@ -688,6 +704,7 @@ void EditorLayer::UpdateUIDrag() {
 }
 
 void EditorLayer::UpdateUICursor() {
+  CE_PROFILE_FUNCTION();
   int edges = 0;
   if (m_UIDrag.Active) {
     edges = m_UIDrag.Edges;
@@ -717,6 +734,7 @@ void EditorLayer::UpdateUICursor() {
 }
 
 void EditorLayer::RequestSceneChange(std::function<void()> action) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   if (m_SceneState == SceneState::Edit && m_CurrentSceneHandle && am->IsDirty(m_CurrentSceneHandle)) {
     m_PendingSceneChange = std::move(action);
@@ -727,6 +745,7 @@ void EditorLayer::RequestSceneChange(std::function<void()> action) {
 }
 
 void EditorLayer::DrawUnsavedChangesPopup() {
+  CE_PROFILE_FUNCTION();
   constexpr const char *kTitle = "Unsaved Changes";
   if (m_OpenUnsavedPopup) {
     ImGui::OpenPopup(kTitle);
@@ -776,6 +795,7 @@ void EditorLayer::DrawUnsavedChangesPopup() {
 void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
                                const glm::mat4 &cameraProjection,
                                glm::mat4 cameraView) {
+  CE_PROFILE_FUNCTION();
   if (!selectedEntity || m_GizmoType == -1 || selectedEntity.HasComponent<RectTransformComponent>()) {
     return;
   }
@@ -898,6 +918,7 @@ void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
 }
 
 void EditorLayer::OnUpdateEditor(Time deltaTime) {
+  CE_PROFILE_FUNCTION();
   if (m_SceneViewportPanel.IsActive()) {
     if (m_SceneViewportPanel.FramebufferResized()) {
       m_EditorCamera.SetViewportSize((float)m_SceneViewportPanel.GetWidth(),
@@ -961,6 +982,7 @@ void EditorLayer::OnUpdateEditor(Time deltaTime) {
 }
 
 void EditorLayer::OnUpdateMainCameraPreview(Time deltaTime) {
+  CE_PROFILE_FUNCTION();
   if (m_SceneCameraPanel.IsActive()) {
     m_SceneCameraPanel.FramebufferResized();
 
@@ -972,6 +994,7 @@ void EditorLayer::OnUpdateMainCameraPreview(Time deltaTime) {
   }
 }
 void EditorLayer::PushUIInput(SceneViewportPanel &panel) {
+  CE_PROFILE_FUNCTION();
   if (!m_CurrentScene->IsRunning())
     return;
 
@@ -1012,6 +1035,7 @@ void EditorLayer::PushUIInput(SceneViewportPanel &panel) {
 }
 
 void EditorLayer::OnUpdateRuntime(Time deltaTime) {
+  CE_PROFILE_FUNCTION();
   if (m_SceneCameraPanel.IsActive()) {
     m_SceneCameraPanel.FramebufferResized();
     PushUIInput(m_SceneCameraPanel);
@@ -1034,6 +1058,7 @@ void EditorLayer::OnUpdateRuntime(Time deltaTime) {
 }
 
 void EditorLayer::OnUpdateSimulation(Time deltaTime) {
+  CE_PROFILE_FUNCTION();
   if (m_SceneViewportPanel.IsActive()) {
     if (m_SceneViewportPanel.FramebufferResized()) {
       m_EditorCamera.SetViewportSize((float)m_SceneViewportPanel.GetWidth(),
@@ -1088,6 +1113,7 @@ void EditorLayer::OnUpdateSimulation(Time deltaTime) {
 }
 
 void EditorLayer::UI_Viewport() {
+  CE_PROFILE_FUNCTION();
   if (m_SceneViewportPanel.IsActive()) {
     if (m_FocusWindowPending && std::strcmp(m_FocusWindowPending, "Viewport") == 0) {
       BringWindowToFront("Viewport");
@@ -1187,6 +1213,7 @@ void EditorLayer::UI_Viewport() {
 }
 
 void EditorLayer::UI_Gizmos() {
+  CE_PROFILE_FUNCTION();
   UpdateToolForSelection();
   UpdateUICursor();
   UI_ViewportOverlay();
@@ -1228,6 +1255,7 @@ void EditorLayer::UI_Gizmos() {
 // Unity-style status bar along the bottom: the latest console message (failed checks
 // included), how long ago, and running counts. Clicking the message brings up the console.
 void EditorLayer::UI_StatusBar() {
+  CE_PROFILE_FUNCTION();
   const float height = ImGui::GetFrameHeight() + 4.0f;
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 2.0f));
   ImGui::PushStyleColor(ImGuiCol_WindowBg, EditorTheme::BgDeep);
@@ -1333,6 +1361,7 @@ void EditorLayer::UI_StatusBar() {
 }
 
 void EditorLayer::UI_Toolbar() {
+  CE_PROFILE_FUNCTION();
   if (m_LoadedPrefab)
     return;
 
@@ -1377,7 +1406,7 @@ void EditorLayer::UI_Toolbar() {
       hasPushedStartIcon = true;
     }
     if (ImGui::ImageButton("##PLAY",
-                           (ImTextureID)(uint64_t)runtimeIcon->GetRendererID(),
+                           (ImTextureID)(uint64_t)runtimeIcon->GetImGuiTextureID(),
                            ImVec2(size, size), {0, 0}, {1, 1})) {
       if (m_SceneState == SceneState::Edit)
         OnScenePlay();
@@ -1398,7 +1427,7 @@ void EditorLayer::UI_Toolbar() {
       hasPushedPauseIcon = true;
     }
     if (ImGui::ImageButton("##PAUSE",
-                           (ImTextureID)(uint64_t)pauseIcon->GetRendererID(),
+                           (ImTextureID)(uint64_t)pauseIcon->GetImGuiTextureID(),
                            ImVec2(size, size), {1, 0}, {0, 1},
                            ImVec4(0, 0, 0, 0), ImVec4(1, 1, 1, 1))) {
       if (m_SceneState == SceneState::Edit || m_SceneState == SceneState::Play) {
@@ -1419,7 +1448,7 @@ void EditorLayer::UI_Toolbar() {
     }
     if (ImGui::ImageButton(
             "##SIMULATE",
-            (ImTextureID)(uint64_t)simulationIcon->GetRendererID(),
+            (ImTextureID)(uint64_t)simulationIcon->GetImGuiTextureID(),
             ImVec2(size, size), {0, 0}, {1, 1})) {
       if (m_SceneState == SceneState::Edit)
         OnSceneSimulateStart();
@@ -1438,6 +1467,7 @@ void EditorLayer::UI_Toolbar() {
 }
 
 void EditorLayer::UI_MenuBar() {
+  CE_PROFILE_FUNCTION();
   if (!ImGui::BeginMenuBar())
     return;
   // Room around the menu titles, and padding inside the menus (the dockspace host it's drawn in
@@ -1595,6 +1625,7 @@ void EditorLayer::UI_MenuBar() {
 // Help dialogs, opened from the menu but drawn here at the top level (a popup opened inside a
 // menu belongs to the menu's ID scope and would never be found from outside it).
 void EditorLayer::UI_HelpPopups() {
+  CE_PROFILE_FUNCTION();
   if (m_OpenShortcutsPopup) {
     ImGui::OpenPopup("Keyboard Shortcuts");
     m_OpenShortcutsPopup = false;
@@ -1654,6 +1685,7 @@ void EditorLayer::UI_HelpPopups() {
 
 void EditorLayer::SetEditorScene(AssetHandle handle, const Ref<Scene> &scene,
                                  bool isPrefab) {
+  CE_PROFILE_FUNCTION();
   ScriptEngine::GetMutable().ClearEditorInstances(); // they belong to the scene being left
   m_EditorScene = scene;
   m_EditorScene->SetPrefabScene(isPrefab);
@@ -1809,6 +1841,7 @@ void EditorLayer::OpenScene(const AssetHandle &handle) {
 }
 
 void EditorLayer::StoreSceneCamera() {
+  CE_PROFILE_FUNCTION();
   if (!Project::GetActive() || m_CurrentSceneHandle == 0 || m_LoadedPrefab)
     return; // prefabs are framed fresh every time
   EditorCameraState state = m_EditorCamera.GetState();
@@ -1817,6 +1850,7 @@ void EditorLayer::StoreSceneCamera() {
 }
 
 void EditorLayer::RestoreSceneCamera() {
+  CE_PROFILE_FUNCTION();
   if (m_LoadedPrefab) {
     SetViewMode(ViewMode::Mode2D, /*snapCamera*/ false);
     m_FramePrefabPending = true; // needs this frame's UI layout for its bounds
@@ -1830,10 +1864,12 @@ void EditorLayer::RestoreSceneCamera() {
 }
 
 bool EditorLayer::ComputeWorldBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax) {
+  CE_PROFILE_FUNCTION();
   return m_CurrentScene->ComputeEntityBounds(root, includeChildren, outMin, outMax); // shared with thumbnails
 }
 
 void EditorLayer::FrameEntity(Entity e, bool resetRotation) {
+  CE_PROFILE_FUNCTION();
   glm::vec3 min, max;
   if (!e || !ComputeWorldBounds(e, true, min, max))
     return;
@@ -1849,6 +1885,7 @@ void EditorLayer::FrameEntity(Entity e, bool resetRotation) {
 //   W/S A/D Q/E     fly forward/back, strafe, down/up  (Shift faster, Alt slower)
 //   middle-drag     pan, with any tool;  left-drag pans with the Hand tool
 void EditorLayer::UpdateEditorCameraInput(float dt) {
+  CE_PROFILE_FUNCTION();
   const ImVec2 m = ImGui::GetMousePos();
   const glm::vec2 mouse(m.x, m.y);
   const glm::vec2 delta = mouse - m_LastMouse;
@@ -1950,6 +1987,7 @@ void EditorLayer::UpdateEditorCameraInput(float dt) {
 }
 
 void EditorLayer::PerformUndo(bool redo) {
+  CE_PROFILE_FUNCTION();
   if (m_SceneState != SceneState::Edit || !m_History.IsActive())
     return;
   // Undo recreates entities, so hold on to the selection by its ID.
@@ -1967,6 +2005,7 @@ void EditorLayer::PerformUndo(bool redo) {
 }
 
 void EditorLayer::SetViewMode(ViewMode mode, bool snapCamera) {
+  CE_PROFILE_FUNCTION();
   m_ViewMode = mode;
   m_EditorCamera.SetRotationLocked(mode == ViewMode::Mode2D); // 2D: pan and zoom only
   if (!snapCamera)
@@ -1983,6 +2022,7 @@ void EditorLayer::SetViewMode(ViewMode mode, bool snapCamera) {
 // steps by 10 with zoom (major lines every 10 cells); minor lines fade out as they get dense,
 // so switching steps doesn't pop. The two axes through the origin are drawn in axis colours.
 void EditorLayer::DrawEditorGrid() {
+  CE_PROFILE_FUNCTION();
   const bool flat = m_ViewMode == ViewMode::Mode2D;
   const glm::vec3 f = m_EditorCamera.GetFocalPoint();
   const glm::vec2 centre = flat ? glm::vec2(f.x, f.y) : glm::vec2(f.x, f.z); // in the plane's (u, v)
@@ -2029,6 +2069,7 @@ void EditorLayer::DrawEditorGrid() {
 
 bool EditorLayer::SelectionGroupBounds(std::vector<std::pair<Entity, std::pair<glm::vec3, glm::vec3>>> &members,
                                        glm::vec3 &min, glm::vec3 &max) {
+  CE_PROFILE_FUNCTION();
   members.clear();
   auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
   if (!hierarchy || !m_CurrentScene)
@@ -2055,6 +2096,7 @@ bool EditorLayer::SelectionGroupBounds(std::vector<std::pair<Entity, std::pair<g
 }
 
 void EditorLayer::DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, const glm::vec4 &color) {
+  CE_PROFILE_FUNCTION();
   // A point-sized box (an empty object) still shows as a small square.
   glm::vec3 lo = min, hi = max;
   const float tiny = 0.05f;
@@ -2076,6 +2118,7 @@ void EditorLayer::DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, con
 }
 
 void EditorLayer::FrameSelection() {
+  CE_PROFILE_FUNCTION();
   auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
   glm::vec3 min(0.0f), max(0.0f);
   bool any = false;
@@ -2095,10 +2138,12 @@ void EditorLayer::FrameSelection() {
 }
 
 glm::vec3 EditorLayer::GridPoint(const glm::vec3 &p) const {
+  CE_PROFILE_FUNCTION();
   return m_ViewMode == ViewMode::Mode2D ? glm::vec3(p.x, p.y, 0.0f) : glm::vec3(p.x, 0.0f, p.z);
 }
 
 bool EditorLayer::MouseOnGrid(glm::vec3 &out) {
+  CE_PROFILE_FUNCTION();
   glm::vec3 origin, dir;
   if (!MouseRay({ImGui::GetMousePos().x, ImGui::GetMousePos().y}, origin, dir))
     return false;
@@ -2114,6 +2159,7 @@ bool EditorLayer::MouseOnGrid(glm::vec3 &out) {
 }
 
 void EditorLayer::RecenterCamera() {
+  CE_PROFILE_FUNCTION();
   m_OrbitFocus = false;
   // Back to the world origin, keeping the zoom, facing the grid the way the mode does.
   EditorCameraState state = m_EditorCamera.GetState();
@@ -2125,6 +2171,7 @@ void EditorLayer::RecenterCamera() {
 // ---- Viewport tools -------------------------------------------------------------------------
 
 void EditorLayer::UpdateToolForSelection() {
+  CE_PROFILE_FUNCTION();
   auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
   Entity selected = hierarchy ? hierarchy->GetSelectedEntity() : Entity{};
   const UUID id = selected ? selected.GetUUID() : UUID(0);
@@ -2145,6 +2192,7 @@ void EditorLayer::UpdateToolForSelection() {
 }
 
 void EditorLayer::SetViewportTool(ViewportTool tool) {
+  CE_PROFILE_FUNCTION();
   m_ToolAutoRect = false; // any explicit choice (or the automatic one, which re-sets it) wins
   m_Tool = tool;
   switch (tool) {
@@ -2160,6 +2208,7 @@ namespace {
 
 // Small vector icons for the tool sidebar, drawn in a square of side `s` at `p`.
 void DrawToolIcon(ImDrawList *dl, int icon, ImVec2 p, float s, ImU32 col) {
+  CE_PROFILE_FUNCTION();
   const ImVec2 c(p.x + s * 0.5f, p.y + s * 0.5f);
   const float r = s * 0.32f, t = 1.6f;
   switch (icon) {
@@ -2223,6 +2272,7 @@ void DrawToolIcon(ImDrawList *dl, int icon, ImVec2 p, float s, ImU32 col) {
 
 // Left side of the viewport: Unity's tool strip. Tools, gizmo space, snapping, frame, recenter.
 void EditorLayer::UI_ViewportToolbar() {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
   const float button = 28.0f, pad = 8.0f, gap = 2.0f, grip = 10.0f;
   ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -2342,6 +2392,7 @@ void EditorLayer::UI_ViewportToolbar() {
 
 // Top-right of the viewport: the world axes as the camera sees them.
 void EditorLayer::UI_ViewportOverlay() {
+  CE_PROFILE_FUNCTION();
   // A script handle under the cursor (or held) keeps clicks from picking through it.
   m_OverlayHovered = EditorScripting::IsHandleActive();
   if (!m_SceneViewportPanel.IsActive())
@@ -2460,6 +2511,7 @@ void EditorLayer::UI_ViewportOverlay() {
 
 
 void EditorLayer::OpenPreviousScene() {
+  CE_PROFILE_FUNCTION();
   auto &scenes = Project::GetOpenScenes();
   if (scenes.empty()) {
     NewEmptyScene(Project::GetAssetDirectory());
@@ -2471,11 +2523,13 @@ void EditorLayer::OpenPreviousScene() {
 }
 
 void EditorLayer::SaveProject() {
+  CE_PROFILE_FUNCTION();
   StoreSceneCamera();
   Project::Save(m_CurrentProjectPath);
 }
 
 void EditorLayer::OpenProject() {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path filePath =
       FileDialog::OpenFile({{"CatEngine Project", "catproj"}});
   if (!filePath.empty())
@@ -2483,6 +2537,7 @@ void EditorLayer::OpenProject() {
 }
 
 void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   if (filePath.extension().string() != ".catproj") {
     CE_CLI_WARN("Could not load {0} - Not a project file!",
                 filePath.filename().string());
@@ -2498,6 +2553,14 @@ void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
   if (Project::Load(filePath)) {
     m_CurrentProjectPath = filePath;
     m_ProjectActive = true;
+    {
+      // The renderer is picked when the window opens: a project opened from inside the editor
+      // asking for another one gets it on the next launch.
+      const RenderAPI::API wanted = Project::GetConfig().Renderer;
+      if (wanted != RenderAPI::Get() && RenderAPI::IsAvailable(wanted) && !RenderAPI::HasCommandLineOverride())
+        CE_CLI_WARN("{} uses the {} renderer; this session is on {}. Settings > Graphics > Restart Now switches.",
+                    Project::GetConfig().Name, RenderAPI::GetName(wanted), RenderAPI::GetName(RenderAPI::Get()));
+    }
 
     // Everything opening involves, counted before any of it runs, so the bar is the whole job:
     // the start scene's entities and the fonts it needs baked, then the scripts to compile.
@@ -2537,6 +2600,7 @@ void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
 // (Scenes, Scripts, Prefabs, Textures). Opening it adds the sample scene. (This used to swap in a
 // blank in-memory Project with no directory or asset manager, which crashed on the next frame.)
 void EditorLayer::UI_WelcomeScreen() {
+  CE_PROFILE_FUNCTION();
   const ImGuiViewport *viewport = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(viewport->WorkPos);
   ImGui::SetNextWindowSize(viewport->WorkSize);
@@ -2578,6 +2642,7 @@ void EditorLayer::UI_WelcomeScreen() {
 }
 
 void EditorLayer::NewProject() {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path chosen = FileDialog::SaveFile({{"CatEngine Project", "catproj"}});
   if (chosen.empty())
     return;
@@ -2629,6 +2694,7 @@ void EditorLayer::NewProject() {
 }
 
 void EditorLayer::OnScenePlay() {
+  CE_PROFILE_FUNCTION();
   // Show the game: the main camera view to the front (opened if it was closed).
   if (!m_LoadedPrefab && m_SceneCameraPanel.FocusOnPlay()) {
     m_CameraViewOpenedForPlay = !m_SceneCameraPanel.IsActive();
@@ -2664,6 +2730,7 @@ void EditorLayer::OnScenePlay() {
 }
 
 void EditorLayer::OnScenePause(bool isPaused) {
+  CE_PROFILE_FUNCTION();
   if (m_SceneState == SceneState::Edit)
     return;
 
@@ -2674,6 +2741,7 @@ void EditorLayer::OnScenePause(bool isPaused) {
 }
 
 void EditorLayer::OnSceneStop() {
+  CE_PROFILE_FUNCTION();
   // Back to the scene view; the camera view closes again if Play opened it.
   if (m_FocusWindowPending || m_SceneCameraPanel.FocusOnPlay()) {
     if (m_CameraViewOpenedForPlay)
@@ -2802,6 +2870,7 @@ void EditorLayer::PasteEntity() {
 }
 
 void EditorLayer::OnEvent(Event &e) {
+  CE_PROFILE_FUNCTION();
   EventDispatcher dispatcher(e);
   m_EditorCamera.OnEvent(e);
   dispatcher.Dispatch<WindowResizeEvent>(
@@ -2819,12 +2888,14 @@ void EditorLayer::OnEvent(Event &e) {
 }
 
 bool EditorLayer::OnWindowResize(WindowResizeEvent &e) {
+  CE_PROFILE_FUNCTION();
   Renderer::OnWindowResize(e.GetWidth(), e.GetHeight());
 
   return false;
 }
 
 bool EditorLayer::OnProjectShortcut(KeyPressedEvent &e) {
+  CE_PROFILE_FUNCTION();
   const bool control = Input::IsKeyPressed(KeyCode::LeftControl) || Input::IsKeyPressed(KeyCode::RightControl);
   const bool shift = Input::IsKeyPressed(KeyCode::LeftShift) || Input::IsKeyPressed(KeyCode::RightShift);
   if (!control || !shift || e.IsRepeat() || ImGui::GetIO().WantTextInput)
@@ -2847,6 +2918,7 @@ bool EditorLayer::OnProjectShortcut(KeyPressedEvent &e) {
 }
 
 bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
+  CE_PROFILE_FUNCTION();
   if (HandleScriptShortcut(e))
     return true;
 
@@ -2992,6 +3064,7 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
 }
 
 bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
+  CE_PROFILE_FUNCTION();
   // Never change selection while a UI drag is in progress, or for a click on the overlay.
   if (m_UIDrag.Active || m_OverlayHovered)
     return false;
@@ -3073,6 +3146,7 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
 }
 
 void EditorLayer::SelectFromViewport(Entity picked) {
+  CE_PROFILE_FUNCTION();
   auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
   Entity before = hierarchy->GetSelectedEntity();
   hierarchy->SetSelectedEntity(picked);
@@ -3082,6 +3156,7 @@ void EditorLayer::SelectFromViewport(Entity picked) {
 }
 
 bool EditorLayer::OnMouseButtonReleased(MouseButtonReleasedEvent &e) {
+  CE_PROFILE_FUNCTION();
   if (e.GetMouseButton() != MouseCode::ButtonLeft || !m_PendingPick.Active)
     return false;
 
@@ -3104,6 +3179,7 @@ bool EditorLayer::OnMouseButtonReleased(MouseButtonReleasedEvent &e) {
 // =============================================================================================
 
 void EditorLayer::SetupEditorScripting() {
+  CE_PROFILE_FUNCTION();
   auto &host = EditorScripting::GetHost();
   host.GetSelection = [this] {
     auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
@@ -3137,6 +3213,7 @@ void EditorLayer::SetupEditorScripting() {
 }
 
 std::vector<std::pair<Entity, ScriptComponent>> EditorLayer::ScriptsInScene() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::pair<Entity, ScriptComponent>> scripts;
   if (!m_CurrentScene)
     return scripts;
@@ -3151,6 +3228,7 @@ std::vector<std::pair<Entity, ScriptComponent>> EditorLayer::ScriptsInScene() {
 
 // Script field changes made by editor code: saved like an inspector edit.
 static void MarkScriptEdited(Entity e, UUID scriptID) {
+  CE_PROFILE_FUNCTION();
   if (!e || !e.HasComponent<ScriptComponentContainer>())
     return;
   auto &container = e.GetComponent<ScriptComponentContainer>();
@@ -3161,6 +3239,7 @@ static void MarkScriptEdited(Entity e, UUID scriptID) {
 }
 
 void EditorLayer::RunEditorUpdate(float dt) {
+  CE_PROFILE_FUNCTION();
   if (!m_CurrentScene || m_CurrentScene->IsRunning())
     return;
   ScriptEngine &engine = ScriptEngine::GetMutable();
@@ -3186,6 +3265,7 @@ void EditorLayer::RunEditorUpdate(float dt) {
 }
 
 void EditorLayer::DrawScriptGizmos() {
+  CE_PROFILE_FUNCTION();
   if (!m_CurrentScene)
     return;
   ScriptEngine &engine = ScriptEngine::GetMutable();
@@ -3213,6 +3293,7 @@ void EditorLayer::DrawScriptGizmos() {
 }
 
 bool EditorLayer::WorldToScreen(const glm::vec3 &world, glm::vec2 &screen) {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 *b = m_SceneViewportPanel.GetPanelBounds();
   const glm::vec4 clip = m_EditorCamera.GetViewProjection() * glm::vec4(world, 1.0f);
   if (clip.w <= 1e-5f)
@@ -3223,6 +3304,7 @@ bool EditorLayer::WorldToScreen(const glm::vec3 &world, glm::vec2 &screen) {
 }
 
 void EditorLayer::UI_ScriptViewport() {
+  CE_PROFILE_FUNCTION();
   ImDrawList *dl = ImGui::GetWindowDrawList();
 
   // Gizmo labels from this frame's OnDrawGizmos.
@@ -3289,6 +3371,7 @@ void EditorLayer::UI_ScriptViewport() {
 
 // "Ctrl+Shift+E" -> modifiers + key. Letters, digits, F1-F12, Delete, Space, Enter.
 static bool ParseShortcut(const std::string &text, bool &ctrl, bool &shift, bool &alt, int &key) {
+  CE_PROFILE_FUNCTION();
   ctrl = shift = alt = false;
   key = -1;
   std::stringstream ss(text);
@@ -3311,6 +3394,7 @@ static bool ParseShortcut(const std::string &text, bool &ctrl, bool &shift, bool
 }
 
 bool EditorLayer::HandleScriptShortcut(const KeyPressedEvent &e) {
+  CE_PROFILE_FUNCTION();
   if (e.IsRepeat() || ImGui::GetIO().WantTextInput)
     return false;
   const bool ctrl = Input::IsKeyPressed(KeyCode::LeftControl) || Input::IsKeyPressed(KeyCode::RightControl);
@@ -3330,6 +3414,7 @@ bool EditorLayer::HandleScriptShortcut(const KeyPressedEvent &e) {
 }
 
 void EditorLayer::RunScriptCallback(void (*function)()) {
+  CE_PROFILE_FUNCTION();
   if (!function)
     return;
   function();
@@ -3340,6 +3425,7 @@ void EditorLayer::RunScriptCallback(void (*function)()) {
 }
 
 void EditorLayer::UI_ScriptMenus() {
+  CE_PROFILE_FUNCTION();
   // ImGui appends to a menu opened again by name, so "Edit/..." lands in the real Edit menu.
   // Items are copied: running one may reload scripts (which rebuilds the list).
   const std::vector<EditorScripting::MenuItem> items = EditorScripting::GetMenuItems();
@@ -3377,6 +3463,7 @@ void EditorLayer::UI_ScriptMenus() {
 }
 
 void EditorLayer::UI_ScriptToolbarButtons() {
+  CE_PROFILE_FUNCTION();
   const std::vector<EditorScripting::ToolbarButton> buttons = EditorScripting::GetToolbarButtons();
   for (size_t i = 0; i < buttons.size(); ++i) {
     ImGui::SameLine(0.0f, i == 0 ? 24.0f : 4.0f);
@@ -3392,6 +3479,7 @@ void EditorLayer::UI_ScriptToolbarButtons() {
 }
 
 void EditorLayer::UI_ScriptWindows() {
+  CE_PROFILE_FUNCTION();
   for (auto &w : EditorScripting::GetWindows()) {
     if (!w.Open || !w.Draw)
       continue;
@@ -3416,6 +3504,7 @@ void EditorLayer::UI_ScriptWindows() {
 // and the viewport panels drop focus as soon as the cursor isn't over them), then focuses it.
 // Another inspector, following the selection until it's locked. Closing it removes it.
 void EditorLayer::OpenNewInspector() {
+  CE_PROFILE_FUNCTION();
   const int number = ++m_InspectorCount;
   const std::string id = "InspectorPanel#" + std::to_string(number);
   auto inspector = m_PanelManager->AddPanel<InspectorPanel>(id.c_str(), true);
@@ -3426,6 +3515,7 @@ void EditorLayer::OpenNewInspector() {
 }
 
 size_t EditorLayer::PlanSceneLoad(AssetHandle scene, std::vector<AssetHandle> &fonts) {
+  CE_PROFILE_FUNCTION();
   fonts.clear();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   if (!assetManager || !AssetManager::IsAssetHandleValid(scene))
@@ -3447,6 +3537,7 @@ size_t EditorLayer::PlanSceneLoad(AssetHandle scene, std::vector<AssetHandle> &f
 }
 
 void EditorLayer::PreloadFonts(const std::vector<AssetHandle> &fonts) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   if (!assetManager)
     return;
@@ -3457,6 +3548,7 @@ void EditorLayer::PreloadFonts(const std::vector<AssetHandle> &fonts) {
 }
 
 void EditorLayer::BringWindowToFront(const char *name) {
+  CE_PROFILE_FUNCTION();
   ImGuiWindow *window = ImGui::FindWindowByName(name);
   if (!window) {
     ImGui::SetNextWindowFocus(); // not created yet: focused as it begins
@@ -3468,6 +3560,7 @@ void EditorLayer::BringWindowToFront(const char *name) {
 }
 
 void EditorLayer::UpdateDragPreview(AssetHandle prefab) {
+  CE_PROFILE_FUNCTION();
   if (!m_CurrentScene || m_SceneState != SceneState::Edit)
     return;
   m_DragPreview.LastFrame = ImGui::GetFrameCount();
@@ -3498,6 +3591,7 @@ void EditorLayer::UpdateDragPreview(AssetHandle prefab) {
 }
 
 void EditorLayer::EndDragPreview(bool keep) {
+  CE_PROFILE_FUNCTION();
   const UUID id = m_DragPreview.Entity;
   m_DragPreview = {};
   if (!m_CurrentScene || !id)

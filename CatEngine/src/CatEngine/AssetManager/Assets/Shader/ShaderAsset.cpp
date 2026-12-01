@@ -10,6 +10,7 @@
 namespace CatEngine {
 
 const char *ShaderAsset::DefaultCode() {
+  CE_PROFILE_FUNCTION();
   return R"(// A sprite shader. Return the pixel's colour; alpha 0 is discarded.
 //   IN.UV, IN.Color, IN.Time, IN.ScreenPosition
 //   SampleMainTexture(uv) reads the sprite's texture.
@@ -21,6 +22,7 @@ vec4 Surface(SurfaceInput IN) {
 }
 
 const std::string &ShaderAsset::GetVertexSource() {
+  CE_PROFILE_FUNCTION();
   static std::string s_Source;
   if (s_Source.empty()) {
     std::ifstream in("Resources/Shader/2D/QuadShader.vert", std::ios::binary);
@@ -33,12 +35,14 @@ const std::string &ShaderAsset::GetVertexSource() {
 }
 
 std::string ShaderAsset::BuildFragmentSource(const std::string &surface) {
+  CE_PROFILE_FUNCTION();
   std::string prefix, suffix;
   GetSurfaceWrapper(prefix, suffix);
   return prefix + surface + suffix;
 }
 
 void ShaderAsset::GetSurfaceWrapper(std::string &prefix, std::string &suffix) {
+  CE_PROFILE_FUNCTION();
   // Matches the built-in QuadShader.frag's inputs and outputs (see QuadShader.vert).
   std::string src = R"(#version 450 core
 layout(location = 0) out vec4 o_Color;
@@ -53,8 +57,10 @@ layout (location = 0) in VertexOutput Input;
 layout (location = 3) in flat float v_TexIndex;
 layout (location = 4) in flat int v_EntityID;
 
-layout (binding = 0) uniform sampler2D u_Textures[32];
-uniform float u_Time;
+layout (binding = 2) uniform sampler2D u_Textures[32];
+layout(std140, binding = 1) uniform Globals {
+  float u_Time;
+};
 
 struct SurfaceInput {
   vec2 UV;
@@ -93,6 +99,7 @@ void main() {
 }
 
 std::string ShaderAsset::GetSurfaceCode(std::string &error) const {
+  CE_PROFILE_FUNCTION();
   error.clear();
   if (Mode == ShaderAuthoring::Nodes)
     return Graph.GenerateSurfaceCode(error);
@@ -100,6 +107,7 @@ std::string ShaderAsset::GetSurfaceCode(std::string &error) const {
 }
 
 bool ShaderAsset::Compile() {
+  CE_PROFILE_FUNCTION();
   std::string error;
   const std::string surface = GetSurfaceCode(error);
   if (!error.empty()) {
@@ -122,6 +130,7 @@ bool ShaderAsset::Compile() {
 // ---- Serialization ----
 
 bool ShaderSerializer::Serialize(const std::filesystem::path &path, const ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   YAML::Emitter out;
   out << YAML::BeginMap << YAML::Key << "Shader" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "Mode" << YAML::Value << (shader.Mode == ShaderAuthoring::Nodes ? "Nodes" : "Code");
@@ -161,6 +170,7 @@ bool ShaderSerializer::Serialize(const std::filesystem::path &path, const Shader
 }
 
 bool ShaderSerializer::Deserialize(const std::filesystem::path &path, ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   YAML::Node root;
   try {
     root = YAML::LoadFile(path.string());
@@ -211,6 +221,7 @@ bool ShaderSerializer::Deserialize(const std::filesystem::path &path, ShaderAsse
 }
 
 AssetHandle CreateNewShader(const std::filesystem::path &dir, const std::string &name) {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path path = dir / (name + ".catshader");
   for (int i = 1; std::filesystem::exists(path); ++i)
     path = dir / (name + "_" + std::to_string(i) + ".catshader");

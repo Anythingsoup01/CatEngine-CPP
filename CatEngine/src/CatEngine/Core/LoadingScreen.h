@@ -45,6 +45,10 @@ public:
 private:
   static void RenderIfDue(bool force);
   static void Render();
+
+public:
+  // Releases its ImGui context (and the renderer backend's objects for it).
+  static void Shutdown();
 };
 
 } // namespace CatEngine

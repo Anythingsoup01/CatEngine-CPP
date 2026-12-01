@@ -10,14 +10,17 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include "ImGuiBackend.h"
+
+#include "CatEngine/Core/LoadingScreen.h"
+
 #include <backends/imgui_impl_glfw.h>
-#include <backends/imgui_impl_opengl3.h>
 
 #include <ImGuizmo.h>
 
 namespace CatEngine {
 
-ImGuiLayer::ImGuiLayer() : Layer("ImGuiLayer") {}
+ImGuiLayer::ImGuiLayer() : Layer("ImGuiLayer") { CE_PROFILE_FUNCTION(); }
 
 void ImGuiLayer::OnAttach() {
   CE_PROFILE_FUNCTION();
@@ -53,8 +56,8 @@ void ImGuiLayer::OnAttach() {
 
   Application &app = Application::Get();
   GLFWwindow *window = app.GetWindow().Get();
-  ImGui_ImplGlfw_InitForOpenGL(window, true);
-  ImGui_ImplOpenGL3_Init("#version 430");
+  ImGuiBackend::InitPlatform(window, true);
+  ImGuiBackend::InitRenderer();
 }
 
 void ImGuiLayer::OnUpdate(Time ts) {
@@ -64,8 +67,9 @@ void ImGuiLayer::OnUpdate(Time ts) {
 
 void ImGuiLayer::OnDetach() {
   CE_PROFILE_FUNCTION();
-  ImGui_ImplOpenGL3_Shutdown();
-  ImGui_ImplGlfw_Shutdown();
+  LoadingScreen::Shutdown(); // (its ImGui context renders with the same device)
+  ImGuiBackend::ShutdownRenderer();
+  ImGuiBackend::ShutdownPlatform();
   ImGui::DestroyContext();
 }
 
@@ -84,7 +88,7 @@ void ImGuiLayer::OnEvent(Event &e) {
 void ImGuiLayer::Begin() {
   CE_PROFILE_FUNCTION();
   ImGui_ImplGlfw_NewFrame();
-  ImGui_ImplOpenGL3_NewFrame();
+  ImGuiBackend::NewFrame();
   ImGui::NewFrame();
   ImGuizmo::BeginFrame();
 }
@@ -97,18 +101,14 @@ void ImGuiLayer::End() {
                           (float)app.GetWindow().GetHeight());
 
   ImGui::Render();
-  ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+  ImGuiBackend::RenderDrawData(ImGui::GetDrawData());
 
-  if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
-    GLFWwindow *backup_current_context = glfwGetCurrentContext();
-    ImGui::UpdatePlatformWindows();
-    ImGui::RenderPlatformWindowsDefault();
-    glfwMakeContextCurrent(backup_current_context);
-  }
+  if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+    ImGuiBackend::RenderPlatformWindows();
 }
 // The editor's fonts: the engine's own (Open Sans for the UI, JetBrains Mono for code) and the
 // user's choices from Settings > Fonts (see EditorFonts).
-void ImGuiLayer::LoadEditorFont() { EditorFonts::Init(); }
+void ImGuiLayer::LoadEditorFont() { CE_PROFILE_FUNCTION(); EditorFonts::Init(); }
 
 // The editor's colours, all from the EditorTheme palette (Editor/ImGui/CEImGui.h).
 void ImGuiLayer::SetDarkThemeColors() {

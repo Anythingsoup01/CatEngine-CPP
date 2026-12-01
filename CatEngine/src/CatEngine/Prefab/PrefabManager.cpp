@@ -15,6 +15,7 @@ namespace CatEngine {
 namespace PrefabUtil {
 template <typename... Component>
 static void CopyComponentIfExists(Entity dst, Entity src) {
+  CE_PROFILE_FUNCTION();
   (
     [&]() {
       if (src.HasComponent<Component>())
@@ -26,6 +27,7 @@ static void CopyComponentIfExists(Entity dst, Entity src) {
 template <typename... Component>
 static void CopyComponentIfExists(ComponentGroup<Component...>, Entity dst,
                                   Entity src) {
+  CE_PROFILE_FUNCTION();
   CopyComponentIfExists<Component...>(dst, src);
 }
 
@@ -34,6 +36,7 @@ static void CopyComponentIfExistsForEntity(entt::registry &dstRegistry,
                                            entt::registry &srcRegistry,
                                            entt::entity srcEntity,
                                            entt::entity destEntity) {
+  CE_PROFILE_FUNCTION();
   if (srcRegistry.any_of<T>(srcEntity)) {
     auto &srcComponent = srcRegistry.get<T>(srcEntity);
     dstRegistry.emplace_or_replace<T>(destEntity, srcComponent);
@@ -66,12 +69,14 @@ using PrefabComponents = ComponentGroup<
 
 template <typename T>
 static void AddIfDirty(Entity e, std::vector<std::string> &out, const char *label) {
+  CE_PROFILE_FUNCTION();
   if (e.HasComponent<T>() && e.GetComponent<T>().PrefabDirty)
     out.push_back(label);
 }
 
 template <typename... Component>
 static void ClearPrefabDirty(Entity e) {
+  CE_PROFILE_FUNCTION();
   ([&]() {
     if (e.HasComponent<Component>())
       e.GetComponent<Component>().PrefabDirty = false;
@@ -80,12 +85,14 @@ static void ClearPrefabDirty(Entity e) {
 
 template <typename... Component>
 static void ClearPrefabDirty(ComponentGroup<Component...>, Entity e) {
+  CE_PROFILE_FUNCTION();
   ClearPrefabDirty<Component...>(e);
 }
 
 // Removes components from dst that src no longer has.
 template <typename... Component>
 static void RemoveIfMissing(Entity dst, Entity src) {
+  CE_PROFILE_FUNCTION();
   ([&]() {
     if (dst.HasComponent<Component>() && !src.HasComponent<Component>())
       dst.RemoveComponent<Component>();
@@ -94,6 +101,7 @@ static void RemoveIfMissing(Entity dst, Entity src) {
 
 template <typename... Component>
 static void RemoveIfMissing(ComponentGroup<Component...>, Entity dst, Entity src) {
+  CE_PROFILE_FUNCTION();
   RemoveIfMissing<Component...>(dst, src);
 }
 }
@@ -101,6 +109,7 @@ static void RemoveIfMissing(ComponentGroup<Component...>, Entity dst, Entity src
 using namespace PrefabUtil;
 
 bool PrefabManager::TracksOverrides(Entity e) {
+  CE_PROFILE_FUNCTION();
   if (!e || !e.GetScene() || e.GetScene()->IsPrefabScene())
     return false;
   for (int guard = 0; e && guard < 256; ++guard) {
@@ -115,6 +124,7 @@ bool PrefabManager::TracksOverrides(Entity e) {
 }
 
 Entity PrefabManager::FindPrefabCounterpart(Entity e) {
+  CE_PROFILE_FUNCTION();
   if (!e || !e.GetScene())
     return {};
   Scene *scene = e.GetScene();
@@ -162,12 +172,14 @@ Entity PrefabManager::FindPrefabCounterpart(Entity e) {
 }
 
 bool PrefabManager::TracksOverride(Entity e, bool isPlacementComponent) {
+  CE_PROFILE_FUNCTION();
   if (!TracksOverrides(e))
     return false;
   return !(isPlacementComponent && e.HasComponent<PrefabLinkComponent>());
 }
 
 void PrefabManager::CreateNewPrefab(const std::filesystem::path &targetDirectory) {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path prefabPath =  targetDirectory / "NewPrefab.catprefab";
 
   int counter = 0;
@@ -188,6 +200,7 @@ void PrefabManager::CreateNewPrefab(const std::filesystem::path &targetDirectory
 }
 
 void PrefabManager::CreateNewPrefabFromEntity(Entity e, const std::filesystem::path &targetDirectory) {
+  CE_PROFILE_FUNCTION();
   if (!e)
     return;
 
@@ -211,10 +224,12 @@ void PrefabManager::CreateNewPrefabFromEntity(Entity e, const std::filesystem::p
 }
 
 void PrefabManager::AddPrefab(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   m_Prefabs.push_back(handle);
 }
 
 void PrefabManager::RemovePrefab(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   for (auto it = m_Prefabs.begin(); it != m_Prefabs.end(); it++) {
     if (handle == *it) {
       m_Prefabs.erase(it);
@@ -224,6 +239,7 @@ void PrefabManager::RemovePrefab(const AssetHandle &handle) {
 }
 
 std::unordered_map<UUID, std::vector<std::string>> PrefabManager::GetDirtyEntities(const AssetHandle &prefabID, Entity rootEntity) {
+  CE_PROFILE_FUNCTION();
   if (!AssetManager::IsAssetHandleValid(prefabID))
     return {};
 
@@ -243,6 +259,7 @@ std::unordered_map<UUID, std::vector<std::string>> PrefabManager::GetDirtyEntiti
 }
 
 void PrefabManager::ApplyOverridesToPrefab(const AssetHandle &prefabID, Entity rootSceneEntity) {
+  CE_PROFILE_FUNCTION();
   if (!AssetManager::IsAssetHandleValid(prefabID) || !rootSceneEntity || !rootSceneEntity.GetScene())
     return;
 
@@ -286,6 +303,7 @@ void PrefabManager::ApplyOverridesToPrefab(const AssetHandle &prefabID, Entity r
 }
 
 void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, std::vector<std::string>> *changeMap) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return;
 
@@ -342,6 +360,7 @@ void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, s
 
 
 void PrefabManager::CopyComponentsToPrefabEntity(Entity dstPrefabEntity, Entity srcSceneEntity, bool isRoot) {
+  CE_PROFILE_FUNCTION();
   if (!dstPrefabEntity || !srcSceneEntity)
     return;
 
@@ -367,6 +386,7 @@ void PrefabManager::CopyComponentsToPrefabEntity(Entity dstPrefabEntity, Entity 
   RemoveIfMissing(PrefabComponents{}, dstPrefabEntity, srcSceneEntity);}
 
 void PrefabManager::SyncPrefabEntityFromSceneRecursive(Entity dstPrefabEntity, Entity srcSceneEntity, bool isRoot) {
+  CE_PROFILE_FUNCTION();
   if (!dstPrefabEntity || !srcSceneEntity)
     return;
 
@@ -429,6 +449,7 @@ void PrefabManager::SyncPrefabEntityFromSceneRecursive(Entity dstPrefabEntity, E
 }
 
 void PrefabManager::ClearInstanceOverrideFlagsRecursive(Entity current) {
+  CE_PROFILE_FUNCTION();
   if (!current)
     return;
 

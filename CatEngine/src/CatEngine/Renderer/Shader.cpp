@@ -5,6 +5,7 @@
 #include "RenderAPI.h"
 
 #include "CatEngine/Platform/OpenGL/OpenGLShader.h"
+#include "CatEngine/Platform/Vulkan/VulkanShader.h"
 
 namespace CatEngine {
 Ref<Shader> Shader::Create(const std::string &name,
@@ -15,8 +16,7 @@ Ref<Shader> Shader::Create(const std::string &name,
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLShader>(name, vertShaderPath, fragShaderPath);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanShader>(name, vertShaderPath, fragShaderPath);
   default:
     CE_API_ASSERT(false, "CatEngine Headless not supported!");
     return nullptr;
@@ -25,11 +25,14 @@ Ref<Shader> Shader::Create(const std::string &name,
 
 Ref<Shader> Shader::CreateFromSource(const std::string &name, const std::string &vertexSource,
                                      const std::string &fragmentSource) {
+  CE_PROFILE_FUNCTION();
   switch (RenderAPI::Get()) {
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLShader>(name, vertexSource, fragmentSource, OpenGLShader::FromSource{});
+  case RenderAPI::API::Vulkan:
+    return CreateRef<VulkanShader>(name, vertexSource, fragmentSource, VulkanShader::FromSource{});
   default:
-    CE_API_ASSERT(false, "Only OpenGL shaders can be built from source!");
+    CE_API_ASSERT(false, "CatEngine Headless not supported!");
     return nullptr;
   }
 }

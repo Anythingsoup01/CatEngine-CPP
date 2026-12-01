@@ -13,14 +13,15 @@ namespace {
 constexpr const char *kFloatFormat = "%g"; // 0.5, 10, 1.25: no trailing zeros
 constexpr float kLabelGap = 6.0f;          // between the label column and the field
 
-bool IsHiddenLabel(const std::string &label) { return label.rfind("##", 0) == 0; }
+bool IsHiddenLabel(const std::string &label) { CE_PROFILE_FUNCTION(); return label.rfind("##", 0) == 0; }
 
-bool Clamps(float min, float max) { return min < max; }
+bool Clamps(float min, float max) { CE_PROFILE_FUNCTION(); return min < max; }
 
 // The label column of a row. Draws `label` trimmed to the column, makes the whole column a
 // drag handle when `scrubbable`, and returns how far it was dragged this frame (pixels).
 // Leaves the cursor at the start of the field.
 float LabelColumn(const std::string &label, bool scrubbable, const char *tooltip = nullptr) {
+  CE_PROFILE_FUNCTION();
   if (IsHiddenLabel(label)) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     return 0.0f;
@@ -60,12 +61,14 @@ float LabelColumn(const std::string &label, bool scrubbable, const char *tooltip
 
 // Scrubbing speed follows the drag step, with Shift for fine and Ctrl for coarse control.
 float ScrubScale() {
+  CE_PROFILE_FUNCTION();
   const ImGuiIO &io = ImGui::GetIO();
   return io.KeyShift ? 0.1f : (io.KeyCtrl ? 10.0f : 1.0f);
 }
 
 // The coloured X/Y/Z/W tag in front of a vector component. Draggable to scrub that component.
 float AxisTag(const char *letter, const ImVec4 &color, float height) {
+  CE_PROFILE_FUNCTION();
   const float width = ImGui::CalcTextSize(letter).x + 8.0f;
   const ImVec2 pos = ImGui::GetCursorScreenPos();
   ImGui::InvisibleButton("##Axis", ImVec2(width, height));
@@ -93,6 +96,7 @@ float AxisTag(const char *letter, const ImVec4 &color, float height) {
 
 template <int N>
 bool VectorRow(const std::string &label, float *v, float step, float min, float max) {
+  CE_PROFILE_FUNCTION();
   static const char *kLetters[4] = {"X", "Y", "Z", "W"};
   static const ImVec4 *kColors[4] = {&EditorTheme::AxisX, &EditorTheme::AxisY, &EditorTheme::AxisZ,
                                      &EditorTheme::AxisW};
@@ -128,6 +132,7 @@ bool VectorRow(const std::string &label, float *v, float step, float min, float 
 }
 
 bool ColorRow(const std::string &label, float *col, bool alpha) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
@@ -175,12 +180,14 @@ bool ColorRow(const std::string &label, float *col, bool alpha) {
 // ---------------------------------------------------------------------------- layout
 
 float ImGuiDraw::LabelWidth() {
+  CE_PROFILE_FUNCTION();
   // About 40% of the row like Unity, but never so narrow labels vanish or so wide fields do.
   const float row = ImGui::GetContentRegionAvail().x;
   return std::clamp(row * 0.4f, 90.0f, 180.0f);
 }
 
 void ImGuiDraw::PropertyLabel(const std::string &label, const char *tooltip) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false, tooltip);
   ImGui::PopID();
@@ -189,28 +196,34 @@ void ImGuiDraw::PropertyLabel(const std::string &label, const char *tooltip) {
 // ---------------------------------------------------------------------------- colours
 
 bool ImGuiDraw::ColorEdit4(const std::string &label, glm::vec4 &values) {
+  CE_PROFILE_FUNCTION();
   return ColorRow(label, glm::value_ptr(values), true);
 }
 
 bool ImGuiDraw::ColorEdit3(const std::string &label, glm::vec3 &values) {
+  CE_PROFILE_FUNCTION();
   return ColorRow(label, glm::value_ptr(values), false);
 }
 
 // ---------------------------------------------------------------------------- numbers
 
 bool ImGuiDraw::Vec4(const std::string &label, glm::vec4 &values, float step, float min, float max) {
+  CE_PROFILE_FUNCTION();
   return VectorRow<4>(label, glm::value_ptr(values), step, min, max);
 }
 
 bool ImGuiDraw::Vec3(const std::string &label, glm::vec3 &values, float step, float min, float max) {
+  CE_PROFILE_FUNCTION();
   return VectorRow<3>(label, glm::value_ptr(values), step, min, max);
 }
 
 bool ImGuiDraw::Vec2(const std::string &label, glm::vec2 &values, float step, float min, float max) {
+  CE_PROFILE_FUNCTION();
   return VectorRow<2>(label, glm::value_ptr(values), step, min, max);
 }
 
 bool ImGuiDraw::Vec1(const std::string &label, float &value, float step, float min, float max) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   ImGui::PushID(label.c_str());
   // Drag the label to scrub, like Unity.
@@ -227,6 +240,7 @@ bool ImGuiDraw::Vec1(const std::string &label, float &value, float step, float m
 }
 
 bool ImGuiDraw::Int1(const std::string &label, int &value, int step, int min, int max) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   ImGui::PushID(label.c_str());
 
@@ -252,6 +266,7 @@ bool ImGuiDraw::Int1(const std::string &label, int &value, int step, int min, in
 // ---------------------------------------------------------------------------- choices
 
 bool ImGuiDraw::Combo(const std::string &label, int &selection, const std::vector<const char *> &list) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
   const bool changed = ImGui::Combo("##v", &selection, list.data(), (int)list.size(), 12);
@@ -260,6 +275,7 @@ bool ImGuiDraw::Combo(const std::string &label, int &selection, const std::vecto
 }
 
 bool ImGuiDraw::Combo(const std::string &label, std::string &currString, const std::vector<std::string> &list) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
@@ -285,6 +301,7 @@ bool ImGuiDraw::Combo(const std::string &label, std::string &currString, const s
 }
 
 bool ImGuiDraw::CheckBox(const std::string &label, bool &active) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
   const bool changed = ImGui::Checkbox("##v", &active);
@@ -295,6 +312,7 @@ bool ImGuiDraw::CheckBox(const std::string &label, bool &active) {
 // ---------------------------------------------------------------------------- fields
 
 void ImGuiDraw::DataField(const std::string &label, const std::string &componentName) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
   // Looks like a field (recessed, left-aligned), behaves like a button for drop targets.
@@ -311,6 +329,7 @@ void ImGuiDraw::DataField(const std::string &label, const std::string &component
 }
 
 bool ImGuiDraw::TextEdit(const std::string &label, std::string &text) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
   const bool changed = ImGui::InputText("##v", &text);
@@ -319,6 +338,7 @@ bool ImGuiDraw::TextEdit(const std::string &label, std::string &text) {
 }
 
 bool ImGuiDraw::MultiLineTextEdit(const std::string &label, std::string &text, float height) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
   const bool changed = ImGui::InputTextMultiline("##v", &text, ImVec2(-FLT_MIN, height));
@@ -329,6 +349,7 @@ bool ImGuiDraw::MultiLineTextEdit(const std::string &label, std::string &text, f
 // ---------------------------------------------------------------------------- read-only
 
 void ImGuiDraw::StaticString(const std::string &label, const std::string &str) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushID(label.c_str());
   LabelColumn(label, false);
 
@@ -349,7 +370,7 @@ void ImGuiDraw::StaticString(const std::string &label, const std::string &str) {
   ImGui::PopID();
 }
 
-void ImGuiDraw::StaticInt(const std::string &label, const int &i) { StaticString(label, std::to_string(i)); }
+void ImGuiDraw::StaticInt(const std::string &label, const int &i) { CE_PROFILE_FUNCTION(); StaticString(label, std::to_string(i)); }
 
 // ---------------------------------------------------------------------------- icon buttons
 
@@ -357,6 +378,7 @@ namespace {
 // The shared square: hit area, hover/press backdrop. Returns the clicked state and the rect.
 bool IconSquare(const char *id, float size, const ImVec4 &hoverColor, const ImVec4 &activeColor, ImVec2 &min,
                 ImVec2 &max) {
+  CE_PROFILE_FUNCTION();
   if (size <= 0.0f)
     size = ImGui::GetFrameHeight();
   const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
@@ -370,6 +392,7 @@ bool IconSquare(const char *id, float size, const ImVec4 &hoverColor, const ImVe
 } // namespace
 
 bool ImGuiDraw::IconButton(const char *id, ImTextureID texture, float size, ImVec2 uv0, ImVec2 uv1, const ImVec4 &tint) {
+  CE_PROFILE_FUNCTION();
   ImVec2 min, max;
   const bool clicked = IconSquare(id, size, EditorTheme::IconHovered, EditorTheme::IconActive, min, max);
   const float side = max.x - min.x;
@@ -382,6 +405,7 @@ bool ImGuiDraw::IconButton(const char *id, ImTextureID texture, float size, ImVe
 }
 
 bool ImGuiDraw::CloseButton(const char *id, float size) {
+  CE_PROFILE_FUNCTION();
   ImVec2 min, max;
   const bool clicked = IconSquare(id, size, EditorTheme::DangerHovered, EditorTheme::DangerActive, min, max);
   const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();

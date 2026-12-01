@@ -21,12 +21,13 @@ extern char **environ;
 
 namespace CatEngine {
 
-LanguageServerProcess::~LanguageServerProcess() { Terminate(0); }
+LanguageServerProcess::~LanguageServerProcess() { CE_PROFILE_FUNCTION(); Terminate(0); }
 
 #if defined(__unix__) || defined(__APPLE__)
 
 bool LanguageServerProcess::Start(const std::filesystem::path &executable, const std::vector<std::string> &args,
                                   const std::filesystem::path &workingDirectory, std::string &error) {
+  CE_PROFILE_FUNCTION();
   int fds[2];
   if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
     error = std::string("socketpair: ") + std::strerror(errno);
@@ -71,6 +72,7 @@ bool LanguageServerProcess::Start(const std::filesystem::path &executable, const
 }
 
 bool LanguageServerProcess::Write(const std::string &data) {
+  CE_PROFILE_FUNCTION();
   size_t sent = 0;
   while (sent < data.size()) {
     if (m_Socket < 0)
@@ -87,6 +89,7 @@ bool LanguageServerProcess::Write(const std::string &data) {
 }
 
 long LanguageServerProcess::Read(char *buffer, size_t size) {
+  CE_PROFILE_FUNCTION();
   while (true) {
     const int fd = m_Socket;
     if (fd < 0)
@@ -99,11 +102,13 @@ long LanguageServerProcess::Read(char *buffer, size_t size) {
 }
 
 void LanguageServerProcess::CloseIO() {
+  CE_PROFILE_FUNCTION();
   if (m_Socket >= 0)
     shutdown(m_Socket, SHUT_RDWR); // wakes a blocked recv; the fd is closed in Terminate
 }
 
 bool LanguageServerProcess::IsRunning() {
+  CE_PROFILE_FUNCTION();
   if (m_Pid <= 0)
     return false;
   int status = 0;
@@ -115,6 +120,7 @@ bool LanguageServerProcess::IsRunning() {
 }
 
 void LanguageServerProcess::Terminate(int graceMs) {
+  CE_PROFILE_FUNCTION();
   if (m_Pid > 0) {
     for (int waited = 0; waited < graceMs && IsRunning(); waited += 10)
       usleep(10 * 1000);

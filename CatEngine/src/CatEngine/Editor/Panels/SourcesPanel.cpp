@@ -26,6 +26,7 @@ constexpr double kDiskCheckInterval = 1.0; // seconds
 // Whether the window with this name (or a child of it) has keyboard focus, asked of ImGui
 // directly so it's right even after the window closes.
 bool WindowHasFocus(const char *name) {
+  CE_PROFILE_FUNCTION();
   ImGuiContext *ctx = ImGui::GetCurrentContext();
   if (!ctx || !ctx->NavWindow)
     return false;
@@ -34,12 +35,14 @@ bool WindowHasFocus(const char *name) {
 }
 
 std::filesystem::path Normalize(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   std::filesystem::path out = std::filesystem::weakly_canonical(path, ec);
   return ec ? std::filesystem::absolute(path).lexically_normal() : out;
 }
 
 bool ReadFile(const std::filesystem::path &path, std::string &out) {
+  CE_PROFILE_FUNCTION();
   std::ifstream in(path, std::ios::binary);
   if (!in)
     return false;
@@ -50,6 +53,7 @@ bool ReadFile(const std::filesystem::path &path, std::string &out) {
 }
 
 bool IsWritable(const std::filesystem::path &path) {
+CE_PROFILE_FUNCTION();
 #if defined(__unix__) || defined(__APPLE__)
   return access(path.c_str(), W_OK) == 0;
 #else
@@ -60,6 +64,7 @@ bool IsWritable(const std::filesystem::path &path) {
 }
 
 std::filesystem::file_time_type DiskTime(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   const auto t = std::filesystem::last_write_time(path, ec);
   return ec ? std::filesystem::file_time_type::min() : t;
@@ -67,6 +72,7 @@ std::filesystem::file_time_type DiskTime(const std::filesystem::path &path) {
 
 // Shown in the toolbar: relative to the project's assets when inside them.
 std::string DisplayPath(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   if (Project::GetActive()) {
     std::error_code ec;
     const std::filesystem::path assets = std::filesystem::weakly_canonical(Project::GetAssetDirectory(), ec);
@@ -79,6 +85,7 @@ std::string DisplayPath(const std::filesystem::path &path) {
 
 // The header for a source file and the other way round, if it exists.
 std::optional<std::filesystem::path> Counterpart(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   static const std::vector<std::string> kSources = {".cpp", ".cc", ".cxx", ".c"};
   static const std::vector<std::string> kHeaders = {".h", ".hpp", ".hh", ".hxx"};
   const std::string ext = path.extension().string();
@@ -106,13 +113,14 @@ struct SourcesPanel::SourceFile {
   bool ReadOnly = false;
   std::unique_ptr<CodeEditor> Editor;
   TextPosition RestoreCursor;   // from the saved layout, until first shown
-  bool Dirty() const { return Text != SavedText; }
+  bool Dirty() const { CE_PROFILE_FUNCTION(); return Text != SavedText; }
 };
 
 SourcesPanel::SourcesPanel() = default;
 SourcesPanel::~SourcesPanel() = default;
 
 bool SourcesPanel::CanOpen(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   std::string ext = path.extension().string();
   for (char &c : ext)
     c = (char)std::tolower((unsigned char)c);
@@ -123,13 +131,15 @@ bool SourcesPanel::CanOpen(const std::filesystem::path &path) {
   return kText.contains(ext) || path.filename() == ".clangd" || path.filename() == "CMakeLists.txt";
 }
 
-bool SourcesPanel::IsFocused() { return WindowHasFocus("Sources"); }
+bool SourcesPanel::IsFocused() { CE_PROFILE_FUNCTION(); return WindowHasFocus("Sources"); }
 
 bool SourcesPanel::HasUnsavedChanges() const {
+  CE_PROFILE_FUNCTION();
   return std::any_of(m_Files.begin(), m_Files.end(), [](const auto &f) { return f->Dirty(); });
 }
 
 SourcesPanel::SourceFile *SourcesPanel::Find(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   for (auto &f : m_Files)
     if (f->Path == path)
       return f.get();
@@ -137,6 +147,7 @@ SourcesPanel::SourceFile *SourcesPanel::Find(const std::filesystem::path &path) 
 }
 
 SourcesPanel::SourceFile *SourcesPanel::Load(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   if (SourceFile *existing = Find(path))
     return existing;
   auto file = std::make_unique<SourceFile>();
@@ -175,6 +186,7 @@ SourcesPanel::SourceFile *SourcesPanel::Load(const std::filesystem::path &path) 
 // ---- Opening ---------------------------------------------------------------------------------
 
 void SourcesPanel::Open(const std::filesystem::path &rawPath, std::optional<TextPosition> at) {
+  CE_PROFILE_FUNCTION();
   auto panel = PanelManager::Get().GetPanel<SourcesPanel>(kPanelID);
   if (!panel)
     return;
@@ -188,6 +200,7 @@ void SourcesPanel::Open(const std::filesystem::path &rawPath, std::optional<Text
 }
 
 void SourcesPanel::OpenIn(int paneIndex, const std::filesystem::path &path, std::optional<TextPosition> at) {
+  CE_PROFILE_FUNCTION();
   SourceFile *file = Load(path);
   if (!file)
     return;
@@ -216,6 +229,7 @@ void SourcesPanel::OpenIn(int paneIndex, const std::filesystem::path &path, std:
 }
 
 void SourcesPanel::SelectTab(int pane, int index) {
+  CE_PROFILE_FUNCTION();
   Pane &p = m_Panes[pane];
   if (p.Tabs.empty())
     return;
@@ -228,6 +242,7 @@ void SourcesPanel::SelectTab(int pane, int index) {
 }
 
 bool SourcesPanel::TabDirty(const std::filesystem::path &shown) {
+  CE_PROFILE_FUNCTION();
   if (SourceFile *f = Find(shown); f && f->Dirty())
     return true;
   if (const auto other = Counterpart(shown))
@@ -237,6 +252,7 @@ bool SourcesPanel::TabDirty(const std::filesystem::path &shown) {
 }
 
 void SourcesPanel::SwapHeaderSource(int pane) {
+  CE_PROFILE_FUNCTION();
   Pane &p = m_Panes[pane];
   if (p.Tabs.empty())
     return;
@@ -258,6 +274,7 @@ void SourcesPanel::SwapHeaderSource(int pane) {
 }
 
 void SourcesPanel::Split() {
+  CE_PROFILE_FUNCTION();
   if (m_Panes.size() >= 2)
     return;
   m_Panes.push_back(Pane{});
@@ -279,6 +296,7 @@ void SourcesPanel::Split() {
 }
 
 void SourcesPanel::Unsplit() {
+  CE_PROFILE_FUNCTION();
   if (m_Panes.size() < 2)
     return;
   for (const auto &t : m_Panes[1].Tabs)
@@ -290,6 +308,7 @@ void SourcesPanel::Unsplit() {
 // ---- Saving ----------------------------------------------------------------------------------
 
 bool SourcesPanel::Save(SourceFile &file) {
+  CE_PROFILE_FUNCTION();
   if (file.ReadOnly)
     return false;
   // Settings > Code Editor: trailing whitespace, final newline.
@@ -321,6 +340,7 @@ bool SourcesPanel::Save(SourceFile &file) {
 }
 
 void SourcesPanel::Reload(SourceFile &file) {
+  CE_PROFILE_FUNCTION();
   std::string text;
   if (!ReadFile(file.Path, text))
     return;
@@ -330,6 +350,7 @@ void SourcesPanel::Reload(SourceFile &file) {
 }
 
 void SourcesPanel::CheckDisk(SourceFile &file) {
+  CE_PROFILE_FUNCTION();
   const auto time = DiskTime(file.Path);
   if (time == file.SavedTime || time == std::filesystem::file_time_type::min())
     return;
@@ -348,6 +369,7 @@ void SourcesPanel::CheckDisk(SourceFile &file) {
 // ---- Closing ---------------------------------------------------------------------------------
 
 void SourcesPanel::RequestCloseTab(int pane, int index, bool force) {
+  CE_PROFILE_FUNCTION();
   Pane &p = m_Panes[pane];
   if (index < 0 || index >= (int)p.Tabs.size())
     return;
@@ -375,6 +397,7 @@ void SourcesPanel::RequestCloseTab(int pane, int index, bool force) {
 }
 
 void SourcesPanel::CloseTab(int pane, int index) {
+  CE_PROFILE_FUNCTION();
   Pane &p = m_Panes[pane];
   if (index < 0 || index >= (int)p.Tabs.size())
     return;
@@ -388,6 +411,7 @@ void SourcesPanel::CloseTab(int pane, int index) {
 }
 
 void SourcesPanel::UnloadUnused() {
+  CE_PROFILE_FUNCTION();
   // Files no tab shows (nor is the other half of): closed, unless they have unsaved edits.
   std::erase_if(m_Files, [&](const std::unique_ptr<SourceFile> &f) {
     for (const Pane &p : m_Panes)
@@ -403,6 +427,7 @@ void SourcesPanel::UnloadUnused() {
 
 // Vim's :w :q, H / L, <Space>h... for the pane they were typed in.
 bool SourcesPanel::HandleAction(int pane, int raw) {
+  CE_PROFILE_FUNCTION();
   using A = VimHost::Action;
   Pane &p = m_Panes[pane];
   if (p.Tabs.empty())
@@ -441,6 +466,7 @@ bool SourcesPanel::HandleAction(int pane, int raw) {
 // ---- State -----------------------------------------------------------------------------------
 
 void SourcesPanel::SaveState(YAML::Emitter &out) const {
+  CE_PROFILE_FUNCTION();
   out << YAML::Key << "Panes" << YAML::Value << YAML::BeginSeq;
   for (const Pane &p : m_Panes) {
     out << YAML::BeginMap;
@@ -467,6 +493,7 @@ void SourcesPanel::SaveState(YAML::Emitter &out) const {
 }
 
 void SourcesPanel::LoadState(const YAML::Node &state) {
+  CE_PROFILE_FUNCTION();
   m_Files.clear();
   m_Panes.assign(1, Pane{});
   std::error_code ec;
@@ -508,6 +535,7 @@ void SourcesPanel::LoadState(const YAML::Node &state) {
 // ---- Drawing ---------------------------------------------------------------------------------
 
 void SourcesPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   ImGui::SetNextWindowSize(ImVec2(960.0f, 640.0f), ImGuiCond_FirstUseEver);
   // Just opened: a tab beside the scene Viewport (floating if the Viewport isn't docked).
   if (m_DockToViewport) {
@@ -564,6 +592,7 @@ void SourcesPanel::OnImGuiRender(bool &isOpen) {
 }
 
 void SourcesPanel::DrawPane(int paneIndex, const ImVec2 &size) {
+  CE_PROFILE_FUNCTION();
   if (paneIndex >= (int)m_Panes.size())
     return;
   const ImVec2 start = ImGui::GetCursorScreenPos();
@@ -643,6 +672,7 @@ void SourcesPanel::DrawPane(int paneIndex, const ImVec2 &size) {
 }
 
 void SourcesPanel::DrawToolbar(int pane, SourceFile &file) {
+  CE_PROFILE_FUNCTION();
   CodeEditor &editor = *file.Editor;
   ImGui::BeginDisabled(!file.Dirty() || file.ReadOnly);
   if (ImGui::Button("Save"))
@@ -723,6 +753,7 @@ void SourcesPanel::DrawToolbar(int pane, SourceFile &file) {
 }
 
 void SourcesPanel::DrawClosePrompt() {
+  CE_PROFILE_FUNCTION();
   constexpr const char *kTitle = "Unsaved Changes##Sources";
   if (m_OpenClosePrompt) {
     ImGui::OpenPopup(kTitle);

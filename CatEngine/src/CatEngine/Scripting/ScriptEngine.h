@@ -68,12 +68,8 @@ public:
   };
   const std::vector<DebugField> &GetDebugFields() const { return m_DebugFields; }
 
-  // private(class ...): not offered as a script in the editor (still runs where attached).
-  bool IsEditorVisible() const { return m_EditorVisible; }
-
 private:
   const std::string m_ClassName;
-  bool m_EditorVisible = true;
 
   std::unordered_set<std::string> m_Methods;
   uint32_t m_UIHandlerBits = 0;

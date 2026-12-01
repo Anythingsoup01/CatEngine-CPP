@@ -29,15 +29,17 @@ constexpr float kNodeRounding = 6.0f;
 constexpr float kPinRadius = 5.0f;
 
 uint64_t PinKey(uint32_t node, uint32_t pin, bool output) {
+  CE_PROFILE_FUNCTION();
   return ((uint64_t)node << 8) | ((uint64_t)pin << 1) | (output ? 1u : 0u);
 }
 
-ImVec2 operator+(const ImVec2 &a, const ImVec2 &b) { return {a.x + b.x, a.y + b.y}; }
-ImVec2 operator-(const ImVec2 &a, const ImVec2 &b) { return {a.x - b.x, a.y - b.y}; }
-ImVec2 ToIm(const glm::vec2 &v) { return {v.x, v.y}; }
+ImVec2 operator+(const ImVec2 &a, const ImVec2 &b) { CE_PROFILE_FUNCTION(); return {a.x + b.x, a.y + b.y}; }
+ImVec2 operator-(const ImVec2 &a, const ImVec2 &b) { CE_PROFILE_FUNCTION(); return {a.x - b.x, a.y - b.y}; }
+ImVec2 ToIm(const glm::vec2 &v) { CE_PROFILE_FUNCTION(); return {v.x, v.y}; }
 
 // Title bar colour per category.
 ImU32 CategoryColor(ShaderNodeType type) {
+  CE_PROFILE_FUNCTION();
   const std::string_view cat = ShaderGraph::GetInfo(type).Category;
   if (type == ShaderNodeType::Output) return IM_COL32(120, 58, 62, 255);
   if (cat == "Input") return IM_COL32(58, 110, 72, 255);
@@ -48,6 +50,7 @@ ImU32 CategoryColor(ShaderNodeType type) {
 }
 
 std::string Lower(std::string s) {
+  CE_PROFILE_FUNCTION();
   for (char &c : s)
     c = (char)std::tolower((unsigned char)c);
   return s;
@@ -55,6 +58,7 @@ std::string Lower(std::string s) {
 
 // The compiler's messages, in red, under an editor.
 void DrawErrors(const std::string &errors, float height) {
+  CE_PROFILE_FUNCTION();
   ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::BgDeep);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
   if (ImGui::BeginChild("##Errors", ImVec2(0.0f, height), ImGuiChildFlags_AlwaysUseWindowPadding)) {
@@ -73,9 +77,12 @@ void DrawErrors(const std::string &errors, float height) {
 //   NVIDIA  0(12) : error C1008: ...
 //   AMD/Intel/glslang  ERROR: 0:12: ...
 std::vector<CodeDiagnostic> ParseCompileLog(const std::string &log) {
+  CE_PROFILE_FUNCTION();
   static const std::regex kMesa(R"(^\s*\d+:(\d+)\((\d+)\):\s*(error|warning)\s*:?\s*(.*)$)", std::regex::icase);
   static const std::regex kNvidia(R"(^\s*\d+\((\d+)\)\s*:\s*(error|warning)\s*\w*\s*:\s*(.*)$)", std::regex::icase);
   static const std::regex kGeneric(R"(^\s*(error|warning)\s*:\s*\d+:(\d+)\s*:\s*(.*)$)", std::regex::icase);
+  // shaderc (the Vulkan renderer): "CustomShader.fragment:12: error: 'x' : undeclared identifier"
+  static const std::regex kShaderc(R"(^[^:\s][^:]*:(\d+):\s*(error|warning)\s*:\s*(.*)$)", std::regex::icase);
   std::vector<CodeDiagnostic> out;
   std::istringstream in(log);
   for (std::string line; std::getline(in, line);) {
@@ -95,6 +102,10 @@ std::vector<CodeDiagnostic> ParseCompileLog(const std::string &log) {
       severity = m[1];
       lineNumber = std::stoi(m[2]);
       message = m[3];
+    } else if (std::regex_match(line, m, kShaderc)) {
+      lineNumber = std::stoi(m[1]);
+      severity = m[2];
+      message = m[3];
     } else {
       continue;
     }
@@ -113,6 +124,7 @@ std::vector<CodeDiagnostic> ParseCompileLog(const std::string &log) {
 } // namespace
 
 bool ShaderEditorPanel::IsFocused() {
+  CE_PROFILE_FUNCTION();
   ImGuiContext *ctx = ImGui::GetCurrentContext();
   if (!ctx || !ctx->NavWindow)
     return false;
@@ -121,6 +133,7 @@ bool ShaderEditorPanel::IsFocused() {
 }
 
 void ShaderEditorPanel::Open(AssetHandle shader) {
+  CE_PROFILE_FUNCTION();
   auto panel = PanelManager::Get().GetPanel<ShaderEditorPanel>(kPanelID);
   if (!panel)
     return;
@@ -143,6 +156,7 @@ void ShaderEditorPanel::Open(AssetHandle shader) {
 }
 
 void ShaderEditorPanel::SaveState(YAML::Emitter &out) const {
+  CE_PROFILE_FUNCTION();
   out << YAML::Key << "Shader" << YAML::Value << m_Shader;
   out << YAML::Key << "Zoom" << YAML::Value << m_Zoom;
   out << YAML::Key << "Scroll" << YAML::Value << m_Scroll;
@@ -153,6 +167,7 @@ void ShaderEditorPanel::SaveState(YAML::Emitter &out) const {
 }
 
 void ShaderEditorPanel::LoadState(const YAML::Node &state) {
+  CE_PROFILE_FUNCTION();
   // (Handles are checked as they're drawn: they may belong to another project.)
   m_Shader = state["Shader"].as<AssetHandle>(AssetHandle(0));
   m_SavedMode.reset();
@@ -166,6 +181,7 @@ void ShaderEditorPanel::LoadState(const YAML::Node &state) {
 }
 
 void ShaderEditorPanel::MarkEdited(bool recompile) {
+  CE_PROFILE_FUNCTION();
   m_Dirty = true;
   // The asset's own flag: SaveAsset (and save-all) skip assets that aren't marked dirty.
   Project::GetActive()->GetEditorAssetManager()->MarkDirty(m_Shader);
@@ -174,6 +190,7 @@ void ShaderEditorPanel::MarkEdited(bool recompile) {
 }
 
 void ShaderEditorPanel::Save() {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   // Project Settings > Code Editor: trailing whitespace, final newline (the code, not a graph).
   if (auto shader = std::static_pointer_cast<ShaderAsset>(am->GetAsset(m_Shader)); shader && shader->Mode == ShaderAuthoring::Code) {
@@ -195,6 +212,7 @@ void ShaderEditorPanel::Save() {
 }
 
 void ShaderEditorPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   auto project = Project::GetActive();
   auto am = project ? project->GetEditorAssetManager() : nullptr;
   Ref<ShaderAsset> shader;
@@ -277,6 +295,7 @@ void ShaderEditorPanel::OnImGuiRender(bool &isOpen) {
 }
 
 void ShaderEditorPanel::DrawToolbar(ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   // Code | Nodes, as a segmented switch.
   auto modeButton = [&](const char *label, ShaderAuthoring mode, const char *tooltip) {
     const bool active = shader.Mode == mode;
@@ -350,6 +369,7 @@ void ShaderEditorPanel::DrawToolbar(ShaderAsset &shader) {
 }
 
 void ShaderEditorPanel::DrawCodeEditor(ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   const float avail = ImGui::GetContentRegionAvail().y;
   const float errorsH = shader.HasErrors() ? std::min(130.0f, avail * 0.35f) : 0.0f;
 
@@ -386,11 +406,13 @@ void ShaderEditorPanel::DrawCodeEditor(ShaderAsset &shader) {
 }
 
 ImVec2 ShaderEditorPanel::PinPosition(const PinRef &pin) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_PinScreenPos.find(PinKey(pin.Node, pin.Pin, pin.Output));
   return it != m_PinScreenPos.end() ? it->second : ImGui::GetMousePos();
 }
 
 glm::vec2 ShaderEditorPanel::NodeSize(const ShaderNode &node, float lineH) {
+  CE_PROFILE_FUNCTION();
   const ShaderNodeInfo &info = ShaderGraph::GetInfo(node.Type);
   const bool isConstant = node.Type == ShaderNodeType::Float || node.Type == ShaderNodeType::Color ||
                           node.Type == ShaderNodeType::Vector;
@@ -402,6 +424,7 @@ glm::vec2 ShaderEditorPanel::NodeSize(const ShaderNode &node, float lineH) {
 }
 
 void ShaderEditorPanel::DrawNode(ShaderGraph &graph, ShaderNode &node, const ImVec2 &origin) {
+  CE_PROFILE_FUNCTION();
   const ShaderNodeInfo &info = ShaderGraph::GetInfo(node.Type);
   ImGuiIO &io = ImGui::GetIO();
   ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -580,6 +603,7 @@ void ShaderEditorPanel::DrawNode(ShaderGraph &graph, ShaderNode &node, const ImV
 }
 
 void ShaderEditorPanel::DrawAddNodeMenu(ShaderGraph &graph) {
+  CE_PROFILE_FUNCTION();
   if (!ImGui::BeginPopup("##AddNode"))
     return;
 
@@ -629,6 +653,7 @@ void ShaderEditorPanel::DrawAddNodeMenu(ShaderGraph &graph) {
 }
 
 void ShaderEditorPanel::FitToView(const ShaderGraph &graph, const glm::vec2 &canvas) {
+  CE_PROFILE_FUNCTION();
   if (graph.GetNodes().empty() || canvas.x < 1.0f || canvas.y < 1.0f)
     return;
   const float lineH = m_BaseFontSize + ImGui::GetStyle().FramePadding.y * 2.0f; // at 100%
@@ -644,6 +669,7 @@ void ShaderEditorPanel::FitToView(const ShaderGraph &graph, const glm::vec2 &can
 }
 
 void ShaderEditorPanel::DrawNodeEditor(ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   ShaderGraph &graph = shader.Graph;
   ImGuiIO &io = ImGui::GetIO();
   m_BaseFontSize = ImGui::GetFontSize();
@@ -807,6 +833,7 @@ void ShaderEditorPanel::DrawNodeEditor(ShaderAsset &shader) {
 }
 
 void ShaderEditorPanel::RenderPreview(ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   constexpr uint32_t kSize = 512;
   if (!m_PreviewFramebuffer) {
     FramebufferSpecification spec;
@@ -868,13 +895,14 @@ void ShaderEditorPanel::RenderPreview(ShaderAsset &shader) {
 }
 
 void ShaderEditorPanel::DrawPreview(ShaderAsset &shader) {
+  CE_PROFILE_FUNCTION();
   RenderPreview(shader);
 
   ImGui::Indent(8.0f);
   ImGui::Spacing();
   const float side = std::max(64.0f, std::min(ImGui::GetContentRegionAvail().x - 8.0f, 360.0f));
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (ImGui::GetContentRegionAvail().x - 8.0f - side) * 0.5f));
-  ImGui::Image((ImTextureID)(uint64_t)m_PreviewFramebuffer->GetColorAttachmentRendererID(0), ImVec2(side, side),
+  ImGui::Image((ImTextureID)(uint64_t)m_PreviewFramebuffer->GetColorAttachmentImGuiID(0), ImVec2(side, side),
                ImVec2(0, 1), ImVec2(1, 0));
   if (!shader.GetProgram()) {
     const ImVec2 min = ImGui::GetItemRectMin();

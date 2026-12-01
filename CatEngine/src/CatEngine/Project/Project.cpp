@@ -9,14 +9,16 @@
 
 namespace CatEngine {
 
-Project::Project() {}
+Project::Project() { CE_PROFILE_FUNCTION(); }
 
 Ref<Project> Project::New() {
+  CE_PROFILE_FUNCTION();
   s_ActiveProject = CreateRef<Project>();
   return s_ActiveProject;
 }
 
 Ref<Project> Project::Load(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   AssetTypes::RegisterBuiltins();
   ProjectSerializer serializer;
   if (serializer.Deserialize(filePath)) {
@@ -34,6 +36,7 @@ Ref<Project> Project::Load(const std::filesystem::path &filePath) {
 }
 
 bool Project::Save(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   ProjectSerializer serializer;
   if (serializer.Serialize(filePath)) {
     s_ActiveProject->m_ActiveProjectDirectory = filePath.parent_path();
@@ -44,6 +47,6 @@ bool Project::Save(const std::filesystem::path &filePath) {
   return false;
 }
 
-void Project::UpdateAssetManager() { s_ActiveProject->m_AssetManager->Poll(); }
+void Project::UpdateAssetManager() { CE_PROFILE_FUNCTION(); s_ActiveProject->m_AssetManager->Poll(); }
 
 } // namespace CatEngine

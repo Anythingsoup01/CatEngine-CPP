@@ -3,6 +3,7 @@
 
 namespace CatEngine {
 std::string Utils::ReadFile(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   std::ifstream in(filePath, std::ios::binary);
   if (in) {
     std::string contents;

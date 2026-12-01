@@ -6,6 +6,7 @@
 #include "CatEngine/AssetManager/EditorAssetManager.h"
 #include "CatEngine/AssetManager/RuntimeAssetManager.h"
 #include "CatEngine/Renderer/EditorCamera.h"
+#include "CatEngine/Renderer/RenderAPI.h"
 
 namespace CatEngine {
 struct ProjectConfig {
@@ -19,6 +20,9 @@ struct ProjectConfig {
   bool ShowAllGizmos = false;
   // The code editors (Sources, Shader Editor): tab size, auto-indent... (Project Settings).
   CodeEditorSettings CodeEditor;
+  // The graphics API the editor runs this project with (Settings > Graphics). It's picked when
+  // the window is created, so a change applies on the next launch (or "Restart Now").
+  RenderAPI::API Renderer = RenderAPI::API::Vulkan;
 };
 
 class Project {
@@ -83,6 +87,11 @@ public:
   static void SaveActive() {
     if (s_ActiveProject && !s_ActiveProject->m_ProjectFilePath.empty())
       Save(s_ActiveProject->m_ProjectFilePath);
+  }
+
+  // The .catproj the active project was loaded from / last saved to (empty if it never was).
+  static std::filesystem::path GetProjectFilePath() {
+    return s_ActiveProject ? s_ActiveProject->m_ProjectFilePath : std::filesystem::path{};
   }
 
   static std::vector<AssetHandle> &GetOpenScenes() {

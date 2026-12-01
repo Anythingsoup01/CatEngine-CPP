@@ -11,20 +11,24 @@ static const uint32_t s_MaxFramebufferSize = 8192;
 namespace FramebufferUtils {
 
 static GLenum TextureTarget(bool multisampled) {
+  CE_PROFILE_FUNCTION();
   return multisampled ? GL_TEXTURE_2D_MULTISAMPLE : GL_TEXTURE_2D;
 }
 
 static void CreateTextures(bool multisampled, uint32_t *outID, uint32_t count) {
+  CE_PROFILE_FUNCTION();
   glCreateTextures(TextureTarget(multisampled), count, outID);
 }
 
 static void BindTexture(bool multisampled, uint32_t id) {
+  CE_PROFILE_FUNCTION();
   glBindTexture(TextureTarget(multisampled), id);
 }
 
 static void AttachColorTexture(uint32_t id, int samples, GLenum internalFormat,
                                GLenum format, uint32_t width, uint32_t height,
                                int index) {
+  CE_PROFILE_FUNCTION();
   bool multisampled = samples > 1;
   if (multisampled) {
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, internalFormat,
@@ -47,6 +51,7 @@ static void AttachColorTexture(uint32_t id, int samples, GLenum internalFormat,
 static void AttachDepthTexture(uint32_t id, int samples, GLenum format,
                                GLenum attachmentType, uint32_t width,
                                uint32_t height) {
+  CE_PROFILE_FUNCTION();
   bool multisampled = samples > 1;
   if (multisampled) {
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, format, width,
@@ -66,6 +71,7 @@ static void AttachDepthTexture(uint32_t id, int samples, GLenum format,
 }
 
 static bool IsDepthFormat(FramebufferTextureFormat format) {
+  CE_PROFILE_FUNCTION();
   switch (format) {
   case FramebufferTextureFormat::DEPTH24STENCIL8:
     return true;
@@ -75,6 +81,7 @@ static bool IsDepthFormat(FramebufferTextureFormat format) {
 }
 
 static GLenum CatEngineFBTextureFormatToGL(FramebufferTextureFormat format) {
+  CE_PROFILE_FUNCTION();
   switch (format) {
   case FramebufferTextureFormat::RGBA8:
     return GL_RGBA8;
@@ -90,6 +97,7 @@ static GLenum CatEngineFBTextureFormatToGL(FramebufferTextureFormat format) {
 
 OpenGLFramebuffer::OpenGLFramebuffer(const FramebufferSpecification &spec)
     : m_Specification(spec) {
+  CE_PROFILE_FUNCTION();
   for (auto spec : m_Specification.Attachments.Attachments) {
     if (!FramebufferUtils::IsDepthFormat(spec.TextureFormat))
       m_ColorAttachmentSpecifications.emplace_back(spec);
@@ -101,6 +109,7 @@ OpenGLFramebuffer::OpenGLFramebuffer(const FramebufferSpecification &spec)
 }
 
 OpenGLFramebuffer::~OpenGLFramebuffer() {
+  CE_PROFILE_FUNCTION();
   glDeleteFramebuffers(1, &m_RendererID);
   glDeleteTextures((GLsizei)m_ColorAttachments.size(),
                    m_ColorAttachments.data());
@@ -108,6 +117,7 @@ OpenGLFramebuffer::~OpenGLFramebuffer() {
 }
 
 void OpenGLFramebuffer::Invalidate() {
+  CE_PROFILE_FUNCTION();
   if (m_RendererID) {
     glDeleteFramebuffers(1, &m_RendererID);
     glDeleteTextures((GLsizei)m_ColorAttachments.size(),
@@ -184,13 +194,15 @@ void OpenGLFramebuffer::Invalidate() {
 }
 
 void OpenGLFramebuffer::Bind() {
+  CE_PROFILE_FUNCTION();
   glBindFramebuffer(GL_FRAMEBUFFER, m_RendererID);
   glViewport(0, 0, m_Specification.Width, m_Specification.Height);
 }
 
-void OpenGLFramebuffer::Unbind() { glBindFramebuffer(GL_FRAMEBUFFER, 0); }
+void OpenGLFramebuffer::Unbind() { CE_PROFILE_FUNCTION(); glBindFramebuffer(GL_FRAMEBUFFER, 0); }
 
 void OpenGLFramebuffer::Resize(uint32_t width, uint32_t height) {
+  CE_PROFILE_FUNCTION();
   if (width == 0 || height == 0 || width > s_MaxFramebufferSize ||
       height > s_MaxFramebufferSize) {
     CE_API_WARN("Attempted to rezize framebuffer to {0}, {1}", width, height);
@@ -203,6 +215,7 @@ void OpenGLFramebuffer::Resize(uint32_t width, uint32_t height) {
 }
 
 int OpenGLFramebuffer::ReadPixel(uint32_t attachmentIndex, int x, int y) {
+  CE_PROFILE_FUNCTION();
   CE_ASSERT(attachmentIndex < m_ColorAttachments.size());
 
   glReadBuffer(GL_COLOR_ATTACHMENT0 + attachmentIndex);
@@ -212,6 +225,7 @@ int OpenGLFramebuffer::ReadPixel(uint32_t attachmentIndex, int x, int y) {
 }
 
 void OpenGLFramebuffer::ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) {
+  CE_PROFILE_FUNCTION();
   CE_API_CHECK(attachmentIndex < m_ColorAttachments.size(), "No colour attachment {}", attachmentIndex);
   if (attachmentIndex >= m_ColorAttachments.size())
     return;
@@ -222,6 +236,7 @@ void OpenGLFramebuffer::ReadColorPixels(uint32_t attachmentIndex, std::vector<ui
 }
 
 void OpenGLFramebuffer::ClearAttachment(uint32_t attachmentIndex, int value) {
+  CE_PROFILE_FUNCTION();
   CE_ASSERT(attachmentIndex < m_ColorAttachments.size());
 
   auto &spec = m_ColorAttachmentSpecifications[attachmentIndex];

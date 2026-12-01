@@ -16,6 +16,7 @@ struct Syntax {
 };
 
 const Syntax *GetSyntax(const std::string &languageId) {
+  CE_PROFILE_FUNCTION();
   static const Syntax kGlsl = {
       {"if", "else", "for", "while", "do", "return", "break", "continue", "discard", "switch", "case", "default",
        "const", "in", "out", "inout", "uniform", "buffer", "shared", "struct", "true", "false", "precision", "highp",
@@ -54,15 +55,16 @@ const Syntax *GetSyntax(const std::string &languageId) {
   return nullptr;
 }
 
-bool IsWordStart(char c) { return std::isalpha((unsigned char)c) || c == '_'; }
-bool IsWordChar(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
-bool IsDigit(char c) { return std::isdigit((unsigned char)c); }
+bool IsWordStart(char c) { CE_PROFILE_FUNCTION(); return std::isalpha((unsigned char)c) || c == '_'; }
+bool IsWordChar(char c) { CE_PROFILE_FUNCTION(); return std::isalnum((unsigned char)c) || c == '_'; }
+bool IsDigit(char c) { CE_PROFILE_FUNCTION(); return std::isdigit((unsigned char)c); }
 
 } // namespace
 
-bool SyntaxHighlighter::Supports(const std::string &languageId) { return GetSyntax(languageId) != nullptr; }
+bool SyntaxHighlighter::Supports(const std::string &languageId) { CE_PROFILE_FUNCTION(); return GetSyntax(languageId) != nullptr; }
 
 ImU32 SyntaxHighlighter::Color(TokenKind kind) {
+  CE_PROFILE_FUNCTION();
   switch (kind) {
   case TokenKind::Keyword:      return IM_COL32(197, 134, 192, 255); // purple
   case TokenKind::Type:         return IM_COL32(86, 156, 214, 255);  // blue
@@ -79,6 +81,7 @@ ImU32 SyntaxHighlighter::Color(TokenKind kind) {
 
 SyntaxHighlighter::Token SyntaxHighlighter::Next(const std::string &languageId, std::string_view line, size_t at,
                                                  bool preprocessorLine, LexState &state) {
+  CE_PROFILE_FUNCTION();
   const Syntax *syntax = GetSyntax(languageId);
   const size_t n = line.size();
   if (!syntax)
@@ -203,6 +206,7 @@ SyntaxHighlighter::Token SyntaxHighlighter::Next(const std::string &languageId, 
 
 float SyntaxHighlighter::DrawLine(ImDrawList *drawList, ImFont *font, float fontSize, ImVec2 pos,
                                   const std::string &languageId, std::string_view line, LexState &state) {
+  CE_PROFILE_FUNCTION();
   float x = pos.x;
   LexLine(languageId, line, state, [&](size_t b, size_t e, TokenKind kind) {
     const char *begin = line.data() + b, *end = line.data() + e;

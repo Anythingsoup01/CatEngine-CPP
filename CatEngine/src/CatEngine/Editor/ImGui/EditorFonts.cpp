@@ -22,9 +22,10 @@ struct State {
   bool Initialized = false;
 };
 
-EditorFontSettings &Prefs() { return EditorPreferences::Get().Fonts; }
+EditorFontSettings &Prefs() { CE_PROFILE_FUNCTION(); return EditorPreferences::Get().Fonts; }
 
 State &S() {
+  CE_PROFILE_FUNCTION();
   static State s_State;
   return s_State;
 }
@@ -32,6 +33,7 @@ State &S() {
 } // namespace
 
 const char *EditorFonts::SlotName(EditorFontSlot slot) {
+  CE_PROFILE_FUNCTION();
   switch (slot) {
   case EditorFontSlot::EditorUI:     return "Editor UI";
   case EditorFontSlot::CodeEditor:   return "Code Editor";
@@ -41,11 +43,13 @@ const char *EditorFonts::SlotName(EditorFontSlot slot) {
 }
 
 std::filesystem::path EditorFonts::EngineDefaultPath(EditorFontSlot slot) {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path fonts = Application::Get().GetMainPath() / "Resources/Fonts";
   return slot == EditorFontSlot::EditorUI ? fonts / "OpenSans-Regular.ttf" : fonts / "JetBrainsMono-Regular.ttf";
 }
 
 ImFont *EditorFonts::Load(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   State &s = S();
   const std::string key = path.string();
   if (auto it = s.Loaded.find(key); it != s.Loaded.end())
@@ -75,6 +79,7 @@ ImFont *EditorFonts::Load(const std::filesystem::path &path) {
 }
 
 void EditorFonts::Init() {
+  CE_PROFILE_FUNCTION();
   State &s = S();
   // The engine's fonts first: every slot can always fall back to them.
   ImFont *ui = Load(EngineDefaultPath(EditorFontSlot::EditorUI));
@@ -87,6 +92,7 @@ void EditorFonts::Init() {
 }
 
 void EditorFonts::Apply() {
+  CE_PROFILE_FUNCTION();
   State &s = S();
   // The engine's font for a slot; if that file is gone, the UI one (or ImGui's built-in, which
   // Init stored under the UI font's path when Open Sans was missing).
@@ -127,9 +133,10 @@ void EditorFonts::Apply() {
   ImGui::GetStyle().FontSizeBase = ui.Size;
 }
 
-const EditorFontSettings &EditorFonts::GetSettings() { return Prefs(); }
+const EditorFontSettings &EditorFonts::GetSettings() { CE_PROFILE_FUNCTION(); return Prefs(); }
 
 void EditorFonts::SetSettings(const EditorFontSettings &settings) {
+  CE_PROFILE_FUNCTION();
   State &s = S();
   if (settings == Prefs())
     return;
@@ -141,24 +148,27 @@ void EditorFonts::SetSettings(const EditorFontSettings &settings) {
 }
 
 void EditorFonts::Push(EditorFontSlot slot) {
+  CE_PROFILE_FUNCTION();
   const Resolved &r = Get(slot);
   ImGui::PushFont(r.Font, r.Size);
 }
 
-void EditorFonts::Pop() { ImGui::PopFont(); }
+void EditorFonts::Pop() { CE_PROFILE_FUNCTION(); ImGui::PopFont(); }
 
-const EditorFonts::Resolved &EditorFonts::Get(EditorFontSlot slot) { return S().Slots[(int)slot]; }
+const EditorFonts::Resolved &EditorFonts::Get(EditorFontSlot slot) { CE_PROFILE_FUNCTION(); return S().Slots[(int)slot]; }
 ImFont *EditorFonts::GetGlobalFont() {
+  CE_PROFILE_FUNCTION();
   return S().GlobalFont ? S().GlobalFont : Get(EditorFontSlot::EditorUI).Font;
 }
-float EditorFonts::GetGlobalSize() { return S().GlobalSize; }
-const std::string &EditorFonts::GetError() { return S().Error; }
+float EditorFonts::GetGlobalSize() { CE_PROFILE_FUNCTION(); return S().GlobalSize; }
+const std::string &EditorFonts::GetError() { CE_PROFILE_FUNCTION(); return S().Error; }
 
-void EditorFonts::SaveSettings() { EditorPreferences::Save(); }
+void EditorFonts::SaveSettings() { CE_PROFILE_FUNCTION(); EditorPreferences::Save(); }
 
-void EditorFonts::LoadSettings() { EditorPreferences::Load(); }
+void EditorFonts::LoadSettings() { CE_PROFILE_FUNCTION(); EditorPreferences::Load(); }
 
 const std::vector<EditorFonts::InstalledFont> &EditorFonts::GetInstalledFonts() {
+  CE_PROFILE_FUNCTION();
   static std::vector<InstalledFont> s_Fonts;
   static bool s_Scanned = false;
   if (s_Scanned)

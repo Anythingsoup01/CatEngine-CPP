@@ -8,6 +8,7 @@
 namespace CatEngine {
 
 void AssetPostprocessor::OnFileModified(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   if (filePath.extension() == ".catprefab") {
     ReloadPrefabAsset(filePath);
   }
@@ -17,6 +18,7 @@ void AssetPostprocessor::OnFileModified(const std::filesystem::path &filePath) {
 }
 
 void AssetPostprocessor::ReloadPrefabAsset(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   std::filesystem::path assetPath = filePath;
   assetPath.replace_extension(".catprefabasset");
@@ -30,6 +32,7 @@ void AssetPostprocessor::ReloadPrefabAsset(const std::filesystem::path &filePath
 }
 
 void AssetPostprocessor::ReloadSceneAsset(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   std::filesystem::path assetPath = filePath;
   assetPath.replace_extension(".catsceneasset");

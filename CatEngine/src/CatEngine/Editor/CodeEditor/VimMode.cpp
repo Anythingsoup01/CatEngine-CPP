@@ -9,6 +9,7 @@ namespace CatEngine {
 namespace {
 
 std::string EncodeUtf8(uint32_t c) {
+  CE_PROFILE_FUNCTION();
   std::string s;
   if (c < 0x80) {
     s += (char)c;
@@ -30,6 +31,7 @@ std::string EncodeUtf8(uint32_t c) {
 
 // A key as a token: "d", "<Esc>", "<C-r>"...
 std::string Token(const EditorKey &k) {
+  CE_PROFILE_FUNCTION();
   switch (k.Key) {
   case EditorKey::Char: {
     if (k.Ctrl)
@@ -53,9 +55,10 @@ std::string Token(const EditorKey &k) {
   }
 }
 
-bool IsSingleChar(const std::string &t) { return !t.empty() && t[0] != '<' ? true : t == "<"; }
+bool IsSingleChar(const std::string &t) { CE_PROFILE_FUNCTION(); return !t.empty() && t[0] != '<' ? true : t == "<"; }
 
 uint32_t FirstCodepoint(const std::string &t) {
+  CE_PROFILE_FUNCTION();
   if (t.empty())
     return 0;
   const unsigned char c = (unsigned char)t[0];
@@ -71,6 +74,7 @@ uint32_t FirstCodepoint(const std::string &t) {
 }
 
 bool HasUpper(const std::string &s) {
+  CE_PROFILE_FUNCTION();
   return std::any_of(s.begin(), s.end(), [](char c) { return std::isupper((unsigned char)c); });
 }
 
@@ -81,6 +85,7 @@ constexpr int kEndOfLineColumn = 1 << 28; // $: stay at line ends going up and d
 // ---- State -----------------------------------------------------------------------------------
 
 const char *VimMode::ModeName() const {
+  CE_PROFILE_FUNCTION();
   switch (m_Mode) {
   case Mode::Normal:      return "NORMAL";
   case Mode::Insert:      return "INSERT";
@@ -92,6 +97,7 @@ const char *VimMode::ModeName() const {
 }
 
 std::string VimMode::GetPendingKeys() const {
+  CE_PROFILE_FUNCTION();
   std::string out;
   for (const std::string &k : m_Keys)
     out += k == " " ? "<leader>" : k;
@@ -99,6 +105,7 @@ std::string VimMode::GetPendingKeys() const {
 }
 
 std::vector<std::pair<std::string, std::string>> VimMode::GetHints() const {
+  CE_PROFILE_FUNCTION();
   // The pending keys without a leading count ("3d" -> "d").
   std::vector<std::string> keys = m_Keys;
   while (!keys.empty() && keys.front().size() == 1 && std::isdigit((unsigned char)keys.front()[0]))
@@ -143,9 +150,10 @@ std::vector<std::pair<std::string, std::string>> VimMode::GetHints() const {
   return {};
 }
 
-bool VimMode::SearchMatchesCase() const { return HasUpper(m_SearchPattern); }
+bool VimMode::SearchMatchesCase() const { CE_PROFILE_FUNCTION(); return HasUpper(m_SearchPattern); }
 
 void VimMode::Reset() {
+  CE_PROFILE_FUNCTION();
   m_Mode = Mode::Normal;
   m_Keys.clear();
   m_CommandActive = false;
@@ -158,6 +166,7 @@ void VimMode::Reset() {
 }
 
 void VimMode::OnMouseSelection(int anchor, int head) {
+  CE_PROFILE_FUNCTION();
   if (m_Mode == Mode::Insert)
     return; // clicking while typing keeps typing
   m_Keys.clear();
@@ -176,6 +185,7 @@ void VimMode::OnMouseSelection(int anchor, int head) {
 }
 
 void VimMode::ClampNormal() {
+  CE_PROFILE_FUNCTION();
   if (m_Mode != Mode::Normal)
     return;
   TextDocument &d = Doc();
@@ -191,6 +201,7 @@ void VimMode::ClampNormal() {
 }
 
 int VimMode::Class(int i, bool big) const {
+  CE_PROFILE_FUNCTION();
   const int c = TextDocument::CharClass(Doc().At(i));
   return big && c != 0 ? 1 : c;
 }
@@ -198,6 +209,7 @@ int VimMode::Class(int i, bool big) const {
 // ---- Keys ------------------------------------------------------------------------------------
 
 bool VimMode::HandleKey(const EditorKey &key) {
+  CE_PROFILE_FUNCTION();
   if (m_CommandActive)
     return HandleCommandLine(key);
   if (m_Recording && !m_Replaying)
@@ -248,6 +260,7 @@ bool VimMode::HandleKey(const EditorKey &key) {
 }
 
 void VimMode::FinishChange() {
+  CE_PROFILE_FUNCTION();
   if (!m_Replaying)
     m_DotKeys = m_Record;
   m_Recording = false;
@@ -255,6 +268,7 @@ void VimMode::FinishChange() {
 }
 
 bool VimMode::HandleInsert(const EditorKey &key) {
+  CE_PROFILE_FUNCTION();
   bool escape = key.Key == EditorKey::Escape || key.IsCtrl('[') || key.IsCtrl('c');
 
   // The escape sequence ("jk"): its second key, soon after the first.
@@ -319,6 +333,7 @@ bool VimMode::HandleInsert(const EditorKey &key) {
 }
 
 bool VimMode::HandleCommandLine(const EditorKey &key) {
+  CE_PROFILE_FUNCTION();
   if (key.Key == EditorKey::Escape || key.IsCtrl('[') || key.IsCtrl('c')) {
     m_CommandActive = false;
     return true;
@@ -354,6 +369,7 @@ bool VimMode::HandleCommandLine(const EditorKey &key) {
 // ---- Parsing ---------------------------------------------------------------------------------
 
 VimMode::Parse VimMode::ParseAndRun(bool visual) {
+  CE_PROFILE_FUNCTION();
   TextDocument &d = Doc();
   const std::vector<std::string> &keys = m_Keys;
   size_t i = 0;
@@ -911,6 +927,7 @@ VimMode::Parse VimMode::ParseAndRun(bool visual) {
 
 VimMode::Motion VimMode::RunMotion(const std::vector<std::string> &keys, size_t &at, int count, int from,
                                    bool forOperator, char op, Parse &state) {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   Motion m;
   state = Parse::Done;
@@ -1145,6 +1162,7 @@ VimMode::Motion VimMode::RunMotion(const std::vector<std::string> &keys, size_t 
 }
 
 int VimMode::NextWordStart(int i, bool big) const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   const int n = (int)d.GetText().size();
   if (i >= n)
@@ -1170,6 +1188,7 @@ int VimMode::NextWordStart(int i, bool big) const {
 }
 
 int VimMode::PrevWordStart(int i, bool big) const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   if (i <= 0)
     return 0;
@@ -1192,6 +1211,7 @@ int VimMode::PrevWordStart(int i, bool big) const {
 }
 
 int VimMode::NextWordEnd(int i, bool big) const {
+  CE_PROFILE_FUNCTION();
   const int n = (int)Doc().GetText().size();
   if (n == 0)
     return 0;
@@ -1207,6 +1227,7 @@ int VimMode::NextWordEnd(int i, bool big) const {
 }
 
 int VimMode::PrevWordEnd(int i, bool big) const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   if (i <= 0)
     return 0;
@@ -1223,6 +1244,7 @@ int VimMode::PrevWordEnd(int i, bool big) const {
 }
 
 bool VimMode::FindChar(char kind, uint32_t ch, int count, int from, int &target) const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   const int line = d.LineOf(from);
   const int s = d.LineStart(line), e = d.LineEnd(line);
@@ -1250,6 +1272,7 @@ bool VimMode::FindChar(char kind, uint32_t ch, int count, int from, int &target)
 }
 
 int VimMode::MatchBracket(int from) const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   const std::string &t = d.GetText();
   const int e = d.LineEnd(d.LineOf(from));
@@ -1274,6 +1297,7 @@ int VimMode::MatchBracket(int from) const {
 // ---- Text objects ----------------------------------------------------------------------------
 
 bool VimMode::TextObject(char kind, char object, int count, int from, int &start, int &end, bool &linewise) {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   const std::string &t = d.GetText();
   const bool around = kind == 'a';
@@ -1419,6 +1443,7 @@ bool VimMode::TextObject(char kind, char object, int count, int from, int &start
 // ---- Operators -------------------------------------------------------------------------------
 
 void VimMode::ApplyOperator(const std::string &op, int start, int end, bool linewise, int from) {
+  CE_PROFILE_FUNCTION();
   TextDocument &d = Doc();
   const std::string &t = d.GetText();
   if (linewise) {
@@ -1496,6 +1521,7 @@ void VimMode::ApplyOperator(const std::string &op, int start, int end, bool line
 }
 
 void VimMode::ChangeCase(int start, int end, int how) {
+  CE_PROFILE_FUNCTION();
   TextDocument &d = Doc();
   std::string s = d.GetText().substr(start, end - start);
   for (char &c : s) {
@@ -1509,6 +1535,7 @@ void VimMode::ChangeCase(int start, int end, int how) {
 }
 
 void VimMode::JoinLines(int line, int count) {
+  CE_PROFILE_FUNCTION();
   TextDocument &d = Doc();
   int cursor = d.Primary().Head;
   d.BeginUndoGroup();
@@ -1527,11 +1554,13 @@ void VimMode::JoinLines(int line, int count) {
 }
 
 void VimMode::SetRegister(const std::string &text, bool linewise) {
+  CE_PROFILE_FUNCTION();
   m_Register = {text, linewise};
   m_Host.SetClipboard(text); // LazyVim: clipboard=unnamedplus
 }
 
 VimMode::Register VimMode::GetRegister() {
+  CE_PROFILE_FUNCTION();
   const std::string clip = m_Host.GetClipboard();
   if (clip.empty() || clip == m_Register.Text)
     return m_Register;
@@ -1539,6 +1568,7 @@ VimMode::Register VimMode::GetRegister() {
 }
 
 void VimMode::Paste(bool before, int count) {
+  CE_PROFILE_FUNCTION();
   TextDocument &d = Doc();
   const Register reg = GetRegister();
   if (reg.Text.empty())
@@ -1575,6 +1605,7 @@ void VimMode::Paste(bool before, int count) {
 // ---- Modes -----------------------------------------------------------------------------------
 
 void VimMode::EnterInsert(int cursor) {
+  CE_PROFILE_FUNCTION();
   m_Mode = Mode::Insert;
   Doc().SetCursor(cursor);
   Doc().BreakUndoGroup();
@@ -1584,6 +1615,7 @@ void VimMode::EnterInsert(int cursor) {
 }
 
 void VimMode::EnterVisual(Mode mode) {
+  CE_PROFILE_FUNCTION();
   m_Mode = mode;
   m_VisualAnchor = Doc().Primary().Head;
   m_BlockToEnd = false;
@@ -1591,6 +1623,7 @@ void VimMode::EnterVisual(Mode mode) {
 }
 
 void VimMode::ExitVisual() {
+  CE_PROFILE_FUNCTION();
   const int head = Doc().Primary().Head;
   m_Mode = Mode::Normal;
   Doc().SetCursor(head);
@@ -1598,6 +1631,7 @@ void VimMode::ExitVisual() {
 }
 
 std::pair<int, int> VimMode::VisualSpan() const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   const int a = std::min(m_VisualAnchor, d.Primary().Head), b = std::max(m_VisualAnchor, d.Primary().Head);
   if (m_Mode == Mode::VisualLine)
@@ -1606,6 +1640,7 @@ std::pair<int, int> VimMode::VisualSpan() const {
 }
 
 std::vector<std::pair<int, int>> VimMode::GetVisualRanges() const {
+  CE_PROFILE_FUNCTION();
   const TextDocument &d = Doc();
   std::vector<std::pair<int, int>> out;
   if (!IsVisual())
@@ -1639,6 +1674,7 @@ std::vector<std::pair<int, int>> VimMode::GetVisualRanges() const {
 // ---- Search and commands ---------------------------------------------------------------------
 
 void VimMode::Search(const std::string &pattern, bool forward, int count, bool wholeWord) {
+  CE_PROFILE_FUNCTION();
   if (pattern.empty())
     return;
   m_SearchPattern = pattern;
@@ -1661,6 +1697,7 @@ void VimMode::Search(const std::string &pattern, bool forward, int count, bool w
 }
 
 void VimMode::RunExCommand(const std::string &raw) {
+  CE_PROFILE_FUNCTION();
   TextDocument &d = Doc();
   std::string cmd = raw;
   cmd.erase(0, cmd.find_first_not_of(' '));

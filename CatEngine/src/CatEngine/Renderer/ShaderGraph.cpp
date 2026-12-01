@@ -11,6 +11,7 @@ const glm::vec4 kZero{0.0f}, kOne{1.0f}, kHalf{0.5f}, kWhite{1.0f};
 
 // In the order of ShaderNodeType.
 std::vector<ShaderNodeInfo> BuildInfo() {
+  CE_PROFILE_FUNCTION();
   std::vector<ShaderNodeInfo> v = {
       {T::Output, "Output", "", {"Color", "Alpha"}, {}, {4, 1}, {kWhite, kOne},
        "The pixel: Color, with its alpha multiplied by Alpha"},
@@ -52,6 +53,7 @@ std::vector<ShaderNodeInfo> BuildInfo() {
 }
 
 const char *TypeName(int dim) {
+  CE_PROFILE_FUNCTION();
   switch (dim) {
   case 1: return "float";
   case 2: return "vec2";
@@ -62,6 +64,7 @@ const char *TypeName(int dim) {
 
 // A float literal GLSL reads as a float ("1" would be an int).
 std::string Lit(float f) {
+  CE_PROFILE_FUNCTION();
   if (!std::isfinite(f))
     f = 0.0f;
   char buf[48];
@@ -75,6 +78,7 @@ std::string Lit(float f) {
 // `expr` of `from` components as `to` components: splat a float, drop extra channels, or pad
 // with 0 (and 1 for alpha).
 std::string Convert(const std::string &expr, int from, int to) {
+  CE_PROFILE_FUNCTION();
   if (from == to)
     return expr;
   if (from == 1)
@@ -98,17 +102,20 @@ struct Value {
 } // namespace
 
 const std::vector<ShaderNodeInfo> &ShaderGraph::GetAllInfo() {
+  CE_PROFILE_FUNCTION();
   static const std::vector<ShaderNodeInfo> s_Info = BuildInfo();
   return s_Info;
 }
 
 const ShaderNodeInfo &ShaderGraph::GetInfo(ShaderNodeType type) {
+  CE_PROFILE_FUNCTION();
   const auto &all = GetAllInfo();
   const size_t i = (size_t)type;
   return i < all.size() ? all[i] : all[(size_t)T::Float];
 }
 
 ShaderGraph ShaderGraph::CreateDefault() {
+  CE_PROFILE_FUNCTION();
   ShaderGraph g;
   ShaderNode &out = g.AddNode(T::Output, {420.0f, 60.0f});
   ShaderNode &tex = g.AddNode(T::MainTexture, {40.0f, 20.0f});
@@ -122,6 +129,7 @@ ShaderGraph ShaderGraph::CreateDefault() {
 }
 
 ShaderNode &ShaderGraph::AddNode(ShaderNodeType type, const glm::vec2 &position) {
+  CE_PROFILE_FUNCTION();
   const ShaderNodeInfo &info = GetInfo(type);
   ShaderNode node;
   node.ID = m_NextID++;
@@ -137,6 +145,7 @@ ShaderNode &ShaderGraph::AddNode(ShaderNodeType type, const glm::vec2 &position)
 }
 
 void ShaderGraph::RemoveNode(uint32_t id) {
+  CE_PROFILE_FUNCTION();
   const ShaderNode *node = FindNode(id);
   if (!node || node->Type == T::Output)
     return;
@@ -145,6 +154,7 @@ void ShaderGraph::RemoveNode(uint32_t id) {
 }
 
 ShaderNode *ShaderGraph::FindNode(uint32_t id) {
+  CE_PROFILE_FUNCTION();
   for (auto &n : m_Nodes)
     if (n.ID == id)
       return &n;
@@ -152,6 +162,7 @@ ShaderNode *ShaderGraph::FindNode(uint32_t id) {
 }
 
 const ShaderNode *ShaderGraph::FindNode(uint32_t id) const {
+  CE_PROFILE_FUNCTION();
   for (const auto &n : m_Nodes)
     if (n.ID == id)
       return &n;
@@ -159,6 +170,7 @@ const ShaderNode *ShaderGraph::FindNode(uint32_t id) const {
 }
 
 const ShaderNode *ShaderGraph::GetOutputNode() const {
+  CE_PROFILE_FUNCTION();
   for (const auto &n : m_Nodes)
     if (n.Type == T::Output)
       return &n;
@@ -166,6 +178,7 @@ const ShaderNode *ShaderGraph::GetOutputNode() const {
 }
 
 const ShaderLink *ShaderGraph::FindLinkInto(uint32_t to, uint32_t toPin) const {
+  CE_PROFILE_FUNCTION();
   for (const auto &l : m_Links)
     if (l.ToNode == to && l.ToPin == toPin)
       return &l;
@@ -173,6 +186,7 @@ const ShaderLink *ShaderGraph::FindLinkInto(uint32_t to, uint32_t toPin) const {
 }
 
 bool ShaderGraph::Reaches(uint32_t from, uint32_t target) const {
+  CE_PROFILE_FUNCTION();
   if (from == target)
     return true;
   for (const auto &l : m_Links)
@@ -182,6 +196,7 @@ bool ShaderGraph::Reaches(uint32_t from, uint32_t target) const {
 }
 
 bool ShaderGraph::Connect(uint32_t from, uint32_t fromPin, uint32_t to, uint32_t toPin) {
+  CE_PROFILE_FUNCTION();
   const ShaderNode *a = FindNode(from), *b = FindNode(to);
   if (!a || !b || from == to)
     return false;
@@ -195,10 +210,12 @@ bool ShaderGraph::Connect(uint32_t from, uint32_t fromPin, uint32_t to, uint32_t
 }
 
 void ShaderGraph::Disconnect(uint32_t to, uint32_t toPin) {
+  CE_PROFILE_FUNCTION();
   std::erase_if(m_Links, [&](const ShaderLink &l) { return l.ToNode == to && l.ToPin == toPin; });
 }
 
 std::string ShaderGraph::GenerateSurfaceCode(std::string &error) const {
+  CE_PROFILE_FUNCTION();
   error.clear();
   const ShaderNode *output = GetOutputNode();
   if (!output) {

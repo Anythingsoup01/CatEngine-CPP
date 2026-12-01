@@ -134,7 +134,7 @@ private:
 
 class VertexBuffer {
 public:
-  ~VertexBuffer() = default;
+  virtual ~VertexBuffer() = default;
 
   virtual void Bind() const = 0;
   virtual void Unbind() const = 0;
@@ -150,7 +150,7 @@ public:
 
 class IndexBuffer {
 public:
-  ~IndexBuffer() = default;
+  virtual ~IndexBuffer() = default;
 
   virtual void Bind() const = 0;
   virtual void Unbind() const = 0;

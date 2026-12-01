@@ -5,6 +5,7 @@
 #include "RenderAPI.h"
 
 #include "CatEngine/Platform/OpenGL/OpenGLBuffer.h"
+#include "CatEngine/Platform/Vulkan/VulkanBuffer.h"
 
 namespace CatEngine {
 Ref<VertexBuffer> VertexBuffer::Create(uint32_t size) {
@@ -13,8 +14,7 @@ Ref<VertexBuffer> VertexBuffer::Create(uint32_t size) {
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLVertexBuffer>(size);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanVertexBuffer>(size);
   default:
     CE_API_ASSERT(false, "CatEngine Headless not supported!");
     return nullptr;
@@ -27,8 +27,7 @@ Ref<VertexBuffer> VertexBuffer::Create(float *vertices, uint32_t size) {
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLVertexBuffer>(vertices, size);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanVertexBuffer>(vertices, size);
   default:
     CE_API_ASSERT(false, "CatEngine Headless not supported!");
     return nullptr;
@@ -41,8 +40,7 @@ Ref<IndexBuffer> IndexBuffer::Create(uint32_t *indices, uint32_t count) {
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLIndexBuffer>(indices, count);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanIndexBuffer>(indices, count);
   default:
     CE_API_ASSERT(false, "CatEngine Headless not supported!");
     return nullptr;

@@ -9,6 +9,7 @@
 namespace CatEngine {
 
 Ref<TextureAtlas> AtlasImporter::ImportAtlas(AssetHandle handle, Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   return ConstImportAtlas(handle, metaData);
 }
 

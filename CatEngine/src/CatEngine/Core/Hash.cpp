@@ -29,6 +29,7 @@ static_assert(crc32_table.size() == 256 && crc32_table[1] == 0x77073096 &&
 
 namespace CatEngine {
 uint32_t Hash::CRC32(const char *str) {
+  CE_PROFILE_FUNCTION();
   auto crc = 0xFFFFFFFFu;
 
   for (auto i = 0u; auto c = str[i]; ++i) {
@@ -39,6 +40,7 @@ uint32_t Hash::CRC32(const char *str) {
 }
 
 uint32_t Hash::CRC32(const std::string &string) {
+  CE_PROFILE_FUNCTION();
   return CRC32(string.c_str());
 }
 

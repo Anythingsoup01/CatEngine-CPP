@@ -12,6 +12,7 @@
 namespace CatEngine {
 
 static int ImageFormatToChannels(const ImageFormat &format) {
+  CE_PROFILE_FUNCTION();
   switch (format) {
   case ImageFormat::R8:
     return 1;
@@ -28,11 +29,13 @@ static int ImageFormatToChannels(const ImageFormat &format) {
 }
 
 Ref<Texture2D> TextureImporter::ImportTexture2D(AssetHandle handle, Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   TextureSpecification spec;
   return ImportIconTexture(spec, metaData);
 }
 
 Ref<Texture2D> TextureImporter::ConstImportTexture2D(AssetHandle handle, const Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   TextureSpecification spec;
 
   spec.MinFilter = metaData.TextureMinFilter;

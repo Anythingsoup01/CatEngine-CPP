@@ -4,9 +4,9 @@
 
 #include "CatEngine/Core/Application.h"
 
+#include "CatEngine/ImGui/ImGuiBackend.h"
+
 #include <GLFW/glfw3.h>
-#include <backends/imgui_impl_opengl3.h>
-#include <glad/glad.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -30,6 +30,7 @@ constexpr double kFrameInterval = 1.0 / 30.0; // enough to look alive without sl
 } // namespace
 
 void LoadingScreen::Begin(const std::string &title) {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty()) {
     s_Loading.StatusText.clear();
     s_Loading.LastFrame = -1.0;
@@ -41,6 +42,7 @@ void LoadingScreen::Begin(const std::string &title) {
 }
 
 void LoadingScreen::End() {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty())
     return;
   s_Loading.Titles.pop_back();
@@ -51,6 +53,7 @@ void LoadingScreen::End() {
 }
 
 void LoadingScreen::Status(const std::string &text) {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty())
     return;
   s_Loading.StatusText = text;
@@ -58,6 +61,7 @@ void LoadingScreen::Status(const std::string &text) {
 }
 
 void LoadingScreen::SetPlan(size_t total, size_t done) {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty())
     return;
   s_Loading.Total = total;
@@ -66,9 +70,10 @@ void LoadingScreen::SetPlan(size_t total, size_t done) {
   RenderIfDue(/*force*/ true);
 }
 
-bool LoadingScreen::HasPlan() { return !s_Loading.Titles.empty() && s_Loading.Planned; }
+bool LoadingScreen::HasPlan() { CE_PROFILE_FUNCTION(); return !s_Loading.Titles.empty() && s_Loading.Planned; }
 
 void LoadingScreen::Step(const std::string &text) {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty())
     return;
   s_Loading.StatusText = text;
@@ -78,6 +83,7 @@ void LoadingScreen::Step(const std::string &text) {
 }
 
 void LoadingScreen::Progress(size_t done, size_t total, const std::string &text) {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty())
     return;
   if (s_Loading.Planned) { // the plan's bar wins; just the text
@@ -91,9 +97,10 @@ void LoadingScreen::Progress(size_t done, size_t total, const std::string &text)
   RenderIfDue(false);
 }
 
-bool LoadingScreen::IsActive() { return !s_Loading.Titles.empty(); }
+bool LoadingScreen::IsActive() { CE_PROFILE_FUNCTION(); return !s_Loading.Titles.empty(); }
 
 void LoadingScreen::RenderIfDue(bool force) {
+  CE_PROFILE_FUNCTION();
   if (s_Loading.Titles.empty())
     return;
   const double now = glfwGetTime();
@@ -125,7 +132,7 @@ void LoadingScreen::RenderIfDue(bool force) {
     } else {
       io.Fonts->AddFontDefault();
     }
-    ImGui_ImplOpenGL3_Init("#version 430");
+    ImGuiBackend::InitRenderer();
   }
   ImGui::SetCurrentContext(s_Loading.Context);
   {
@@ -144,6 +151,7 @@ void LoadingScreen::RenderIfDue(bool force) {
 }
 
 void LoadingScreen::Render() {
+  CE_PROFILE_FUNCTION();
   GLFWwindow *window = Application::Get().GetWindow().Get();
   int windowW = 0, windowH = 0, fbW = 0, fbH = 0;
   glfwGetWindowSize(window, &windowW, &windowH);
@@ -155,7 +163,7 @@ void LoadingScreen::Render() {
   io.DisplaySize = ImVec2((float)windowW, (float)windowH);
   io.DisplayFramebufferScale = ImVec2((float)fbW / windowW, (float)fbH / windowH);
 
-  ImGui_ImplOpenGL3_NewFrame();
+  ImGuiBackend::NewFrame();
   ImGui::NewFrame();
 
   ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
@@ -196,19 +204,21 @@ void LoadingScreen::Render() {
   ImGui::End();
   ImGui::Render();
 
-  // Straight to the window, leaving whatever the editor had bound as it was.
-  GLint framebuffer = 0, viewport[4] = {};
-  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
-  glGetIntegerv(GL_VIEWPORT, viewport);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  glViewport(0, 0, fbW, fbH);
+  // Straight to the window, leaving what the editor had bound (and recorded) as it was.
   const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
-  glClearColor(bg.x, bg.y, bg.z, 1.0f);
-  glClear(GL_COLOR_BUFFER_BIT);
-  ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-  glfwSwapBuffers(window);
-  glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-  glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+  ImGuiBackend::PresentNow(ImGui::GetDrawData(), ImVec4(bg.x, bg.y, bg.z, 1.0f), fbW, fbH);
+}
+
+void LoadingScreen::Shutdown() {
+  CE_PROFILE_FUNCTION();
+  if (!s_Loading.Context)
+    return;
+  ImGuiContext *previous = ImGui::GetCurrentContext();
+  ImGui::SetCurrentContext(s_Loading.Context);
+  ImGuiBackend::ShutdownRenderer();
+  ImGui::DestroyContext(s_Loading.Context);
+  s_Loading.Context = nullptr;
+  ImGui::SetCurrentContext(previous == s_Loading.Context ? nullptr : previous);
 }
 
 } // namespace CatEngine

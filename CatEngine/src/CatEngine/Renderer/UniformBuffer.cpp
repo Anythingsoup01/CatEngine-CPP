@@ -5,6 +5,7 @@
 #include "RenderAPI.h"
 
 #include "CatEngine/Platform/OpenGL/OpenGLUniformBuffer.h"
+#include "CatEngine/Platform/Vulkan/VulkanBuffer.h"
 
 namespace CatEngine {
 Ref<UniformBuffer> UniformBuffer::Create(uint32_t size, uint32_t binding) {
@@ -14,8 +15,7 @@ Ref<UniformBuffer> UniformBuffer::Create(uint32_t size, uint32_t binding) {
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLUniformBuffer>(size, binding);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanUniformBuffer>(size, binding);
   default:
     CE_API_ASSERT(false, "CatEngine Headless is not supported!");
     return nullptr;

@@ -24,6 +24,7 @@ namespace CatEngine {
 namespace SceneUtil {
 
 static UIScreenRect ComputeNodeRect(const RectTransformComponent &rt, const UIScreenRect &parent, float scale) {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 parentSize = parent.Max - parent.Min;
 
   const glm::vec2 anchorMinPx = parent.Min + rt.AnchorMin * parentSize;
@@ -41,6 +42,7 @@ static UIScreenRect ComputeNodeRect(const RectTransformComponent &rt, const UISc
 }
 
 static UIGroupState ResolveGroup(Entity e, const UIGroupState &parent) {
+  CE_PROFILE_FUNCTION();
   if (!e.HasComponent<CanvasGroupComponent>())
     return parent;
   const auto &g = e.GetComponent<CanvasGroupComponent>();
@@ -58,6 +60,7 @@ static UIGroupState ResolveGroup(Entity e, const UIGroupState &parent) {
 
 template <typename... Component>
 static void CopyComponentIfExists(Entity dst, Entity src, bool forced) {
+  CE_PROFILE_FUNCTION();
   (
     [&]() {
       if (src.HasComponent<Component>()) {
@@ -72,6 +75,7 @@ static void CopyComponentIfExists(Entity dst, Entity src, bool forced) {
 template <typename... Component>
 static void CopyComponentIfExists(ComponentGroup<Component...>, Entity dst,
                                   Entity src, bool forced = false) {
+  CE_PROFILE_FUNCTION();
   CopyComponentIfExists<Component...>(dst, src, forced);
 }
 
@@ -80,6 +84,7 @@ static void CopyComponentIfExists(ComponentGroup<Component...>, Entity dst,
 // gets it: reading PrefabDirty from a component the instance lacks is what crashed here.
 template <typename... Component>
 static void CopyComponentIfExistsAndNotDirty(Entity dst, Entity src) {
+  CE_PROFILE_FUNCTION();
   (
     [&]() {
       if (!src.HasComponent<Component>())
@@ -93,6 +98,7 @@ static void CopyComponentIfExistsAndNotDirty(Entity dst, Entity src) {
 template <typename... Component>
 static void CopyComponentIfExistsAndNotDirty(ComponentGroup<Component...>, Entity dst,
                                              Entity src) {
+  CE_PROFILE_FUNCTION();
   CopyComponentIfExistsAndNotDirty<Component...>(dst, src);
 }
 
@@ -100,11 +106,12 @@ static void CopyComponentIfExistsAndNotDirty(ComponentGroup<Component...>, Entit
 
 using namespace SceneUtil;
 
-Scene::Scene() {}
+Scene::Scene() { CE_PROFILE_FUNCTION(); }
 
-Scene::~Scene() { ShutdownRuntime(); }
+Scene::~Scene() { CE_PROFILE_FUNCTION(); ShutdownRuntime(); }
 
 void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
+  CE_PROFILE_FUNCTION();
   if (!target)
     return;
 
@@ -276,11 +283,12 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
   RenderCommand::SetViewport(0, 0, (uint32_t)viewSizeT.x, (uint32_t)viewSizeT.y);
 }
 
-void Scene::OnPauseStart() { m_IsPaused = true; }
+void Scene::OnPauseStart() { CE_PROFILE_FUNCTION(); m_IsPaused = true; }
 
-void Scene::OnPauseStop() { m_IsPaused = false; }
+void Scene::OnPauseStop() { CE_PROFILE_FUNCTION(); m_IsPaused = false; }
 
 void Scene::OnRuntimeStart() {
+  CE_PROFILE_FUNCTION();
   m_IsRunning = true;
   OnPhysics2DStart();
   OnScriptStart();
@@ -379,6 +387,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
 }
 
 void Scene::OnViewportResize(uint32_t width, uint32_t height) {
+  CE_PROFILE_FUNCTION();
   if (m_ViewportWidth == width && m_ViewportHeight == height)
     return;
 
@@ -393,6 +402,7 @@ void Scene::OnViewportResize(uint32_t width, uint32_t height) {
 }
 
 void Scene::ShutdownRuntime() {
+  CE_PROFILE_FUNCTION();
   if (!m_IsRunning) {
     return;
   }
@@ -418,6 +428,7 @@ void Scene::ShutdownRuntime() {
 }
 
 void Scene::OnRuntimeStop() {
+  CE_PROFILE_FUNCTION();
   m_IsRunning = false;
   OnPhysics2DStop();
   ScriptEngine::GetMutable().OnRuntimeStop();
@@ -440,7 +451,7 @@ void Scene::OnRuntimeStop() {
   }
 }
 
-void Scene::OnSimulationStart() { OnPhysics2DStart(); }
+void Scene::OnSimulationStart() { CE_PROFILE_FUNCTION(); OnPhysics2DStart(); }
 
 void Scene::OnUpdateSimulation(Time time, EditorCamera &camera) {
   CE_PROFILE_FUNCTION();
@@ -464,7 +475,7 @@ void Scene::OnUpdateSimulation(Time time, EditorCamera &camera) {
   // OnUpdateMainCameraPreview. (A second pass here drew it over the scene view too.)
 }
 
-void Scene::OnSimulationStop() { OnPhysics2DStop(); }
+void Scene::OnSimulationStop() { CE_PROFILE_FUNCTION(); OnPhysics2DStop(); }
 
 void Scene::OnPhysics2DStart() {
   CE_PROFILE_FUNCTION();
@@ -474,13 +485,14 @@ void Scene::OnPhysics2DStart() {
   Physics2D::Get().Start(this);
 }
 
-void Scene::OnPhysics2DUpdate(Time ts) { Physics2D::Get().Update(ts); }
+void Scene::OnPhysics2DUpdate(Time ts) { CE_PROFILE_FUNCTION(); Physics2D::Get().Update(ts); }
 
-void Scene::OnPhysics2DStop() { Physics2D::Get().Stop(); }
+void Scene::OnPhysics2DStop() { CE_PROFILE_FUNCTION(); Physics2D::Get().Stop(); }
 
-void Scene::OnScriptStart() { ScriptEngine::GetMutable().LoadRuntimeScripts(); }
+void Scene::OnScriptStart() { CE_PROFILE_FUNCTION(); ScriptEngine::GetMutable().LoadRuntimeScripts(); }
 
 void Scene::UpdateTransforms() {
+  CE_PROFILE_FUNCTION();
   for (auto entityID : m_RootEntities) {
     Entity rootEntity = GetEntityByUUID(entityID);
     // Pass an identity matrix as the "parent" matrix for roots
@@ -490,6 +502,7 @@ void Scene::UpdateTransforms() {
 
 void Scene::CalculateTransformRecursive(Entity entity,
                                         const glm::mat4 &parentWorldMatrix) {
+  CE_PROFILE_FUNCTION();
   auto &tc = entity.GetComponent<TransformComponent>();
   auto &rc = entity.GetComponent<RelationshipComponent>();
 
@@ -514,6 +527,7 @@ void Scene::CalculateTransformRecursive(Entity entity,
 // ---------------------------------------------------------------------------
 
 Entity Scene::FindDescendantByPath(Entity root, std::string_view path) {
+  CE_PROFILE_FUNCTION();
   if (!root || path.empty())
     return {};
   Entity cur = root;
@@ -538,6 +552,7 @@ Entity Scene::FindDescendantByPath(Entity root, std::string_view path) {
 }
 
 void Scene::DriveUIControls() {
+  CE_PROFILE_FUNCTION();
   // Only writes when something changes, so this costs nothing for a slider at rest.
   auto setAnchors = [](RectTransformComponent &rt, glm::vec2 aMin, glm::vec2 aMax, bool horizontal,
                        bool stretchDriven) {
@@ -589,6 +604,7 @@ void Scene::DriveUIControls() {
 }
 
 bool Scene::GetDropdownListRect(UUID id, UIScreenRect &out) const {
+  CE_PROFILE_FUNCTION();
   auto entityIt = m_EntityMap.find(id);
   const UIScreenRect *rect = GetUIRect(id);
   const UIDrawItem *item = FindUIDrawItem(id);
@@ -609,6 +625,7 @@ bool Scene::GetDropdownListRect(UUID id, UIScreenRect &out) const {
 }
 
 int Scene::GetDropdownItemAt(UUID id, const glm::vec2 &p) const {
+  CE_PROFILE_FUNCTION();
   UIScreenRect list;
   if (!GetDropdownListRect(id, list) || !list.Contains(p))
     return -1;
@@ -619,6 +636,7 @@ int Scene::GetDropdownItemAt(UUID id, const glm::vec2 &p) const {
 }
 
 void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
+  CE_PROFILE_FUNCTION();
   DriveUIControls();
 
   m_UIRects.clear();
@@ -718,6 +736,7 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
 void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect, float canvasScale,
                                   const UIGroupState &parentGroup, UUID inheritedTint,
                                   std::vector<UIDrawItem> &out) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return;
 
@@ -753,21 +772,25 @@ void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect,
 }
 
 const UIDrawItem *Scene::FindUIDrawItem(UUID id) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_UIDrawIndex.find(id);
   return it != m_UIDrawIndex.end() ? &m_UIDrawList[it->second] : nullptr;
 }
 
 const UIScreenRect *Scene::GetUIRect(UUID entityID) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_UIRects.find(entityID);
   return it != m_UIRects.end() ? &it->second : nullptr;
 }
 
 float Scene::GetUIScale(const UUID &id) const {
+  CE_PROFILE_FUNCTION();
   const UIDrawItem *item = FindUIDrawItem(id);
   return (item && item->Scale > 0.0001f) ? item->Scale : 1.0f;
 }
 
 Entity Scene::PickUI(const glm::vec3 &rayOrigin, const glm::vec3 &rayDir) {
+  CE_PROFILE_FUNCTION();
   std::unordered_map<UUID, std::optional<glm::vec2>> hits; // per canvas, computed once
   for (auto it = m_UIDrawList.rbegin(); it != m_UIDrawList.rend(); ++it) {
     auto [slot, fresh] = hits.try_emplace(it->Canvas);
@@ -790,11 +813,13 @@ Entity Scene::PickUI(const glm::vec3 &rayOrigin, const glm::vec3 &rayDir) {
   return {};
 }
 void Scene::MarkDirty() {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   assetManager->MarkDirty(m_Handle);
 }
 
 Scene::UIElementInfo Scene::GetUIElementInfo(UUID id) const {
+  CE_PROFILE_FUNCTION();
   if (!m_EventSystemActive)
     return {};
 
@@ -820,6 +845,7 @@ Scene::UIElementInfo Scene::GetUIElementInfo(UUID id) const {
 // ---------------------------------------------------------------------------
 
 void Scene::UpdateUITints(float dt) {
+  CE_PROFILE_FUNCTION();
   const bool live = m_EventSystemActive;
   const auto &es = EventSystem::Get();
 
@@ -860,6 +886,7 @@ void Scene::UpdateUITints(float dt) {
 }
 
 glm::vec4 Scene::UITintFor(const UIDrawItem &item) const {
+  CE_PROFILE_FUNCTION();
   glm::vec4 tint{1.0f};
   if (item.TintSource != 0) {
     auto it = m_UITints.find(item.TintSource);
@@ -874,6 +901,7 @@ glm::vec4 Scene::UITintFor(const UIDrawItem &item) const {
 // the world (dimming camera canvases the game won't show), the game draws the rendering
 // camera's canvases flat over its output and world-space canvases with the world.
 static bool PassIncludes(UIDrawPass pass, const UICanvasSpace &space) {
+  CE_PROFILE_FUNCTION();
   switch (pass) {
     case UIDrawPass::Editor:     return true;
     case UIDrawPass::GameScreen: return !space.World && space.VisibleInGame;
@@ -883,6 +911,7 @@ static bool PassIncludes(UIDrawPass pass, const UICanvasSpace &space) {
 }
 
 void Scene::DrawUIList(UIDrawPass pass) {
+  CE_PROFILE_FUNCTION();
   for (const UIDrawItem &item : m_UIDrawList) {
     Entity e = GetEntityByUUID(item.Entity);
     const UIScreenRect *rect = GetUIRect(item.Entity);
@@ -912,11 +941,13 @@ void Scene::DrawUIList(UIDrawPass pass) {
 }
 
 void Scene::DrawWorldCanvases() {
+  CE_PROFILE_FUNCTION();
   if (!m_UIDrawList.empty())
     DrawUIList(UIDrawPass::GameWorld);
 }
 
 void Scene::DrawOpenDropdown(UIDrawPass pass) {
+  CE_PROFILE_FUNCTION();
   if (!m_EventSystemActive)
     return;
   const UUID open = EventSystem::Get().GetOpenDropdown();
@@ -985,6 +1016,7 @@ void Scene::DrawUICanvases() {
 }
 
 glm::vec2 Scene::CameraCanvasLayoutSize(Entity camera, const CanvasComponent &canvas) const {
+  CE_PROFILE_FUNCTION();
   // A camera that isn't rendering has no live output size, so use its own output shape.
   const glm::vec2 ref = glm::max(canvas.ReferenceResolution, glm::vec2(1.0f));
   const auto &cc = camera.GetComponent<CameraComponent>();
@@ -1001,6 +1033,7 @@ glm::vec2 Scene::CameraCanvasLayoutSize(Entity camera, const CanvasComponent &ca
 // A camera canvas fills its camera's view. With no usable camera (none, or perspective) it sits
 // centred on the world origin instead, as before.
 glm::mat4 Scene::CameraCanvasToWorld(Entity camEntity, const glm::vec2 &layoutSize, bool virtualCanvas) const {
+  CE_PROFILE_FUNCTION();
   const bool usable = camEntity && camEntity.HasComponent<CameraComponent>() &&
                       camEntity.GetComponent<CameraComponent>().Camera.GetProjectionType() ==
                           SceneCamera::ProjectionType::Orthographic;
@@ -1031,6 +1064,7 @@ glm::mat4 Scene::CameraCanvasToWorld(Entity camEntity, const glm::vec2 &layoutSi
 }
 
 bool Scene::ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax) {
+  CE_PROFILE_FUNCTION();
   bool any = false;
   auto add = [&](const glm::vec3 &p) {
     outMin = any ? glm::min(outMin, p) : p;
@@ -1065,12 +1099,14 @@ bool Scene::ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &ou
 }
 
 void Scene::PreparePreview() {
+  CE_PROFILE_FUNCTION();
   UpdateTransforms();
   m_UIVirtualCanvas = true; // no game camera in an asset: the UI sits on its virtual canvas
   UpdateUILayout();
 }
 
 void Scene::RenderPreview(const glm::mat4 &projection, const glm::mat4 &cameraTransform) {
+  CE_PROFILE_FUNCTION();
   PreparePreview();
   Renderer2D::BeginScene(projection, cameraTransform);
   for (auto entityID : GetRootEntities())
@@ -1081,6 +1117,7 @@ void Scene::RenderPreview(const glm::mat4 &projection, const glm::mat4 &cameraTr
 }
 
 const UICanvasSpace *Scene::GetCanvasSpace(UUID uiEntity) const {
+  CE_PROFILE_FUNCTION();
   UUID canvas = uiEntity;
   if (!m_CanvasSpaces.contains(canvas)) {
     const UIDrawItem *item = FindUIDrawItem(uiEntity);
@@ -1093,6 +1130,7 @@ const UICanvasSpace *Scene::GetCanvasSpace(UUID uiEntity) const {
 }
 
 bool Scene::ComputeCanvasToWorld(UUID uiEntity, glm::mat4 &out) const {
+  CE_PROFILE_FUNCTION();
   const UICanvasSpace *space = GetCanvasSpace(uiEntity);
   if (!space)
     return false;
@@ -1101,6 +1139,7 @@ bool Scene::ComputeCanvasToWorld(UUID uiEntity, glm::mat4 &out) const {
 }
 
 static bool RayOntoCanvasPlane(const glm::mat4 &toWorld, const glm::vec3 &origin, const glm::vec3 &dir, glm::vec2 &out) {
+  CE_PROFILE_FUNCTION();
   const glm::vec3 planePoint = glm::vec3(toWorld * glm::vec4(0, 0, 0, 1));
   const glm::vec3 planeNormal = glm::normalize(glm::vec3(toWorld * glm::vec4(0, 0, 1, 0)));
   const float denom = glm::dot(planeNormal, dir);
@@ -1113,11 +1152,13 @@ static bool RayOntoCanvasPlane(const glm::mat4 &toWorld, const glm::vec3 &origin
 }
 
 bool Scene::RayToCanvas(UUID uiEntity, const glm::vec3 &origin, const glm::vec3 &dir, glm::vec2 &out) const {
+  CE_PROFILE_FUNCTION();
   const UICanvasSpace *space = GetCanvasSpace(uiEntity);
   return space && RayOntoCanvasPlane(space->CanvasToWorld, origin, dir, out);
 }
 
 bool Scene::ViewToCanvas(UUID uiEntity, const glm::vec2 &viewPixel, glm::vec2 &out) const {
+  CE_PROFILE_FUNCTION();
   const UICanvasSpace *space = GetCanvasSpace(uiEntity);
   if (!space)
     return false;
@@ -1134,6 +1175,7 @@ bool Scene::ViewToCanvas(UUID uiEntity, const glm::vec2 &viewPixel, glm::vec2 &o
 }
 
 void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld) {
+  CE_PROFILE_FUNCTION();
   const glm::vec2 size = rect.Max - rect.Min;
   if (size.x <= 0.0f || size.y <= 0.0f)
     return;
@@ -1149,6 +1191,7 @@ void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const S
 
 // The text's font, or the engine default when it has none (or the handle no longer resolves).
 static Ref<Font> ResolveFont(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   if (handle != 0 && assetManager->GetAssetType(handle) == AssetType::Font)
     if (Ref<Font> font = std::static_pointer_cast<Font>(assetManager->GetAsset(handle)))
@@ -1159,6 +1202,7 @@ static Ref<Font> ResolveFont(AssetHandle handle) {
 
 void Scene::DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
                        const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld) {
+  CE_PROFILE_FUNCTION();
   if (text.Text.empty())
     return;
   Ref<Font> font = ResolveFont(text.Font);
@@ -1198,6 +1242,7 @@ void Scene::DrawUIText(const UIScreenRect &rect, const TextComponent &text, floa
 // ---------------------------------------------------------------------------
 
 Entity Scene::FindEventSystem() {
+  CE_PROFILE_FUNCTION();
   for (auto id : m_Registry.view<EventSystemComponent>()) {
     Entity e{id, this};
     if (!e.HasComponent<ObjectStateComponent>() || e.GetComponent<ObjectStateComponent>().Active)
@@ -1207,6 +1252,7 @@ Entity Scene::FindEventSystem() {
 }
 
 Entity Scene::EnsureEventSystem() {
+  CE_PROFILE_FUNCTION();
   if (Entity e = FindEventSystem())
     return e;
   UUID parent = 0;
@@ -1219,6 +1265,7 @@ Entity Scene::EnsureEventSystem() {
 }
 
 Entity Scene::FindOrCreateCanvas() {
+  CE_PROFILE_FUNCTION();
   auto view = m_Registry.view<CanvasComponent>();
   for (auto e : view)
     return Entity{e, this}; // first canvas found
@@ -1226,11 +1273,13 @@ Entity Scene::FindOrCreateCanvas() {
 }
 
 void Scene::SetUIInput(const UIInputFrame &f) {
+  CE_PROFILE_FUNCTION();
   if (m_IsRunning)
     EventSystem::Get().SetInput(f);
 }
 
 bool Scene::IsPointerOverUI() const {
+  CE_PROFILE_FUNCTION();
   if (m_EventSystemActive) {
     return EventSystem::Get().IsPointerOverUI();
   }
@@ -1239,6 +1288,7 @@ bool Scene::IsPointerOverUI() const {
 }
 
 UUID Scene::GetSelectedUI() const {
+  CE_PROFILE_FUNCTION();
   if (m_EventSystemActive) {
     return EventSystem::Get().GetSelected();
   }
@@ -1247,12 +1297,14 @@ UUID Scene::GetSelectedUI() const {
 }
 
 void Scene::SetSelectedUI(Entity e) {
+  CE_PROFILE_FUNCTION();
   if (m_EventSystemActive) {
     EventSystem::Get().SetSelected(e ? e.GetUUID() : UUID(0));
   }
 }
 
 Entity Scene::FindOwningCanvas(Entity entity) {
+  CE_PROFILE_FUNCTION();
   // The step limit guards against a corrupted (cyclic) parent chain.
   size_t steps = 0;
   const size_t maxSteps = m_EntityMap.size();
@@ -1275,10 +1327,12 @@ Entity Scene::FindOwningCanvas(Entity entity) {
 }
 
 bool Scene::IsUnderCanvas(Entity entity) {
+  CE_PROFILE_FUNCTION();
   return static_cast<bool>(FindOwningCanvas(entity));
 }
 
 Entity Scene::CreateUIElement(const std::string &name, Entity parent) {
+  CE_PROFILE_FUNCTION();
   if (!parent || !IsUnderCanvas(parent))
     parent = FindOrCreateCanvas();
 
@@ -1295,6 +1349,7 @@ Entity Scene::CreateUIElement(const std::string &name, Entity parent) {
 }
 
 Entity Scene::CreateCanvas(const std::string &name, UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity canvas = CreateEntity(name.empty() ? "Canvas" : name, parent);
   canvas.AddComponent<CanvasComponent>();
   auto &rt = canvas.AddComponent<RectTransformComponent>();
@@ -1306,6 +1361,7 @@ Entity Scene::CreateCanvas(const std::string &name, UUID parent) {
 }
 
 Entity Scene::CreatePanel(UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity parentEntity = GetEntityByUUID(parent);
   Entity panel = CreateUIElement("Panel", parentEntity);
 
@@ -1319,6 +1375,7 @@ Entity Scene::CreatePanel(UUID parent) {
 }
 
 Entity Scene::CreateButton(UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity parentEntity = GetEntityByUUID(parent);
   Entity button = CreateUIElement("Button", parentEntity);
 
@@ -1339,6 +1396,7 @@ Entity Scene::CreateButton(UUID parent) {
 }
 
 Entity Scene::CreateSlider(UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity parentEntity = GetEntityByUUID(parent);
   Entity slider = CreateUIElement("Slider", parentEntity);
   slider.GetComponent<RectTransformComponent>().Size = {160.0f, 20.0f};
@@ -1376,6 +1434,7 @@ Entity Scene::CreateSlider(UUID parent) {
 }
 
 Entity Scene::CreateDropdown(UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity parentEntity = GetEntityByUUID(parent);
   Entity dropdown = CreateUIElement("Dropdown", parentEntity);
   dropdown.GetComponent<RectTransformComponent>().Size = {160.0f, 30.0f};
@@ -1407,6 +1466,7 @@ Entity Scene::CreateDropdown(UUID parent) {
 }
 
 Entity Scene::CreateText(UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity parentEntity = GetEntityByUUID(parent);
   Entity text = CreateUIElement("Text", parentEntity);
   text.AddComponent<TextComponent>();
@@ -1418,6 +1478,7 @@ Entity Scene::CreateText(UUID parent) {
 // ---------------------------------------------------------------------------
 
 void Scene::DeleteRuntimeEntity(Entity entity) {
+  CE_PROFILE_FUNCTION();
   m_SceneCommandQueue.push_back([this, entity]() {
     auto &rc = entity.GetComponent<RelationshipComponent>();
 
@@ -1442,6 +1503,7 @@ void Scene::DeleteRuntimeEntity(Entity entity) {
 }
 
 void Scene::DeleteRuntimeEntities() {
+  CE_PROFILE_FUNCTION();
   m_SceneCommandQueue.push_back([this]() {
     for (auto &entityID : m_DeletedEntities) {
       Entity e = this->GetEntityByUUID(entityID);
@@ -1457,6 +1519,7 @@ void Scene::DeleteRuntimeEntities() {
 }
 
 void Scene::DeleteEditTimeEntity(Entity entity) {
+  CE_PROFILE_FUNCTION();
   if (!entity || !m_Registry.valid(entity))
     return;
 
@@ -1495,6 +1558,7 @@ void Scene::DeleteEditTimeEntity(Entity entity) {
 }
 
 void Scene::DestroyEntityRaw(UUID id) {
+  CE_PROFILE_FUNCTION();
   auto it = m_EntityMap.find(id);
   if (it == m_EntityMap.end())
     return;
@@ -1506,6 +1570,7 @@ void Scene::DestroyEntityRaw(UUID id) {
 }
 
 void Scene::SetRootOrder(const std::vector<UUID> &roots) {
+  CE_PROFILE_FUNCTION();
   std::vector<UUID> ordered;
   for (UUID id : roots)
     if (m_EntityMap.contains(id) && GetEntityByUUID(id).GetComponent<RelationshipComponent>().Parent == 0)
@@ -1521,6 +1586,7 @@ void Scene::SetRootOrder(const std::vector<UUID> &roots) {
 }
 
 void Scene::DeleteEntity(Entity entity) {
+  CE_PROFILE_FUNCTION();
   if (m_IsRunning) {
     DeleteRuntimeEntity(entity);
   } else {
@@ -1535,7 +1601,7 @@ void Scene::DeleteEntity(Entity entity) {
   MarkDirty();
 }
 
-void Scene::DuplicateEntity(Entity entity) { PasteEntity(entity); }
+void Scene::DuplicateEntity(Entity entity) { CE_PROFILE_FUNCTION(); PasteEntity(entity); }
 
 Entity Scene::PasteEntity(Entity entity) {
   CE_PROFILE_FUNCTION();
@@ -1546,6 +1612,7 @@ Entity Scene::PasteEntity(Entity entity) {
 }
 
 Entity Scene::FindEntityByName(const std::string_view &name) {
+  CE_PROFILE_FUNCTION();
   auto view = m_Registry.view<NameComponent>();
   for (auto entity : view) {
     const NameComponent &nameComponent = view.get<NameComponent>(entity);
@@ -1557,6 +1624,7 @@ Entity Scene::FindEntityByName(const std::string_view &name) {
 }
 
 Entity Scene::GetEntityByUUID(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   if (m_EntityMap.find(entityID) != m_EntityMap.end())
     return {m_EntityMap.at(entityID), this};
   return {};
@@ -1575,6 +1643,7 @@ Entity Scene::GetPrimaryCameraEntity() {
 }
 
 Entity Scene::CreateEntity(const std::string &name, UUID parent) {
+  CE_PROFILE_FUNCTION();
   return CreateEntityWithUUID(UUID(), name, parent);
 }
 
@@ -1627,6 +1696,7 @@ Entity Scene::CreateEntityWithUUID(UUID uuid, const std::string &name, UUID pare
 // Locked = locked itself OR under a locked ancestor. (It used to be SelfLocked && HierarchyLocked,
 // the rule for Active copied over; HierarchyLocked starts false, so nothing could ever lock.)
 void Scene::SetEntityLocked(Entity entity, bool locked) {
+  CE_PROFILE_FUNCTION();
   auto &state = entity.GetComponent<ObjectStateComponent>();
   state.SelfLocked = locked;
 
@@ -1638,6 +1708,7 @@ void Scene::SetEntityLocked(Entity entity, bool locked) {
 }
 
 void Scene::SetEntityChildLockedRecursive(Entity entity, bool parentLocked) {
+  CE_PROFILE_FUNCTION();
   auto &state = entity.GetComponent<ObjectStateComponent>();
   state.HierarchyLocked = parentLocked;
   state.Locked = state.SelfLocked || state.HierarchyLocked; // the old code never set this on children
@@ -1654,6 +1725,7 @@ void Scene::SetEntityChildLockedRecursive(Entity entity, bool parentLocked) {
 }
 
 void Scene::SetEntityActive(Entity entity, bool active) {
+  CE_PROFILE_FUNCTION();
   m_SceneCommandQueue.push_back([this, entity, active]() {
     auto &state = entity.GetComponent<ObjectStateComponent>();
     state.SelfActive = active;
@@ -1710,6 +1782,7 @@ void Scene::SetEntityActive(Entity entity, bool active) {
 }
 
 void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
+  CE_PROFILE_FUNCTION();
   auto &state = entity.GetComponent<ObjectStateComponent>();
   state.HierarchyActive = parentActive;
   bool effectiveActive = state.SelfActive && state.HierarchyActive;
@@ -1875,6 +1948,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
 }
 
 void Scene::DrawEntityRecursive(Entity entity, const glm::mat4 &parentWorldMatrix) {
+  CE_PROFILE_FUNCTION();
   auto &stateComponent = entity.GetComponent<ObjectStateComponent>();
 
   if (!stateComponent.Active) {
@@ -1912,6 +1986,7 @@ void Scene::DrawEntityRecursive(Entity entity, const glm::mat4 &parentWorldMatri
 }
 
 void Scene::ReparentEntity(Entity entity, Entity newParent) {
+  CE_PROFILE_FUNCTION();
   auto &rc = entity.GetComponent<RelationshipComponent>();
   auto &tc = entity.GetComponent<TransformComponent>();
 
@@ -1958,6 +2033,7 @@ void Scene::ReparentEntity(Entity entity, Entity newParent) {
 }
 
 void Scene::MoveEntityBefore(Entity entityToMove, Entity targetEntity) {
+  CE_PROFILE_FUNCTION();
   auto &moveRel = entityToMove.GetComponent<RelationshipComponent>();
   auto &targetRel = targetEntity.GetComponent<RelationshipComponent>();
 
@@ -1987,6 +2063,7 @@ void Scene::MoveEntityBefore(Entity entityToMove, Entity targetEntity) {
 }
 
 void Scene::MoveEntityAfter(Entity entityToMove, Entity targetEntity) {
+  CE_PROFILE_FUNCTION();
   auto &moveRel = entityToMove.GetComponent<RelationshipComponent>();
   auto &targetRel = targetEntity.GetComponent<RelationshipComponent>();
 
@@ -2020,6 +2097,7 @@ void Scene::MoveEntityAfter(Entity entityToMove, Entity targetEntity) {
 }
 
 void Scene::RegisterParents() {
+  CE_PROFILE_FUNCTION();
   auto view = m_Registry.view<IDComponent, RelationshipComponent>();
 
   // 1) Clear stale child lists first so no parent is wiped mid-build
@@ -2043,6 +2121,7 @@ void Scene::RegisterParents() {
 }
 
 void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEntity, bool preserveInstanceTransform, bool forceUpdate) {
+  CE_PROFILE_FUNCTION();
   TransformComponent savedTransform;
   bool savedSelfActive = true;
   if (dstEntity.HasComponent<TransformComponent>()) {
@@ -2154,6 +2233,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
 }
 
 void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntity, AssetHandle prefabID, uint32_t prefabVersion, bool forceUpdate) {
+  CE_PROFILE_FUNCTION();
   if (!dstEntity || !srcPrefabEntity)
     return;
 
@@ -2221,6 +2301,7 @@ void Scene::SyncPrefabHierarchyRecursive(Entity dstEntity, Entity srcPrefabEntit
 }
 
 void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
+  CE_PROFILE_FUNCTION();
   Entity entity = GetEntityByUUID(entityID);
   if (!entity)
     return;
@@ -2260,12 +2341,14 @@ void Scene::RecursiveUpdatePrefabs(const UUID &entityID, bool forceUpdate) {
 }
 
 void Scene::UpdateAllPrefabs() {
+  CE_PROFILE_FUNCTION();
   for (auto &entity : m_RootEntities) {
     RecursiveUpdatePrefabs(entity);
   }
 }
 
 void Scene::ExecuteSceneCommandQueue() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::function<void()>> copy;
   {
     std::scoped_lock<std::mutex> lock(m_SceneCommandQueueMutex);
@@ -2281,35 +2364,38 @@ void Scene::ExecuteSceneCommandQueue() {
 
 template <typename T>
 void Scene::OnComponentAdded(Entity entity, T &component) {
+  CE_PROFILE_FUNCTION();
   static_assert(false, "Component Not Supported!");
 }
 
 template <>
-void Scene::OnComponentAdded<LayerComponent>(Entity entity, LayerComponent &component) {}
+void Scene::OnComponentAdded<LayerComponent>(Entity entity, LayerComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<TagComponent>(Entity entity, TagComponent &component) {}
+void Scene::OnComponentAdded<TagComponent>(Entity entity, TagComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<ObjectStateComponent>(Entity entity, ObjectStateComponent &component) {}
+void Scene::OnComponentAdded<ObjectStateComponent>(Entity entity, ObjectStateComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<CameraComponent>(Entity entity, CameraComponent &component) {
+  CE_PROFILE_FUNCTION();
   if (m_ViewportWidth > 0 && m_ViewportHeight > 0)
     component.ApplyView(component.Resolve(m_ViewportWidth, m_ViewportHeight));
 }
 
 template <>
-void Scene::OnComponentAdded<TransformComponent>(Entity entity, TransformComponent &component) {}
+void Scene::OnComponentAdded<TransformComponent>(Entity entity, TransformComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<CircleRendererComponent>(Entity entity, CircleRendererComponent &component) {}
+void Scene::OnComponentAdded<CircleRendererComponent>(Entity entity, CircleRendererComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<SpriteRendererComponent>(Entity entity, SpriteRendererComponent &component) {}
+void Scene::OnComponentAdded<SpriteRendererComponent>(Entity entity, SpriteRendererComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<Rigidbody2DComponent>(Entity entity, Rigidbody2DComponent &component) {
+  CE_PROFILE_FUNCTION();
   if (!m_IsRunning)
     return;
 
@@ -2317,10 +2403,11 @@ void Scene::OnComponentAdded<Rigidbody2DComponent>(Entity entity, Rigidbody2DCom
 }
 
 template <>
-void Scene::OnComponentAdded<NameComponent>(Entity entity, NameComponent &component) {}
+void Scene::OnComponentAdded<NameComponent>(Entity entity, NameComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<BoxCollider2DComponent>(Entity entity, BoxCollider2DComponent &component) {
+  CE_PROFILE_FUNCTION();
   if (!m_IsRunning)
     return;
 
@@ -2329,6 +2416,7 @@ void Scene::OnComponentAdded<BoxCollider2DComponent>(Entity entity, BoxCollider2
 
 template <>
 void Scene::OnComponentAdded<CircleCollider2DComponent>(Entity entity, CircleCollider2DComponent &component) {
+  CE_PROFILE_FUNCTION();
   if (!m_IsRunning)
     return;
 
@@ -2337,6 +2425,7 @@ void Scene::OnComponentAdded<CircleCollider2DComponent>(Entity entity, CircleCol
 
 template <>
 void Scene::OnComponentAdded<ScriptComponentContainer>(Entity entity, ScriptComponentContainer &component) {
+  CE_PROFILE_FUNCTION();
   for (auto &sc : component.Scripts)
     sc.Loaded = false;
 
@@ -2347,42 +2436,42 @@ void Scene::OnComponentAdded<ScriptComponentContainer>(Entity entity, ScriptComp
 }
 
 template <>
-void Scene::OnComponentAdded<PrefabLinkComponent>(Entity entity, PrefabLinkComponent &component) {}
+void Scene::OnComponentAdded<PrefabLinkComponent>(Entity entity, PrefabLinkComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<IDComponent>(Entity entity, IDComponent &component) {}
+void Scene::OnComponentAdded<IDComponent>(Entity entity, IDComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<RelationshipComponent>(Entity entity, RelationshipComponent &component) {}
+void Scene::OnComponentAdded<RelationshipComponent>(Entity entity, RelationshipComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<RectTransformComponent>(Entity entity, RectTransformComponent &component) {}
+void Scene::OnComponentAdded<RectTransformComponent>(Entity entity, RectTransformComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<ButtonVisualComponent>(Entity entity, ButtonVisualComponent &component) {}
+void Scene::OnComponentAdded<ButtonVisualComponent>(Entity entity, ButtonVisualComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<PanelComponent>(Entity entity, PanelComponent &component) {}
+void Scene::OnComponentAdded<PanelComponent>(Entity entity, PanelComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<TextComponent>(Entity entity, TextComponent &component) {}
+void Scene::OnComponentAdded<TextComponent>(Entity entity, TextComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<SliderComponent>(Entity entity, SliderComponent &component) {}
+void Scene::OnComponentAdded<SliderComponent>(Entity entity, SliderComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<DropdownComponent>(Entity entity, DropdownComponent &component) {}
+void Scene::OnComponentAdded<DropdownComponent>(Entity entity, DropdownComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<CanvasComponent>(Entity entity, CanvasComponent &component) {}
+void Scene::OnComponentAdded<CanvasComponent>(Entity entity, CanvasComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<CanvasGroupComponent>(Entity entity, CanvasGroupComponent &component) {}
+void Scene::OnComponentAdded<CanvasGroupComponent>(Entity entity, CanvasGroupComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) {}
+void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
-void Scene::OnComponentAdded<EventSystemComponent>(Entity entity, EventSystemComponent &component) {}
+void Scene::OnComponentAdded<EventSystemComponent>(Entity entity, EventSystemComponent &component) { CE_PROFILE_FUNCTION(); }
 
 } // namespace CatEngine

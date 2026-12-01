@@ -72,6 +72,7 @@ bool OrthographicCamera::OnWindowResize(WindowResizeEvent &e) {
 }
 
 bool OrthographicCamera::OnMouseScroll(MouseScrolledEvent &e) {
+  CE_PROFILE_FUNCTION();
   m_ZoomLevel -= e.GetYOffset() / (float)m_Steps;
 
   m_ZoomLevel = std::max(m_ZoomLevel, 0.25f);

@@ -15,6 +15,7 @@ namespace CatEngine {
 
 // The entity in the running scene, or empty (scripts can hold IDs of destroyed objects).
 static Entity UIEntity(UUID id) {
+  CE_PROFILE_FUNCTION();
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
   return scene ? scene->GetEntityByUUID(id) : Entity{};
 }
@@ -22,18 +23,21 @@ static Entity UIEntity(UUID id) {
 // The component, or null when the object is gone or doesn't have it: a missing component
 // reads as defaults and ignores writes instead of asserting.
 template <typename C> static C *UIGet(UUID id) {
+  CE_PROFILE_FUNCTION();
   Entity e = UIEntity(id);
   return e && e.HasComponent<C>() ? &e.GetComponent<C>() : nullptr;
 }
 
 // Flags a runtime change where the component tracks one.
 template <typename C> static void Touch(C *c) {
+  CE_PROFILE_FUNCTION();
   if constexpr (requires { c->RuntimeDirty; })
     if (c)
       c->RuntimeDirty = true;
 }
 
 static void RectTransform_GetAnchorPreset(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -41,6 +45,7 @@ static void RectTransform_GetAnchorPreset(UUID id, int32_t *out) {
 }
 
 static void RectTransform_SetAnchorPreset(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -49,6 +54,7 @@ static void RectTransform_SetAnchorPreset(UUID id, int32_t *in) {
 }
 
 static void RectTransform_GetAnchorMin(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -56,6 +62,7 @@ static void RectTransform_GetAnchorMin(UUID id, glm::vec2 *out) {
 }
 
 static void RectTransform_SetAnchorMin(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -64,6 +71,7 @@ static void RectTransform_SetAnchorMin(UUID id, glm::vec2 *in) {
 }
 
 static void RectTransform_GetAnchorMax(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -71,6 +79,7 @@ static void RectTransform_GetAnchorMax(UUID id, glm::vec2 *out) {
 }
 
 static void RectTransform_SetAnchorMax(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -79,6 +88,7 @@ static void RectTransform_SetAnchorMax(UUID id, glm::vec2 *in) {
 }
 
 static void RectTransform_GetPivot(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -86,6 +96,7 @@ static void RectTransform_GetPivot(UUID id, glm::vec2 *out) {
 }
 
 static void RectTransform_SetPivot(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -94,6 +105,7 @@ static void RectTransform_SetPivot(UUID id, glm::vec2 *in) {
 }
 
 static void RectTransform_GetPosition(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -101,6 +113,7 @@ static void RectTransform_GetPosition(UUID id, glm::vec2 *out) {
 }
 
 static void RectTransform_SetPosition(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -109,6 +122,7 @@ static void RectTransform_SetPosition(UUID id, glm::vec2 *in) {
 }
 
 static void RectTransform_GetSize(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -116,6 +130,7 @@ static void RectTransform_GetSize(UUID id, glm::vec2 *out) {
 }
 
 static void RectTransform_SetSize(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -124,6 +139,7 @@ static void RectTransform_SetSize(UUID id, glm::vec2 *in) {
 }
 
 static void RectTransform_GetRotation(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -131,6 +147,7 @@ static void RectTransform_GetRotation(UUID id, float *out) {
 }
 
 static void RectTransform_SetRotation(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<RectTransformComponent>(id);
   if (!c)
     return;
@@ -139,6 +156,7 @@ static void RectTransform_SetRotation(UUID id, float *in) {
 }
 
 static void Canvas_GetRenderMode(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -146,6 +164,7 @@ static void Canvas_GetRenderMode(UUID id, int32_t *out) {
 }
 
 static void Canvas_SetRenderMode(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -154,6 +173,7 @@ static void Canvas_SetRenderMode(UUID id, int32_t *in) {
 }
 
 static void Canvas_GetSortOrder(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -161,6 +181,7 @@ static void Canvas_GetSortOrder(UUID id, int32_t *out) {
 }
 
 static void Canvas_SetSortOrder(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -169,6 +190,7 @@ static void Canvas_SetSortOrder(UUID id, int32_t *in) {
 }
 
 static void Canvas_GetRenderCamera(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -176,6 +198,7 @@ static void Canvas_GetRenderCamera(UUID id, uint64_t *out) {
 }
 
 static void Canvas_SetRenderCamera(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -184,6 +207,7 @@ static void Canvas_SetRenderCamera(UUID id, uint64_t *in) {
 }
 
 static void Canvas_GetWorldSize(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -191,6 +215,7 @@ static void Canvas_GetWorldSize(UUID id, glm::vec2 *out) {
 }
 
 static void Canvas_SetWorldSize(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -199,6 +224,7 @@ static void Canvas_SetWorldSize(UUID id, glm::vec2 *in) {
 }
 
 static void Canvas_GetPixelsPerUnit(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -206,6 +232,7 @@ static void Canvas_GetPixelsPerUnit(UUID id, float *out) {
 }
 
 static void Canvas_SetPixelsPerUnit(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -214,6 +241,7 @@ static void Canvas_SetPixelsPerUnit(UUID id, float *in) {
 }
 
 static void Canvas_GetScaleMode(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -221,6 +249,7 @@ static void Canvas_GetScaleMode(UUID id, int32_t *out) {
 }
 
 static void Canvas_SetScaleMode(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -229,6 +258,7 @@ static void Canvas_SetScaleMode(UUID id, int32_t *in) {
 }
 
 static void Canvas_GetScaleFactor(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -236,6 +266,7 @@ static void Canvas_GetScaleFactor(UUID id, float *out) {
 }
 
 static void Canvas_SetScaleFactor(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -244,6 +275,7 @@ static void Canvas_SetScaleFactor(UUID id, float *in) {
 }
 
 static void Canvas_GetReferenceResolution(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -251,6 +283,7 @@ static void Canvas_GetReferenceResolution(UUID id, glm::vec2 *out) {
 }
 
 static void Canvas_SetReferenceResolution(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -259,6 +292,7 @@ static void Canvas_SetReferenceResolution(UUID id, glm::vec2 *in) {
 }
 
 static void Canvas_GetScreenMatchMode(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -266,6 +300,7 @@ static void Canvas_GetScreenMatchMode(UUID id, int32_t *out) {
 }
 
 static void Canvas_SetScreenMatchMode(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -274,6 +309,7 @@ static void Canvas_SetScreenMatchMode(UUID id, int32_t *in) {
 }
 
 static void Canvas_GetMatchWidthOrHeight(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -281,6 +317,7 @@ static void Canvas_GetMatchWidthOrHeight(UUID id, float *out) {
 }
 
 static void Canvas_SetMatchWidthOrHeight(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasComponent>(id);
   if (!c)
     return;
@@ -289,6 +326,7 @@ static void Canvas_SetMatchWidthOrHeight(UUID id, float *in) {
 }
 
 static void CanvasGroup_GetAlpha(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -296,6 +334,7 @@ static void CanvasGroup_GetAlpha(UUID id, float *out) {
 }
 
 static void CanvasGroup_SetAlpha(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -304,6 +343,7 @@ static void CanvasGroup_SetAlpha(UUID id, float *in) {
 }
 
 static void CanvasGroup_GetInteractable(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -311,6 +351,7 @@ static void CanvasGroup_GetInteractable(UUID id, bool *out) {
 }
 
 static void CanvasGroup_SetInteractable(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -319,6 +360,7 @@ static void CanvasGroup_SetInteractable(UUID id, bool *in) {
 }
 
 static void CanvasGroup_GetBlocksRaycasts(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -326,6 +368,7 @@ static void CanvasGroup_GetBlocksRaycasts(UUID id, bool *out) {
 }
 
 static void CanvasGroup_SetBlocksRaycasts(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -334,6 +377,7 @@ static void CanvasGroup_SetBlocksRaycasts(UUID id, bool *in) {
 }
 
 static void CanvasGroup_GetIgnoreParentGroups(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -341,6 +385,7 @@ static void CanvasGroup_GetIgnoreParentGroups(UUID id, bool *out) {
 }
 
 static void CanvasGroup_SetIgnoreParentGroups(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
   if (!c)
     return;
@@ -349,6 +394,7 @@ static void CanvasGroup_SetIgnoreParentGroups(UUID id, bool *in) {
 }
 
 static void Panel_GetColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<PanelComponent>(id);
   if (!c)
     return;
@@ -356,6 +402,7 @@ static void Panel_GetColor(UUID id, glm::vec4 *out) {
 }
 
 static void Panel_SetColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<PanelComponent>(id);
   if (!c)
     return;
@@ -364,6 +411,7 @@ static void Panel_SetColor(UUID id, glm::vec4 *in) {
 }
 
 static void Panel_GetTexture(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<PanelComponent>(id);
   if (!c)
     return;
@@ -371,6 +419,7 @@ static void Panel_GetTexture(UUID id, uint64_t *out) {
 }
 
 static void Panel_SetTexture(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<PanelComponent>(id);
   if (!c)
     return;
@@ -379,6 +428,7 @@ static void Panel_SetTexture(UUID id, uint64_t *in) {
 }
 
 static void Panel_GetRaycastTarget(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<PanelComponent>(id);
   if (!c)
     return;
@@ -386,6 +436,7 @@ static void Panel_GetRaycastTarget(UUID id, bool *out) {
 }
 
 static void Panel_SetRaycastTarget(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<PanelComponent>(id);
   if (!c)
     return;
@@ -394,11 +445,13 @@ static void Panel_SetRaycastTarget(UUID id, bool *in) {
 }
 
 static const char *Text_GetText(UUID id) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   return c ? c->Text.c_str() : "";
 }
 
 static void Text_SetText(UUID id, const char *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -407,6 +460,7 @@ static void Text_SetText(UUID id, const char *in) {
 }
 
 static void Text_GetFont(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -414,6 +468,7 @@ static void Text_GetFont(UUID id, uint64_t *out) {
 }
 
 static void Text_SetFont(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -422,6 +477,7 @@ static void Text_SetFont(UUID id, uint64_t *in) {
 }
 
 static void Text_GetFontSize(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -429,6 +485,7 @@ static void Text_GetFontSize(UUID id, float *out) {
 }
 
 static void Text_SetFontSize(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -437,6 +494,7 @@ static void Text_SetFontSize(UUID id, float *in) {
 }
 
 static void Text_GetAutoSize(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -444,6 +502,7 @@ static void Text_GetAutoSize(UUID id, bool *out) {
 }
 
 static void Text_SetAutoSize(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -452,6 +511,7 @@ static void Text_SetAutoSize(UUID id, bool *in) {
 }
 
 static void Text_GetMinFontSize(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -459,6 +519,7 @@ static void Text_GetMinFontSize(UUID id, float *out) {
 }
 
 static void Text_SetMinFontSize(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -467,6 +528,7 @@ static void Text_SetMinFontSize(UUID id, float *in) {
 }
 
 static void Text_GetMaxFontSize(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -474,6 +536,7 @@ static void Text_GetMaxFontSize(UUID id, float *out) {
 }
 
 static void Text_SetMaxFontSize(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -482,6 +545,7 @@ static void Text_SetMaxFontSize(UUID id, float *in) {
 }
 
 static void Text_GetColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -489,6 +553,7 @@ static void Text_GetColor(UUID id, glm::vec4 *out) {
 }
 
 static void Text_SetColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -497,6 +562,7 @@ static void Text_SetColor(UUID id, glm::vec4 *in) {
 }
 
 static void Text_GetAlignment(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -504,6 +570,7 @@ static void Text_GetAlignment(UUID id, int32_t *out) {
 }
 
 static void Text_SetAlignment(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -512,6 +579,7 @@ static void Text_SetAlignment(UUID id, int32_t *in) {
 }
 
 static void Text_GetVerticalAlignment(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -519,6 +587,7 @@ static void Text_GetVerticalAlignment(UUID id, int32_t *out) {
 }
 
 static void Text_SetVerticalAlignment(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -527,6 +596,7 @@ static void Text_SetVerticalAlignment(UUID id, int32_t *in) {
 }
 
 static void Text_GetWrap(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -534,6 +604,7 @@ static void Text_GetWrap(UUID id, bool *out) {
 }
 
 static void Text_SetWrap(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -542,6 +613,7 @@ static void Text_SetWrap(UUID id, bool *in) {
 }
 
 static void Text_GetLineSpacing(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -549,6 +621,7 @@ static void Text_GetLineSpacing(UUID id, float *out) {
 }
 
 static void Text_SetLineSpacing(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -557,6 +630,7 @@ static void Text_SetLineSpacing(UUID id, float *in) {
 }
 
 static void Text_GetCharacterSpacing(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -564,6 +638,7 @@ static void Text_GetCharacterSpacing(UUID id, float *out) {
 }
 
 static void Text_SetCharacterSpacing(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -572,6 +647,7 @@ static void Text_SetCharacterSpacing(UUID id, float *in) {
 }
 
 static void Text_GetRaycastTarget(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -579,6 +655,7 @@ static void Text_GetRaycastTarget(UUID id, bool *out) {
 }
 
 static void Text_SetRaycastTarget(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<TextComponent>(id);
   if (!c)
     return;
@@ -587,6 +664,7 @@ static void Text_SetRaycastTarget(UUID id, bool *in) {
 }
 
 static void Slider_GetMinValue(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -594,6 +672,7 @@ static void Slider_GetMinValue(UUID id, float *out) {
 }
 
 static void Slider_SetMinValue(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -603,6 +682,7 @@ static void Slider_SetMinValue(UUID id, float *in) {
 }
 
 static void Slider_GetMaxValue(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -610,6 +690,7 @@ static void Slider_GetMaxValue(UUID id, float *out) {
 }
 
 static void Slider_SetMaxValue(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -619,6 +700,7 @@ static void Slider_SetMaxValue(UUID id, float *in) {
 }
 
 static void Slider_GetValue(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -626,6 +708,7 @@ static void Slider_GetValue(UUID id, float *out) {
 }
 
 static void Slider_SetValue(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -634,6 +717,7 @@ static void Slider_SetValue(UUID id, float *in) {
 }
 
 static void Slider_GetNormalizedValue(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -641,6 +725,7 @@ static void Slider_GetNormalizedValue(UUID id, float *out) {
 }
 
 static void Slider_SetNormalizedValue(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -649,6 +734,7 @@ static void Slider_SetNormalizedValue(UUID id, float *in) {
 }
 
 static void Slider_GetWholeNumbers(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -656,6 +742,7 @@ static void Slider_GetWholeNumbers(UUID id, bool *out) {
 }
 
 static void Slider_SetWholeNumbers(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -665,6 +752,7 @@ static void Slider_SetWholeNumbers(UUID id, bool *in) {
 }
 
 static void Slider_GetDirection(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -672,6 +760,7 @@ static void Slider_GetDirection(UUID id, int32_t *out) {
 }
 
 static void Slider_SetDirection(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SliderComponent>(id);
   if (!c)
     return;
@@ -680,6 +769,7 @@ static void Slider_SetDirection(UUID id, int32_t *in) {
 }
 
 static void Dropdown_GetValue(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -687,6 +777,7 @@ static void Dropdown_GetValue(UUID id, int32_t *out) {
 }
 
 static void Dropdown_SetValue(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -695,6 +786,7 @@ static void Dropdown_SetValue(UUID id, int32_t *in) {
 }
 
 static void Dropdown_GetItemHeight(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -702,6 +794,7 @@ static void Dropdown_GetItemHeight(UUID id, float *out) {
 }
 
 static void Dropdown_SetItemHeight(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -710,6 +803,7 @@ static void Dropdown_SetItemHeight(UUID id, float *in) {
 }
 
 static void Dropdown_GetFontSize(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -717,6 +811,7 @@ static void Dropdown_GetFontSize(UUID id, float *out) {
 }
 
 static void Dropdown_SetFontSize(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -725,6 +820,7 @@ static void Dropdown_SetFontSize(UUID id, float *in) {
 }
 
 static void Dropdown_GetTextPadding(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -732,6 +828,7 @@ static void Dropdown_GetTextPadding(UUID id, float *out) {
 }
 
 static void Dropdown_SetTextPadding(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -740,6 +837,7 @@ static void Dropdown_SetTextPadding(UUID id, float *in) {
 }
 
 static void Dropdown_GetFont(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -747,6 +845,7 @@ static void Dropdown_GetFont(UUID id, uint64_t *out) {
 }
 
 static void Dropdown_SetFont(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -755,6 +854,7 @@ static void Dropdown_SetFont(UUID id, uint64_t *in) {
 }
 
 static void Dropdown_GetListColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -762,6 +862,7 @@ static void Dropdown_GetListColor(UUID id, glm::vec4 *out) {
 }
 
 static void Dropdown_SetListColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -770,6 +871,7 @@ static void Dropdown_SetListColor(UUID id, glm::vec4 *in) {
 }
 
 static void Dropdown_GetItemHighlightColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -777,6 +879,7 @@ static void Dropdown_GetItemHighlightColor(UUID id, glm::vec4 *out) {
 }
 
 static void Dropdown_SetItemHighlightColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -785,6 +888,7 @@ static void Dropdown_SetItemHighlightColor(UUID id, glm::vec4 *in) {
 }
 
 static void Dropdown_GetItemSelectedColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -792,6 +896,7 @@ static void Dropdown_GetItemSelectedColor(UUID id, glm::vec4 *out) {
 }
 
 static void Dropdown_SetItemSelectedColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -800,6 +905,7 @@ static void Dropdown_SetItemSelectedColor(UUID id, glm::vec4 *in) {
 }
 
 static void Dropdown_GetTextColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -807,6 +913,7 @@ static void Dropdown_GetTextColor(UUID id, glm::vec4 *out) {
 }
 
 static void Dropdown_SetTextColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c)
     return;
@@ -815,6 +922,7 @@ static void Dropdown_SetTextColor(UUID id, glm::vec4 *in) {
 }
 
 static void Button_GetColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<ButtonVisualComponent>(id);
   if (!c)
     return;
@@ -822,6 +930,7 @@ static void Button_GetColor(UUID id, glm::vec4 *out) {
 }
 
 static void Button_SetColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<ButtonVisualComponent>(id);
   if (!c)
     return;
@@ -830,6 +939,7 @@ static void Button_SetColor(UUID id, glm::vec4 *in) {
 }
 
 static void Button_GetTexture(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<ButtonVisualComponent>(id);
   if (!c)
     return;
@@ -837,6 +947,7 @@ static void Button_GetTexture(UUID id, uint64_t *out) {
 }
 
 static void Button_SetTexture(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<ButtonVisualComponent>(id);
   if (!c)
     return;
@@ -845,6 +956,7 @@ static void Button_SetTexture(UUID id, uint64_t *in) {
 }
 
 static void Button_GetRaycastTarget(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<ButtonVisualComponent>(id);
   if (!c)
     return;
@@ -852,6 +964,7 @@ static void Button_GetRaycastTarget(UUID id, bool *out) {
 }
 
 static void Button_SetRaycastTarget(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<ButtonVisualComponent>(id);
   if (!c)
     return;
@@ -860,6 +973,7 @@ static void Button_SetRaycastTarget(UUID id, bool *in) {
 }
 
 static void Selectable_GetInteractable(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -867,6 +981,7 @@ static void Selectable_GetInteractable(UUID id, bool *out) {
 }
 
 static void Selectable_SetInteractable(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -875,6 +990,7 @@ static void Selectable_SetInteractable(UUID id, bool *in) {
 }
 
 static void Selectable_GetNavigable(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -882,6 +998,7 @@ static void Selectable_GetNavigable(UUID id, bool *out) {
 }
 
 static void Selectable_SetNavigable(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -890,6 +1007,7 @@ static void Selectable_SetNavigable(UUID id, bool *in) {
 }
 
 static void Selectable_GetDraggable(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -897,6 +1015,7 @@ static void Selectable_GetDraggable(UUID id, bool *out) {
 }
 
 static void Selectable_SetDraggable(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -905,6 +1024,7 @@ static void Selectable_SetDraggable(UUID id, bool *in) {
 }
 
 static void Selectable_GetTransition(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -912,6 +1032,7 @@ static void Selectable_GetTransition(UUID id, int32_t *out) {
 }
 
 static void Selectable_SetTransition(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -920,6 +1041,7 @@ static void Selectable_SetTransition(UUID id, int32_t *in) {
 }
 
 static void Selectable_GetNormalTint(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -927,6 +1049,7 @@ static void Selectable_GetNormalTint(UUID id, glm::vec4 *out) {
 }
 
 static void Selectable_SetNormalTint(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -935,6 +1058,7 @@ static void Selectable_SetNormalTint(UUID id, glm::vec4 *in) {
 }
 
 static void Selectable_GetHighlightedTint(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -942,6 +1066,7 @@ static void Selectable_GetHighlightedTint(UUID id, glm::vec4 *out) {
 }
 
 static void Selectable_SetHighlightedTint(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -950,6 +1075,7 @@ static void Selectable_SetHighlightedTint(UUID id, glm::vec4 *in) {
 }
 
 static void Selectable_GetPressedTint(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -957,6 +1083,7 @@ static void Selectable_GetPressedTint(UUID id, glm::vec4 *out) {
 }
 
 static void Selectable_SetPressedTint(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -965,6 +1092,7 @@ static void Selectable_SetPressedTint(UUID id, glm::vec4 *in) {
 }
 
 static void Selectable_GetSelectedTint(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -972,6 +1100,7 @@ static void Selectable_GetSelectedTint(UUID id, glm::vec4 *out) {
 }
 
 static void Selectable_SetSelectedTint(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -980,6 +1109,7 @@ static void Selectable_SetSelectedTint(UUID id, glm::vec4 *in) {
 }
 
 static void Selectable_GetDisabledTint(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -987,6 +1117,7 @@ static void Selectable_GetDisabledTint(UUID id, glm::vec4 *out) {
 }
 
 static void Selectable_SetDisabledTint(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -995,6 +1126,7 @@ static void Selectable_SetDisabledTint(UUID id, glm::vec4 *in) {
 }
 
 static void Selectable_GetFadeDuration(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -1002,6 +1134,7 @@ static void Selectable_GetFadeDuration(UUID id, float *out) {
 }
 
 static void Selectable_SetFadeDuration(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -1010,6 +1143,7 @@ static void Selectable_SetFadeDuration(UUID id, float *in) {
 }
 
 static void Selectable_GetTintChildren(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -1017,6 +1151,7 @@ static void Selectable_GetTintChildren(UUID id, bool *out) {
 }
 
 static void Selectable_SetTintChildren(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<SelectableComponent>(id);
   if (!c)
     return;
@@ -1025,6 +1160,7 @@ static void Selectable_SetTintChildren(UUID id, bool *in) {
 }
 
 static void EventSystem_GetPointerInput(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1032,6 +1168,7 @@ static void EventSystem_GetPointerInput(UUID id, bool *out) {
 }
 
 static void EventSystem_SetPointerInput(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1040,6 +1177,7 @@ static void EventSystem_SetPointerInput(UUID id, bool *in) {
 }
 
 static void EventSystem_GetNavigationInput(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1047,6 +1185,7 @@ static void EventSystem_GetNavigationInput(UUID id, bool *out) {
 }
 
 static void EventSystem_SetNavigationInput(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1055,6 +1194,7 @@ static void EventSystem_SetNavigationInput(UUID id, bool *in) {
 }
 
 static void EventSystem_GetDeselectOnEmptyClick(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1062,6 +1202,7 @@ static void EventSystem_GetDeselectOnEmptyClick(UUID id, bool *out) {
 }
 
 static void EventSystem_SetDeselectOnEmptyClick(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1070,6 +1211,7 @@ static void EventSystem_SetDeselectOnEmptyClick(UUID id, bool *in) {
 }
 
 static void EventSystem_GetDragThreshold(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1077,6 +1219,7 @@ static void EventSystem_GetDragThreshold(UUID id, float *out) {
 }
 
 static void EventSystem_SetDragThreshold(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1085,6 +1228,7 @@ static void EventSystem_SetDragThreshold(UUID id, float *in) {
 }
 
 static void EventSystem_GetDoubleClickTime(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1092,6 +1236,7 @@ static void EventSystem_GetDoubleClickTime(UUID id, float *out) {
 }
 
 static void EventSystem_SetDoubleClickTime(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1100,6 +1245,7 @@ static void EventSystem_SetDoubleClickTime(UUID id, float *in) {
 }
 
 static void EventSystem_GetFirstSelected(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1107,6 +1253,7 @@ static void EventSystem_GetFirstSelected(UUID id, uint64_t *out) {
 }
 
 static void EventSystem_SetFirstSelected(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<EventSystemComponent>(id);
   if (!c)
     return;
@@ -1115,17 +1262,20 @@ static void EventSystem_SetFirstSelected(UUID id, uint64_t *in) {
 }
 
 static void Button_Click(UUID id) {
+  CE_PROFILE_FUNCTION();
   Entity e = UIEntity(id);
   if (e && e.HasComponent<ButtonVisualComponent>())
     UIEvents::Invoke(e, e.GetComponent<ButtonVisualComponent>().Events[(size_t)UIButtonEvent::OnClick]);
 }
 
 static void Dropdown_GetOptionCount(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   *out = c ? (int32_t)c->Options.size() : 0;
 }
 
 static const char * Dropdown_GetOption(UUID id, int32_t index) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c || index < 0 || index >= (int32_t)c->Options.size())
     return "";
@@ -1133,6 +1283,7 @@ static const char * Dropdown_GetOption(UUID id, int32_t index) {
 }
 
 static void Dropdown_SetOption(UUID id, int32_t index, const char *text) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (c && index >= 0 && index < (int32_t)c->Options.size())
     c->Options[index] = text ? text : "";
@@ -1140,6 +1291,7 @@ static void Dropdown_SetOption(UUID id, int32_t index, const char *text) {
 }
 
 static void Dropdown_AddOption(UUID id, const char *text) {
+  CE_PROFILE_FUNCTION();
   if (auto *c = UIGet<DropdownComponent>(id)) {
     c->Options.push_back(text ? text : "");
     Touch(c);
@@ -1147,6 +1299,7 @@ static void Dropdown_AddOption(UUID id, const char *text) {
 }
 
 static void Dropdown_RemoveOption(UUID id, int32_t index) {
+  CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
   if (!c || index < 0 || index >= (int32_t)c->Options.size())
     return;
@@ -1156,6 +1309,7 @@ static void Dropdown_RemoveOption(UUID id, int32_t index) {
 }
 
 static void Dropdown_ClearOptions(UUID id) {
+  CE_PROFILE_FUNCTION();
   if (auto *c = UIGet<DropdownComponent>(id)) {
     c->Options.clear();
     c->Value = 0;
@@ -1164,6 +1318,7 @@ static void Dropdown_ClearOptions(UUID id) {
 }
 
 static bool Object_IsActive(UUID id) {
+  CE_PROFILE_FUNCTION();
   Entity e = UIEntity(id);
   if (!e || !e.HasComponent<ObjectStateComponent>())
     return e;
@@ -1172,21 +1327,25 @@ static bool Object_IsActive(UUID id) {
 }
 
 static bool Object_IsActiveSelf(UUID id) {
+  CE_PROFILE_FUNCTION();
   Entity e = UIEntity(id);
   return e && (!e.HasComponent<ObjectStateComponent>() || e.GetComponent<ObjectStateComponent>().SelfActive);
 }
 
 static void Object_SetActive(UUID id, bool active) {
+  CE_PROFILE_FUNCTION();
   if (Entity e = UIEntity(id))
     ScriptEngine::GetMutable().GetSceneContext()->SetEntityActive(e, active);
 }
 
 static const char * Object_GetName(UUID id) {
+  CE_PROFILE_FUNCTION();
   Entity e = UIEntity(id);
   return e && e.HasComponent<NameComponent>() ? e.GetComponent<NameComponent>().Name.c_str() : "";
 }
 
 static void Object_SetName(UUID id, const char *name) {
+  CE_PROFILE_FUNCTION();
   Entity e = UIEntity(id);
   if (e && e.HasComponent<NameComponent>())
     e.GetComponent<NameComponent>().Name = name ? name : "";
@@ -1195,6 +1354,7 @@ static void Object_SetName(UUID id, const char *name) {
 #define CE_ADD_UI_INTERNAL_CALL(Name) Capybara::Capybara::AddInternalCall(#Name, (void *)&Name)
 
 void ScriptGlue::RegisterUIFunctions() {
+  CE_PROFILE_FUNCTION();
   CE_ADD_UI_INTERNAL_CALL(RectTransform_GetAnchorPreset);
   CE_ADD_UI_INTERNAL_CALL(RectTransform_SetAnchorPreset);
   CE_ADD_UI_INTERNAL_CALL(RectTransform_GetAnchorMin);

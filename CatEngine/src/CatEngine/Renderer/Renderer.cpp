@@ -29,7 +29,7 @@ void Renderer::BeginScene(OrthographicCamera &camera) {
   CE_PROFILE_FUNCTION();
   s_SceneData->ViewProjectionMatrix = camera.GetViewProjectionMatrix();
 }
-void Renderer::EndScene() {}
+void Renderer::EndScene() { CE_PROFILE_FUNCTION(); }
 
 void Renderer::Submit(const Ref<Shader> &shader,
                       const Ref<VertexArray> &vertexArray,

@@ -15,11 +15,12 @@ namespace {
 // Serializing normally clears every component's EditDirty marker; snapshots mustn't.
 struct KeepEditFlags {
   bool Saved = SceneSerializer::s_ClearEditFlags;
-  KeepEditFlags() { SceneSerializer::s_ClearEditFlags = false; }
-  ~KeepEditFlags() { SceneSerializer::s_ClearEditFlags = Saved; }
+  KeepEditFlags() { CE_PROFILE_FUNCTION(); SceneSerializer::s_ClearEditFlags = false; }
+  ~KeepEditFlags() { CE_PROFILE_FUNCTION(); SceneSerializer::s_ClearEditFlags = Saved; }
 };
 
 std::string Emit(const YAML::Node &node) {
+  CE_PROFILE_FUNCTION();
   YAML::Emitter out;
   out << node;
   return out.c_str();
@@ -28,6 +29,7 @@ std::string Emit(const YAML::Node &node) {
 } // namespace
 
 std::string Capture(Entity e) {
+  CE_PROFILE_FUNCTION();
   KeepEditFlags keep;
   YAML::Emitter out;
   SceneSerializer::SerializeEntity(out, e, /*includeChildren*/ false);
@@ -35,6 +37,7 @@ std::string Capture(Entity e) {
 }
 
 void Restore(const Ref<Scene> &scene, const std::vector<std::pair<UUID, std::string>> &records) {
+  CE_PROFILE_FUNCTION();
   // 1. Remove every named entity as it is now.
   for (const auto &[id, yaml] : records)
     scene->DestroyEntityRaw(id);
@@ -79,6 +82,7 @@ void Restore(const Ref<Scene> &scene, const std::vector<std::pair<UUID, std::str
 }
 
 Entity CloneSubtree(const Ref<Scene> &scene, Entity source, UUID parent, const std::string &nameSuffix) {
+  CE_PROFILE_FUNCTION();
   if (!source)
     return {};
   YAML::Node root;
@@ -138,6 +142,7 @@ Entity CloneSubtree(const Ref<Scene> &scene, Entity source, UUID parent, const s
 
 void PropagateEdits(const Ref<Scene> &scene, const std::string &before, const std::string &after,
                     const std::vector<UUID> &others) {
+  CE_PROFILE_FUNCTION();
   if (before == after || others.empty())
     return;
   // Structure and identity are per entity; never copied across.

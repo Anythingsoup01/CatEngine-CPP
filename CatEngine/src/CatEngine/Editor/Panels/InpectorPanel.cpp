@@ -32,6 +32,7 @@ namespace CatEngine {
 
 // Texture2D handle field: shows the asset name, accepts dragged assets, has a clear button.
 static bool DrawTextureHandleField(const char *label, AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
 
   bool changed = false;
@@ -96,12 +97,14 @@ static bool DrawTextureHandleField(const char *label, AssetHandle &handle) {
 
 template <typename T>
 T &EnsureComponent(Entity e) {
+  CE_PROFILE_FUNCTION();
   return e.HasComponent<T>() ? e.GetComponent<T>() : e.AddComponent<T>();
 }
 
 // Existing RectTransforms are never touched. A new one optionally starts out
 // stretched to fill its parent, like the Create UI menu items do.
 RectTransformComponent &EnsureRectTransform(Entity e, bool stretch) {
+  CE_PROFILE_FUNCTION();
   if (e.HasComponent<RectTransformComponent>())
     return e.GetComponent<RectTransformComponent>();
 
@@ -118,6 +121,7 @@ RectTransformComponent &EnsureRectTransform(Entity e, bool stretch) {
 // Adds T plus everything it needs to work.
 template <typename T>
 void AddComponentWithDependencies(Entity e) {
+  CE_PROFILE_FUNCTION();
   if constexpr (std::is_same_v<T, CanvasComponent> ||
                 std::is_same_v<T, CanvasGroupComponent> ||
                 std::is_same_v<T, PanelComponent>) {
@@ -140,20 +144,23 @@ void AddComponentWithDependencies(Entity e) {
   EnsureComponent<T>(e);
 }
 
-InspectorPanel::InspectorPanel() { s_Inspectors.push_back(this); }
+InspectorPanel::InspectorPanel() { CE_PROFILE_FUNCTION(); s_Inspectors.push_back(this); }
 
-InspectorPanel::InspectorPanel(const Ref<Scene> &context) : m_Context(context) { s_Inspectors.push_back(this); }
+InspectorPanel::InspectorPanel(const Ref<Scene> &context) : m_Context(context) { CE_PROFILE_FUNCTION(); s_Inspectors.push_back(this); }
 
 InspectorPanel::~InspectorPanel() {
+  CE_PROFILE_FUNCTION();
   s_Inspectors.erase(std::remove(s_Inspectors.begin(), s_Inspectors.end(), this), s_Inspectors.end());
 }
 
 void InspectorPanel::SetWindowName(const std::string &name, bool closable) {
+  CE_PROFILE_FUNCTION();
   m_WindowName = name;
   m_Closable = closable;
 }
 
 void InspectorPanel::SaveState(YAML::Emitter &out) const {
+  CE_PROFILE_FUNCTION();
   out << YAML::Key << "Locked" << YAML::Value << m_ViewLocked;
   out << YAML::Key << "LockedEntity" << YAML::Value << (m_ViewLocked ? m_LockedEntity : UUID(0));
   out << YAML::Key << "LockedAsset" << YAML::Value << (m_ViewLocked ? m_AssetSelection : AssetHandle(0));
@@ -161,6 +168,7 @@ void InspectorPanel::SaveState(YAML::Emitter &out) const {
 }
 
 void InspectorPanel::LoadState(const YAML::Node &state) {
+  CE_PROFILE_FUNCTION();
   m_DebugView = state["DebugView"].as<bool>(false);
   m_ViewLocked = state["Locked"].as<bool>(false);
   m_LockedEntity = m_ViewLocked ? state["LockedEntity"].as<UUID>(UUID(0)) : UUID(0);
@@ -169,6 +177,7 @@ void InspectorPanel::LoadState(const YAML::Node &state) {
 }
 
 void InspectorPanel::SetSceneContext(const Ref<Scene> &context) {
+  CE_PROFILE_FUNCTION();
   m_EntitySelection = {};
   m_Context = context;
   // A locked inspector looks for its entity in the new scene (shown as missing if it isn't there).
@@ -177,6 +186,7 @@ void InspectorPanel::SetSceneContext(const Ref<Scene> &context) {
 }
 
 void InspectorPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   const bool visible = ImGui::Begin(m_WindowName.c_str(), m_Closable ? &isOpen : nullptr);
   if (!visible) {
     ImGui::End();
@@ -286,29 +296,34 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
 }
 
 void InspectorPanel::UpdateEntitySelection() {
+  CE_PROFILE_FUNCTION();
   for (InspectorPanel *inspector : s_Inspectors)
     if (!inspector->m_ViewLocked)
       inspector->ShowSelection();
 }
 
 void InspectorPanel::ShowSelection() {
+  CE_PROFILE_FUNCTION();
   auto sceneHierarchy = PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
   m_EntitySelection = sceneHierarchy->GetSelectedEntity();
   m_AssetSelection = 0;
 }
 
 void InspectorPanel::SetAssetSelectionContext(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   for (InspectorPanel *inspector : s_Inspectors)
     if (!inspector->m_ViewLocked)
       inspector->ShowAsset(handle);
 }
 
 void InspectorPanel::ShowAsset(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   m_EntitySelection = {};
   m_AssetSelection = handle;
 }
 
 void InspectorPanel::DrawHeaderButtons() {
+  CE_PROFILE_FUNCTION();
   // Top right, over the window's first line: [D] [lock].
   const float size = ImGui::GetFrameHeight();
   const float spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -326,7 +341,7 @@ void InspectorPanel::DrawHeaderButtons() {
   Ref<Texture2D> icon = IconManager::GetIcon(m_ViewLocked ? "AssetLock-Locked" : "AssetLock-Unlocked");
   bool toggled = false;
   if (icon)
-    toggled = ImGuiDraw::IconButton("##InspectorLock", (ImTextureID)(uint64_t)icon->GetRendererID(), size, {0, 1}, {1, 0},
+    toggled = ImGuiDraw::IconButton("##InspectorLock", (ImTextureID)(uint64_t)icon->GetImGuiTextureID(), size, {0, 1}, {1, 0},
                                     m_ViewLocked ? EditorTheme::Text : EditorTheme::TextLabel);
   else
     toggled = ImGui::Button(m_ViewLocked ? "L##Lock" : "U##Lock", ImVec2(size, size));
@@ -344,6 +359,7 @@ void InspectorPanel::DrawHeaderButtons() {
 }
 
 void InspectorPanel::DrawDebugInfo(Entity entity) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return;
   ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
@@ -394,6 +410,7 @@ void InspectorPanel::DrawDebugInfo(Entity entity) {
 }
 
 void DrawEntityOverrideTreeRecursive(Scene *scene, Entity current, bool isRoot, const std::unordered_map<UUID, std::vector<std::string>> &dirtyMap) {
+  CE_PROFILE_FUNCTION();
   if (!scene || !current)
     return;
 
@@ -458,6 +475,7 @@ void DrawEntityOverrideTreeRecursive(Scene *scene, Entity current, bool isRoot, 
 }
 
 void InspectorPanel::DrawComponents(Entity selection, bool locked) {
+  CE_PROFILE_FUNCTION();
   auto &stateComponent = selection.GetComponent<ObjectStateComponent>();
   auto &nameComponent = selection.GetComponent<NameComponent>();
   auto &tagComponent = selection.GetComponent<TagComponent>();
@@ -702,6 +720,7 @@ void InspectorPanel::DrawComponents(Entity selection, bool locked) {
 }
 
 void InspectorPanel::DrawAsset(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   // A locked (or restored) asset may have been deleted, or be from another project.
   const Ref<Asset> asset = assetManager->IsAssetHandleValid(handle) ? assetManager->GetAsset(handle) : nullptr;
@@ -756,6 +775,7 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
 }
 
 void InspectorPanel::DrawSceneAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   Ref<Scene> sceneAsset = (Ref<Scene> &)asset;
 
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
@@ -827,6 +847,7 @@ void InspectorPanel::DrawSceneAsset(const Ref<Asset> &asset, const AssetHandle &
 }
 
 void InspectorPanel::DrawTexture2DAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   static std::vector<const char *> s_TextureFormats = {
     "R8",
     "RGB8",
@@ -930,7 +951,7 @@ void InspectorPanel::DrawTexture2DAsset(const Ref<Asset> &asset, const AssetHand
       if (cursorX > ImGui::GetCursorPosX()) {
         ImGui::SetCursorPosX(cursorX);
       }
-      ImGui::Image((ImTextureID)(uint64_t)(textureAsset->GetRendererID()), imageSize, {0,1}, {1,0});
+      ImGui::Image((ImTextureID)(uint64_t)(textureAsset->GetImGuiTextureID()), imageSize, {0,1}, {1,0});
     }
   }
 
@@ -981,6 +1002,7 @@ void InspectorPanel::DrawTexture2DAsset(const Ref<Asset> &asset, const AssetHand
 }
 
 void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   Ref<TextureAtlas> atlas = std::static_pointer_cast<TextureAtlas>(asset);
   if (!atlas)
     return;
@@ -1050,7 +1072,7 @@ void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetH
     if (cursorX > ImGui::GetCursorPosX())
       ImGui::SetCursorPosX(cursorX);
 
-    ImGui::Image((ImTextureID)(uint64_t)texture->GetRendererID(), imageSize, {0, 1}, {1, 0});
+    ImGui::Image((ImTextureID)(uint64_t)texture->GetImGuiTextureID(), imageSize, {0, 1}, {1, 0});
 
     const ImVec2 min = ImGui::GetItemRectMin();
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -1135,6 +1157,7 @@ void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetH
 }
 
 void InspectorPanel::DrawPrefabAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   Ref<Prefab> prefabAsset = (Ref<Prefab> &)asset;
 
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
@@ -1208,6 +1231,7 @@ void InspectorPanel::DrawPrefabAsset(const Ref<Asset> &asset, const AssetHandle 
 // Draws a line of text with a font's own glyphs, so the preview is exactly what the bake produced.
 // Returns the height used.
 static float DrawFontSample(const Font &font, const std::string &text, float drawnSize, ImU32 color) {
+  CE_PROFILE_FUNCTION();
   const Ref<Texture2D> &atlas = font.GetAtlasTexture();
   if (!atlas)
     return 0.0f;
@@ -1217,7 +1241,7 @@ static float DrawFontSample(const Font &font, const std::string &text, float dra
   const float availWidth = ImGui::GetContentRegionAvail().x;
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImDrawList *dl = ImGui::GetWindowDrawList();
-  const ImTextureID tex = (ImTextureID)(uint64_t)atlas->GetRendererID();
+  const ImTextureID tex = (ImTextureID)(uint64_t)atlas->GetImGuiTextureID();
 
   float penX = origin.x;
   float baseline = origin.y + font.GetAscent() * scale;
@@ -1253,6 +1277,7 @@ static float DrawFontSample(const Font &font, const std::string &text, float dra
 }
 
 void InspectorPanel::DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   static std::vector<const char *> s_Charsets = {
     "Basic Latin", "Latin-1", "Latin Extended", "Greek", "Cyrillic",
   };
@@ -1356,7 +1381,7 @@ void InspectorPanel::DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &h
       if (cursorX > ImGui::GetCursorPosX())
         ImGui::SetCursorPosX(cursorX);
 
-      ImGui::ImageWithBg((ImTextureID)(uint64_t)atlas->GetRendererID(), imageSize, {0, 1}, {1, 0},
+      ImGui::ImageWithBg((ImTextureID)(uint64_t)atlas->GetImGuiTextureID(), imageSize, {0, 1}, {1, 0},
                          ImGui::ColorConvertU32ToFloat4(backdrop), ImGui::ColorConvertU32ToFloat4(ink));
       ImGui::TreePop();
     }
@@ -1414,6 +1439,7 @@ void InspectorPanel::DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &h
 
 template <typename T>
 void InspectorPanel::DisplayAddComponentEntry(const std::string &entryName) {
+  CE_PROFILE_FUNCTION();
   if (!m_EntitySelection.HasComponent<T>()) {
     if (ImGui::MenuItem(entryName.c_str())) {
       AddComponentWithDependencies<T>(m_EntitySelection);
@@ -1425,6 +1451,7 @@ void InspectorPanel::DisplayAddComponentEntry(const std::string &entryName) {
 template <typename T, typename O>
 void InspectorPanel::DisplayAddComponentEntries(
     const std::string &entryOneName, const std::string &entryTwoName) {
+  CE_PROFILE_FUNCTION();
   if (!m_EntitySelection.HasComponent<T>() &&
       !m_EntitySelection.HasComponent<O>()) {
     if (ImGui::MenuItem(entryOneName.c_str())) {
@@ -1439,6 +1466,7 @@ void InspectorPanel::DisplayAddComponentEntries(
 }
 
 void InspectorPanel::AddScriptByClass(const std::string &className) {
+  CE_PROFILE_FUNCTION();
   // The same bookkeeping as picking the class in the script's own combo.
   ScriptComponent &sc = m_EntitySelection.AddScriptComponent();
   sc.ClassName = className;
@@ -1450,6 +1478,7 @@ void InspectorPanel::AddScriptByClass(const std::string &className) {
 }
 
 void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
+  CE_PROFILE_FUNCTION();
   struct Entry {
     std::string Name;
     const char *Category;
@@ -1492,8 +1521,6 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     loaded = e.GetComponent<ScriptComponentContainer>().LoadedScriptNames;
   std::vector<std::string> scripts;
   for (auto &[_, cls] : ScriptEngine::GetMutable().GetScriptClasses()) {
-    if (!cls->IsEditorVisible()) // private(class ...)
-      continue;
     const std::string name = cls->GetClassName();
     if (std::find(loaded.begin(), loaded.end(), name) == loaded.end())
       scripts.push_back(name);
@@ -1581,6 +1608,7 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
 }
 
 void InspectorPanel::DisplayAddScriptComponent(const std::string &name) {
+  CE_PROFILE_FUNCTION();
   if (ImGui::MenuItem(name.c_str())) {
     m_EntitySelection.AddScriptComponent();
     ImGui::CloseCurrentPopup();

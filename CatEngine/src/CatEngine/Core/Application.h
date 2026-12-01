@@ -65,6 +65,16 @@ public:
 
   void Close() { m_Running = false; }
 
+  // Closes the app and starts it again, with `args` as its arguments (the editor: the project
+  // file), for settings that only apply at start-up, like the renderer. RequestRestart asks the
+  // layers first, so the editor can offer to save unsaved changes (cancelling keeps it running).
+  void RequestRestart(std::vector<std::string> args);
+  void Restart(std::vector<std::string> args);
+  // Called by Main once the app is gone: if a restart was asked for, replaces this process with
+  // a new one (the launch's own options are kept: the profiler's; not --renderer, so the
+  // project's choice applies). Returns only if there's nothing to do or it failed.
+  static void RelaunchIfRequested(int argc, char **argv, const std::vector<char *> &appArgs);
+
 private:
   bool OnWindowClose(WindowCloseEvent &e);
   bool OnWindowResize(WindowResizeEvent &e);
@@ -88,6 +98,7 @@ private:
   std::mutex m_MainThreadQueueMutex;
 
   static inline Application *s_Instance = nullptr;
+  static inline std::optional<std::vector<std::string>> s_RestartArgs;
 
   std::filesystem::path m_CatEngineFilesPath;
 };

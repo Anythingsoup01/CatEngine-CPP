@@ -10,11 +10,12 @@ namespace CatEngine {
 
 namespace {
 
-std::filesystem::path PreferencesPath() { return Application::Get().GetMainPath() / "EditorPreferences.yaml"; }
+std::filesystem::path PreferencesPath() { CE_PROFILE_FUNCTION(); return Application::Get().GetMainPath() / "EditorPreferences.yaml"; }
 
 const char *kSlotKeys[] = {"EditorUI", "CodeEditor", "ShaderEditor"};
 
 void WriteChoice(YAML::Emitter &out, const char *key, const FontChoice &choice) {
+  CE_PROFILE_FUNCTION();
   out << YAML::Key << key << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "Path" << YAML::Value << choice.Path.string();
   out << YAML::Key << "Size" << YAML::Value << choice.Size;
@@ -22,6 +23,7 @@ void WriteChoice(YAML::Emitter &out, const char *key, const FontChoice &choice) 
 }
 
 FontChoice ReadChoice(const YAML::Node &node) {
+  CE_PROFILE_FUNCTION();
   FontChoice c;
   if (!node)
     return c;
@@ -35,11 +37,13 @@ FontChoice ReadChoice(const YAML::Node &node) {
 } // namespace
 
 EditorPreferencesData &EditorPreferences::Get() {
+  CE_PROFILE_FUNCTION();
   static EditorPreferencesData s_Data;
   return s_Data;
 }
 
 void EditorPreferences::Save() {
+  CE_PROFILE_FUNCTION();
   const EditorPreferencesData &data = Get();
   YAML::Emitter out;
   out << YAML::BeginMap;
@@ -56,6 +60,7 @@ void EditorPreferences::Save() {
 }
 
 void EditorPreferences::Load() {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   if (!std::filesystem::exists(PreferencesPath(), ec))
     return;

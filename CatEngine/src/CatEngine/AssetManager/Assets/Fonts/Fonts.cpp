@@ -6,6 +6,7 @@
 namespace CatEngine {
 
 std::vector<CodepointRange> Font::RangesForCharset(FontCharset charset) {
+  CE_PROFILE_FUNCTION();
   std::vector<CodepointRange> ranges = {{0x20, 0x7E}};
   switch (charset) {
     case FontCharset::BasicLatin:
@@ -31,6 +32,7 @@ std::vector<CodepointRange> Font::RangesForCharset(FontCharset charset) {
 }
 
 FontBakeSettings Font::SettingsFromMeta(const MetaData &meta) {
+  CE_PROFILE_FUNCTION();
   FontBakeSettings s;
   s.PixelSize = meta.FontPixelSize;
   s.Oversample = meta.FontOversample;
@@ -43,6 +45,7 @@ FontBakeSettings Font::SettingsFromMeta(const MetaData &meta) {
 }
 
 Ref<Font> Font::Create(const std::filesystem::path &sourcePath, const FontBakeSettings &settings) {
+  CE_PROFILE_FUNCTION();
   LoadingScreen::Status("Rebaking " + sourcePath.stem().string());
   const FontBakeResult bake = FontBaker::BakeFile(sourcePath, settings);
   if (!bake.Success) {
@@ -89,18 +92,21 @@ Ref<Font> Font::Create(const std::filesystem::path &sourcePath, const FontBakeSe
 }
 
 const FontGlyph *Font::FindGlyph(uint32_t codepoint) const {
+  CE_PROFILE_FUNCTION();
   auto it = std::lower_bound(m_Glyphs.begin(), m_Glyphs.end(), codepoint,
                              [](const FontGlyph &g, uint32_t cp) { return g.Codepoint < cp; });
   return (it != m_Glyphs.end() && it->Codepoint == codepoint) ? &*it : nullptr;
 }
 
 const FontGlyph *Font::GetGlyphOrFallback(uint32_t codepoint) const {
+  CE_PROFILE_FUNCTION();
   if (const FontGlyph *g = FindGlyph(codepoint))
     return g;
   return FindGlyph('?');
 }
 
 uint32_t Font::NextCodepoint(std::string_view s, size_t &i) {
+  CE_PROFILE_FUNCTION();
   constexpr uint32_t kBad = 0xFFFD;
   const auto byte = [&](size_t k) { return (uint32_t)(unsigned char)s[k]; };
 
@@ -142,6 +148,7 @@ uint32_t Font::NextCodepoint(std::string_view s, size_t &i) {
 }
 
 float Font::MeasureWidth(std::string_view utf8) const {
+  CE_PROFILE_FUNCTION();
   float widest = 0.0f, line = 0.0f;
   for (size_t i = 0; i < utf8.size();) {
     const uint32_t cp = NextCodepoint(utf8, i);

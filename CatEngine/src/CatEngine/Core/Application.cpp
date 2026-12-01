@@ -9,6 +9,15 @@
 
 #include "TimeStep.h"
 
+#include <cerrno>
+#include <cstring>
+
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 extern bool g_ApplicationRunning;
 
 namespace CatEngine {
@@ -18,7 +27,8 @@ Application::Application(const ApplicationSpecification &spec)
   CE_PROFILE_FUNCTION();
   s_Instance = this;
 
-  RenderAPI::Set(RenderAPI::API::OpenGL);
+  RenderAPI::Set(RenderAPI::Resolve());
+  CE_API_INFO("Renderer: {}", RenderAPI::GetName(RenderAPI::Get()));
 
   m_CatEngineFilesPath = std::filesystem::current_path();
 
@@ -105,18 +115,21 @@ void Application::PushOverlay(Layer *layer) {
 // tracks unsaved work (the editor) can prompt first. The default implementation runs the action
 // immediately.
 void Application::CreateNewSampleScene(const std::filesystem::path &loadPath) {
+  CE_PROFILE_FUNCTION();
   for (auto *layer : m_LayerStack) {
     layer->RequestSceneChange([layer, loadPath] { layer->NewSampleScene(loadPath); });
   }
 }
 
 void Application::CreateNewEmptyScene(const std::filesystem::path &loadPath) {
+  CE_PROFILE_FUNCTION();
   for (auto *layer : m_LayerStack) {
     layer->RequestSceneChange([layer, loadPath] { layer->NewEmptyScene(loadPath); });
   }
 }
 
 void Application::OpenSceneFromHandle(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   for (auto *layer : m_LayerStack) {
     layer->RequestSceneChange([layer, handle] { layer->OpenScene(handle); });
   }
@@ -124,6 +137,7 @@ void Application::OpenSceneFromHandle(const AssetHandle &handle) {
 
 // Not gated: this is used to recover after the open scene was deleted.
 void Application::OpenPreviousScene() {
+  CE_PROFILE_FUNCTION();
   for (auto *layer : m_LayerStack) {
     layer->OpenPreviousScene();
   }
@@ -142,11 +156,64 @@ void Application::PopOverlay(Layer *layer) {
 }
 
 void Application::SubmitToMainThread(const std::function<void()> &function) {
+  CE_PROFILE_FUNCTION();
   std::scoped_lock<std::mutex> lock(m_MainThreadQueueMutex);
   m_MainThreadQueue.emplace_back(function);
 }
 
+void Application::RequestRestart(std::vector<std::string> args) {
+  CE_PROFILE_FUNCTION();
+  for (auto *layer : m_LayerStack)
+    layer->RequestSceneChange([args] { Application::Get().Restart(args); });
+}
+
+void Application::Restart(std::vector<std::string> args) {
+  CE_PROFILE_FUNCTION();
+  s_RestartArgs = std::move(args);
+  m_Running = false;
+}
+
+void Application::RelaunchIfRequested(int argc, char **argv, const std::vector<char *> &appArgs) {
+  CE_PROFILE_FUNCTION();
+  if (!s_RestartArgs || argc < 1)
+    return;
+  // argv[0], then the options this launch took for itself (anything the app didn't get: the
+  // profiler's), minus --renderer, then the app's new arguments.
+  std::vector<std::string> args{argv[0]};
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg = argv[i];
+    if (arg == "--renderer") {
+      ++i; // and its value
+      continue;
+    }
+    if (arg.starts_with("--renderer="))
+      continue;
+    if (std::find(appArgs.begin(), appArgs.end(), argv[i]) == appArgs.end())
+      args.emplace_back(arg);
+  }
+  for (const std::string &arg : *s_RestartArgs)
+    args.push_back(arg);
+  s_RestartArgs.reset();
+
+  std::vector<char *> execArgs;
+  for (std::string &arg : args)
+    execArgs.push_back(arg.data());
+  execArgs.push_back(nullptr);
+
+  CE_API_INFO("Restarting...");
+  spdlog::shutdown(); // (flushes the logs: exec doesn't run destructors)
+#if defined(_WIN32)
+  _execv(argv[0], execArgs.data());
+#else
+  // /proc/self/exe: this executable even if argv[0] was a relative path or a symlink.
+  execv("/proc/self/exe", execArgs.data());
+  execv(argv[0], execArgs.data());
+#endif
+  std::fprintf(stderr, "CatEngine: restart failed (%s); start it again by hand\n", std::strerror(errno));
+}
+
 bool Application::OnWindowClose(WindowCloseEvent &e) {
+  CE_PROFILE_FUNCTION();
   m_Running = false;
   return true;
 }
@@ -164,6 +231,7 @@ bool Application::OnWindowResize(WindowResizeEvent &e) {
 }
 
 void Application::ExecuteMainThreadQueue() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::function<void()>> copy;
   {
     std::scoped_lock<std::mutex> lock(m_MainThreadQueueMutex);

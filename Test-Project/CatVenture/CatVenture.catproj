@@ -1,15 +1,16 @@
 Project:
   Name: CatVenture
   AssetDirectory: Assets
-  LastLoadedAssetPath: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts
+  LastLoadedAssetPath: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Shaders
   OpenScenes:
-    - AssetHandle: 17337123684361863146
     - AssetHandle: 6860324237650516918
     - AssetHandle: 2688644230827143704
     - AssetHandle: 9561738718146454690
     - AssetHandle: 2805504806217325339
+    - AssetHandle: 17337123684361863146
     - AssetHandle: 7495987576117382183
   ShowAllGizmos: false
+  Renderer: Vulkan
   CodeEditor:
     Style: Advanced
     VimEscapeSequence: ""
@@ -30,8 +31,8 @@ Project:
       Yaw: 0
       View3D: false
     - AssetHandle: 7495987576117382183
-      FocalPoint: [-0.741184235, 1.71559608, 0.129638672]
-      Distance: 17.1604233
+      FocalPoint: [0, 0, 0]
+      Distance: 10
       Pitch: 0
       Yaw: 0
       View3D: false

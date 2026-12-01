@@ -8,6 +8,7 @@
 namespace CatEngine {
 
 std::string FileDialog::OpenFile(const std::initializer_list<FilterElements> &filters) {
+  CE_PROFILE_FUNCTION();
   NFD::Guard nfdGaurd;
 
   NFD::UniquePath outPath;
@@ -30,6 +31,7 @@ std::string FileDialog::OpenFile(const std::initializer_list<FilterElements> &fi
 }
 
 std::string FileDialog::SaveFile(const std::initializer_list<FilterElements> &filters) {
+  CE_PROFILE_FUNCTION();
   NFD::Guard nfdGaurd;
 
   NFD::UniquePath outPath;

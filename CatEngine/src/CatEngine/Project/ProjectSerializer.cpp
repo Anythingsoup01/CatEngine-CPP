@@ -33,6 +33,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   }
   out << YAML::EndSeq;
   out << YAML::Key << "ShowAllGizmos" << YAML::Value << config.ShowAllGizmos;
+  out << YAML::Key << "Renderer" << YAML::Value << RenderAPI::GetName(config.Renderer);
   {
     const CodeEditorSettings &ce = config.CodeEditor;
     out << YAML::Key << "CodeEditor" << YAML::Value << YAML::BeginMap;
@@ -70,6 +71,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
 }
 
 bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
   auto &config = Project::GetConfig();
 
   YAML::Node data;
@@ -102,6 +104,11 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   }
 
   config.ShowAllGizmos = projectNode["ShowAllGizmos"].as<bool>(false);
+  if (auto renderer = projectNode["Renderer"]) {
+    const RenderAPI::API api = RenderAPI::FromName(renderer.as<std::string>(""));
+    if (api != RenderAPI::API::None)
+      config.Renderer = api;
+  }
   // A project without a style yet starts from the one picked before it was per project.
   bool hasStyle = false;
   if (auto ce = projectNode["CodeEditor"]; ce && ce["Style"]) {
@@ -144,6 +151,21 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   }
 
   return true;
+}
+
+std::optional<RenderAPI::API> ProjectSerializer::ReadRenderer(const std::filesystem::path &filePath) {
+  CE_PROFILE_FUNCTION();
+  try {
+    const YAML::Node data = YAML::LoadFile(filePath.string());
+    if (auto renderer = data["Project"]["Renderer"]) {
+      const RenderAPI::API api = RenderAPI::FromName(renderer.as<std::string>(""));
+      if (api != RenderAPI::API::None)
+        return api;
+    }
+  } catch (const std::exception &) {
+    // (the editor reports a broken project file when it opens it)
+  }
+  return std::nullopt;
 }
 
 } // namespace CatEngine

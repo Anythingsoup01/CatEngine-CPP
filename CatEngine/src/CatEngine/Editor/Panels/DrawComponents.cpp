@@ -20,6 +20,7 @@ namespace CatEngine {
 // Does `entity` fit a script field of this type? Object fields take any entity; component-typed
 // fields (Text, Slider...) only entities that have that component.
 static bool EntityFitsField(Entity entity, DataType type) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return false;
   switch (type) {
@@ -35,6 +36,7 @@ static bool EntityFitsField(Entity entity, DataType type) {
 
 // A Hierarchy drag accepted only if the entity fits: anything else isn't even highlighted.
 static const ImGuiPayload *AcceptEntityPayload(const Ref<Scene> &context, DataType type) {
+  CE_PROFILE_FUNCTION();
   const ImGuiPayload *peek = ImGui::GetDragDropPayload();
   if (!peek || !peek->IsDataType("SCENE_HIERARCHY_ITEM") || !context)
     return nullptr;
@@ -62,6 +64,7 @@ namespace {
 
 // Editor::MaxLength(n): at most n characters (UTF-8 aware, so a character is never cut in half).
 void ClampToMaxLength(std::string &text, int maxCharacters) {
+  CE_PROFILE_FUNCTION();
   if (maxCharacters <= 0)
     return;
   int characters = 0;
@@ -86,6 +89,7 @@ constexpr const char *kComponentPayload = "CE_COMPONENT_REORDER";
 
 // A settings-menu row: padded from the left, text centred vertically, optional danger colour.
 bool MenuRow(const char *label, bool enabled = true, bool danger = false) {
+  CE_PROFILE_FUNCTION();
   const float height = ImGui::GetFrameHeight() + 2.0f;
   const ImVec2 pos = ImGui::GetCursorScreenPos();
   ImGui::BeginDisabled(!enabled);
@@ -107,6 +111,7 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
                                           bool prefabDirty, bool editDirty,
                                           bool showPrefabDirty, bool removable = true,
                                           bool canRevert = false) {
+  CE_PROFILE_FUNCTION();
   const ImGuiTreeNodeFlags flags =
       ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed |
       ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowItemOverlap |
@@ -224,6 +229,7 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
 // edited (PrefabDirty), or it was added on the instance and the prefab doesn't have it.
 template <typename T>
 bool CanRevertToPrefab(Entity selection, const T &component) {
+  CE_PROFILE_FUNCTION();
   constexpr bool placement = std::is_same_v<T, TransformComponent> || std::is_same_v<T, RectTransformComponent>;
   if (!PrefabManager::TracksOverride(selection, placement))
     return false;
@@ -236,6 +242,7 @@ bool CanRevertToPrefab(Entity selection, const T &component) {
 // if the prefab doesn't have one. Invalidates references to the component.
 template <typename T>
 void RevertComponentToPrefab(Entity selection) {
+  CE_PROFILE_FUNCTION();
   Entity source = PrefabManager::FindPrefabCounterpart(selection);
   if (source && source.HasComponent<T>()) {
     T &component = selection.AddOrReplaceComponent<T>(source.GetComponent<T>());
@@ -263,6 +270,7 @@ void RevertComponentToPrefab(Entity selection) {
 template <typename T>
 ComponentHeaderResult BeginComponent(Entity selection, const char *name, T &component,
                                      bool &edited, bool removable = true) {
+  CE_PROFILE_FUNCTION();
   auto header = DrawComponentHeader(name, typeid(T).hash_code(), component.PrefabDirty,
                                     component.EditDirty, PrefabManager::TracksOverrides(selection), removable,
                                     CanRevertToPrefab(selection, component));
@@ -278,6 +286,7 @@ ComponentHeaderResult BeginComponent(Entity selection, const char *name, T &comp
 template <typename T>
 bool FinishComponent(Entity selection, T &component, bool edited,
                      const ComponentHeaderResult &header, const char *deletedName) {
+  CE_PROFILE_FUNCTION();
   const bool interacted = edited || header.Remove || header.Revert;
   if (header.Revert) {
     RevertComponentToPrefab<T>(selection); // invalidates `component`; wins over this frame's edits
@@ -292,6 +301,7 @@ bool FinishComponent(Entity selection, T &component, bool edited,
 
 template <typename T>
 void MarkComponentEdited(Entity selection, T &component) {
+  CE_PROFILE_FUNCTION();
   component.EditDirty = true;
   constexpr bool placement = std::is_same_v<T, TransformComponent> || std::is_same_v<T, RectTransformComponent>;
   if (PrefabManager::TracksOverride(selection, placement))
@@ -300,11 +310,13 @@ void MarkComponentEdited(Entity selection, T &component) {
 
 template <typename T>
 void RemoveComponentTracked(Entity selection, const char *deletedName) {
+  CE_PROFILE_FUNCTION();
   selection.RemoveComponent<T>();
   selection.GetComponent<ObjectStateComponent>().DeletedComponents.push_back(deletedName);
 }
 
 bool DrawEnumCombo(const char *label, int &selection, const std::vector<const char *> &list) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
 
   if (ImGuiDraw::Combo(label, selection, list)) {
@@ -316,6 +328,7 @@ bool DrawEnumCombo(const char *label, int &selection, const std::vector<const ch
 // Texture slot with asset drag-and-drop and a clear button.
 // Same behavior as the sprite renderer's slot.
 bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas, std::string &region) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   bool changed = false;
 
@@ -399,7 +412,7 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas
     }
 
     const SpriteFrame f = ResolveSpriteFrame(texture, atlas, region);
-    ImGui::Image((ImTextureID)(uint64_t)(f.Texture->GetRendererID()), {image_width, image_height}, ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
+    ImGui::Image((ImTextureID)(uint64_t)(f.Texture->GetImGuiTextureID()), {image_width, image_height}, ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
     ImGui::Text("Preview 64x64");
 
     ImGui::EndTooltip();
@@ -428,9 +441,10 @@ struct ComponentDrawer {
   bool (*Draw)(Entity);
   bool (*Has)(Entity);
 };
-template <typename T> bool HasComponentOf(Entity e) { return e.HasComponent<T>(); }
+template <typename T> bool HasComponentOf(Entity e) { CE_PROFILE_FUNCTION(); return e.HasComponent<T>(); }
 
 static const std::vector<ComponentDrawer> &ComponentDrawers() {
+  CE_PROFILE_FUNCTION();
   static const std::vector<ComponentDrawer> s_Drawers = {
       {"Canvas", DrawCanvasComponent, HasComponentOf<CanvasComponent>},
       {"CanvasGroup", DrawCanvasGroupComponent, HasComponentOf<CanvasGroupComponent>},
@@ -455,6 +469,7 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
 // The entity's components in inspector order: its saved order first, then anything not in it
 // (new components, or no order saved yet) in the default order.
 static std::vector<const ComponentDrawer *> OrderedDrawers(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &all = ComponentDrawers();
   const auto &saved = e.GetComponent<ObjectStateComponent>().ComponentOrder;
   std::vector<const ComponentDrawer *> out;
@@ -469,6 +484,7 @@ static std::vector<const ComponentDrawer *> OrderedDrawers(Entity e) {
 }
 
 static void ApplyReorder(Entity e, const std::vector<const ComponentDrawer *> &shown) {
+  CE_PROFILE_FUNCTION();
   std::vector<std::string> order;
   for (const ComponentDrawer *d : shown)
     order.push_back(d->Key);
@@ -502,6 +518,7 @@ static void ApplyReorder(Entity e, const std::vector<const ComponentDrawer *> &s
 }
 
 std::vector<const char *> GetComponentKeysInOrder(Entity selection) {
+  CE_PROFILE_FUNCTION();
   std::vector<const char *> keys;
   for (const ComponentDrawer *d : OrderedDrawers(selection))
     keys.push_back(d->Key);
@@ -509,6 +526,7 @@ std::vector<const char *> GetComponentKeysInOrder(Entity selection) {
 }
 
 bool DrawComponentsHelper(Entity selection) {
+  CE_PROFILE_FUNCTION();
   bool interacted = false;
   // Transform / RectTransform always lead, as in Unity, and can't be moved.
   if (selection.HasComponent<RectTransformComponent>())
@@ -538,6 +556,7 @@ bool DrawComponentsHelper(Entity selection) {
 }
 
 bool DrawTransformComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<TransformComponent>())
     return false;
 
@@ -567,6 +586,7 @@ bool DrawTransformComponent(Entity selection) {
 }
 
 bool DrawRectTransformComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<RectTransformComponent>())
     return false;
 
@@ -623,6 +643,7 @@ bool DrawRectTransformComponent(Entity selection) {
 }
 
 bool DrawCanvasComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<CanvasComponent>())
     return false;
 
@@ -733,6 +754,7 @@ bool DrawCanvasComponent(Entity selection) {
 }
 
 bool DrawCanvasGroupComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<CanvasGroupComponent>())
     return false;
 
@@ -760,6 +782,7 @@ bool DrawCanvasGroupComponent(Entity selection) {
 }
 
 bool DrawPanelComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<PanelComponent>())
     return false;
 
@@ -787,6 +810,7 @@ bool DrawPanelComponent(Entity selection) {
 // Font slot: click to pick from engine and project fonts, drop a font asset on it, or clear it
 // back to the default (0).
 static bool DrawFontSlot(const char *label, AssetHandle &font) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   bool changed = false;
 
@@ -896,6 +920,7 @@ static bool DrawFontSlot(const char *label, AssetHandle &font) {
 }
 
 bool DrawTextComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<TextComponent>())
     return false;
 
@@ -963,6 +988,7 @@ bool DrawTextComponent(Entity selection) {
 // A reference to a descendant by its name path (see Scene::FindDescendantByPath). Picks from a
 // list of the entity's descendants; shows when the path no longer resolves.
 static bool DrawChildPathField(const char *label, Entity owner, std::string &path) {
+  CE_PROFILE_FUNCTION();
   Scene *scene = owner.GetScene();
   bool changed = false;
 
@@ -1010,6 +1036,7 @@ static bool DrawChildPathField(const char *label, Entity owner, std::string &pat
 }
 
 bool DrawSliderComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<SliderComponent>())
     return false;
 
@@ -1060,6 +1087,7 @@ bool DrawSliderComponent(Entity selection) {
 }
 
 bool DrawDropdownComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<DropdownComponent>())
     return false;
 
@@ -1153,6 +1181,7 @@ bool DrawDropdownComponent(Entity selection) {
 // ---- Editor-configured events (Unity's UnityEvent list) ----
 
 static const char *ArgTypeName(UIArgType t) {
+  CE_PROFILE_FUNCTION();
   switch (t) {
     case UIArgType::Bool: return "bool";
     case UIArgType::Int: return "int";
@@ -1168,6 +1197,7 @@ static const char *ArgTypeName(UIArgType t) {
 // The entity slot: shows the target, takes an entity dragged from the hierarchy, and opens a
 // searchable list of the scene's entities. 0 = the entity that owns the event ("Self").
 static bool DrawEventTargetSlot(Entity owner, UUID &target) {
+  CE_PROFILE_FUNCTION();
   Scene *scene = owner.GetScene();
   bool changed = false;
   Entity resolved = target == 0 ? owner : scene->GetEntityByUUID(target);
@@ -1234,6 +1264,7 @@ static bool DrawEventTargetSlot(Entity owner, UUID &target) {
 
 // The function picker: properties of the target's components, then its scripts' methods.
 static bool DrawEventMemberPicker(Entity target, UIPersistentCall &call) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   std::string label = UIEvents::DescribeMember(call);
 
@@ -1330,6 +1361,7 @@ static bool DrawEventMemberPicker(Entity target, UIPersistentCall &call) {
 }
 
 static bool DrawEventArgument(UIArgument &a) {
+  CE_PROFILE_FUNCTION();
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
   switch (a.Type) {
     case UIArgType::Bool:   return ImGui::Checkbox("##Arg", &a.Bool);
@@ -1353,6 +1385,7 @@ static bool DrawEventArgument(UIArgument &a) {
 
 // One event: a collapsible list of calls, each "[x] target | function | argument".
 static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   ImGui::PushID(name);
 
@@ -1406,6 +1439,7 @@ static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list) {
 }
 
 bool DrawButtonComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<ButtonVisualComponent>())
     return false;
 
@@ -1437,6 +1471,7 @@ bool DrawButtonComponent(Entity selection) {
 }
 
 bool DrawSelectableComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<SelectableComponent>())
     return false;
 
@@ -1482,6 +1517,7 @@ bool DrawSelectableComponent(Entity selection) {
 }
 
 bool DrawEventListenerComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<EventSystemComponent>())
     return false;
 
@@ -1534,6 +1570,7 @@ bool DrawEventListenerComponent(Entity selection) {
 // A Shader asset slot: drop a shader from the Assets panel, or pick one from the list. Double-
 // clicking it opens the Shader Editor. 0 = the built-in sprite shader.
 static bool DrawShaderSlot(const char *label, AssetHandle &shader) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   bool changed = false;
   const bool valid = shader != 0 && am->IsAssetHandleValid(shader) && am->GetAssetType(shader) == AssetType::Shader;
@@ -1604,6 +1641,7 @@ static bool DrawShaderSlot(const char *label, AssetHandle &shader) {
 }
 
 bool DrawSpriteRendererComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<SpriteRendererComponent>())
     return false;
 
@@ -1631,6 +1669,7 @@ bool DrawSpriteRendererComponent(Entity selection) {
 }
 
 bool DrawCircleRendererComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<CircleRendererComponent>())
     return false;
 
@@ -1653,6 +1692,7 @@ bool DrawCircleRendererComponent(Entity selection) {
 }
 
 bool DrawCameraComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<CameraComponent>())
     return false;
 
@@ -1771,6 +1811,7 @@ bool DrawCameraComponent(Entity selection) {
 }
 
 bool DrawRigidbody2DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<Rigidbody2DComponent>())
     return false;
 
@@ -1798,6 +1839,7 @@ bool DrawRigidbody2DComponent(Entity selection) {
 }
 
 bool DrawBoxCollider2DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<BoxCollider2DComponent>())
     return false;
 
@@ -1825,6 +1867,7 @@ bool DrawBoxCollider2DComponent(Entity selection) {
 }
 
 bool DrawCircleCollider2DComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<CircleCollider2DComponent>())
     return false;
 
@@ -1850,6 +1893,7 @@ bool DrawCircleCollider2DComponent(Entity selection) {
 }
 void DrawRuntimeScriptVector(const ScriptField &field, const int &index,
                              void *elementPtr, Ref<Scene> context) {
+  CE_PROFILE_FUNCTION();
   // Wrap the entire element drawing inside ImGui::BeginDisabled to block
   // interaction
   ImGui::BeginDisabled(true);
@@ -1996,6 +2040,7 @@ void DrawRuntimeScriptVector(const ScriptField &field, const int &index,
 bool DrawRuntimeScriptComponents(const ScriptField &field,
                                  Ref<ScriptInstance> scriptInstance,
                                  Ref<Scene> context) {
+  CE_PROFILE_FUNCTION();
   switch (field.Type) {
     case DataType::Short: {
       int16_t data = scriptInstance->GetFieldData<int16_t>(field.Name);
@@ -2180,6 +2225,7 @@ bool DrawRuntimeScriptComponents(const ScriptField &field,
 bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
                               void *elementPtr, Ref<Scene> context,
                               Entity selection) {
+  CE_PROFILE_FUNCTION();
   bool interaction = false;
   switch (field.ElementType) {
     case DataType::Short: {
@@ -2492,6 +2538,7 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
 static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &field,
                                   Ref<Scene> context, Entity selection,
                                   FieldMap &fieldMap) {
+  CE_PROFILE_FUNCTION();
   bool hasInstance = (fieldMap.find(fieldID) != fieldMap.end());
 
   // The name shown: CE_FIELD's DisplayName, else the variable's.
@@ -2943,6 +2990,7 @@ static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &fiel
 // applied around it.
 bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field, Ref<Scene> context,
                                   Entity selection, FieldMap &fieldMap) {
+  CE_PROFILE_FUNCTION();
   const ScriptFieldSettings &settings = field.Settings;
   if (settings.Hidden)
     return false;
@@ -2959,6 +3007,7 @@ bool DrawEditTimeScriptComponents(const UUID &fieldID, const ScriptField &field,
 }
 
 bool DrawScriptComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<ScriptComponentContainer>()) {
     return false;
   }
@@ -3037,8 +3086,6 @@ bool DrawScriptComponent(Entity selection) {
 
       std::vector<std::string> classes = {"##EmptyScriptField"};
       for (auto &[_, scriptClass] : entityClasses) {
-        if (!scriptClass->IsEditorVisible() && scriptClass->GetClassName() != sc.ClassName) // private(class ...)
-          continue;
         std::string className = scriptClass->GetClassName();
         bool found = false;
         for (auto &loadedClass : component.LoadedScriptNames) {

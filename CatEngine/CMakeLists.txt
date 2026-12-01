@@ -44,6 +44,7 @@ src/CatEngine/Editor/LanguageServer/LanguageClient.cpp
 src/CatEngine/Editor/LanguageServer/LanguageServerProcess.cpp
 src/CatEngine/Editor/LanguageServer/LanguageServers.cpp
 src/CatEngine/Editor/ThumbnailCache.cpp
+src/CatEngine/ImGui/ImGuiBackend.cpp
 src/CatEngine/ImGui/ImGuiBuild.cpp
 src/CatEngine/ImGui/ImGuiLayer.cpp
 src/CatEngine/AssetManager/AssetPostprocessor.cpp
@@ -73,6 +74,13 @@ src/CatEngine/Platform/OpenGL/OpenGLGraphicsContext.cpp
 src/CatEngine/Platform/OpenGL/OpenGLUniformBuffer.cpp
 src/CatEngine/Platform/OpenGL/OpenGLFramebuffer.cpp
 src/CatEngine/Platform/OpenGL/OpenGLRenderAPI.cpp
+src/CatEngine/Platform/Vulkan/VulkanBuffer.cpp
+src/CatEngine/Platform/Vulkan/VulkanCommon.cpp
+src/CatEngine/Platform/Vulkan/VulkanContext.cpp
+src/CatEngine/Platform/Vulkan/VulkanFramebuffer.cpp
+src/CatEngine/Platform/Vulkan/VulkanRenderAPI.cpp
+src/CatEngine/Platform/Vulkan/VulkanShader.cpp
+src/CatEngine/Platform/Vulkan/VulkanTexture2D.cpp
 src/CatEngine/Layer/Layer.cpp
 src/CatEngine/Layer/LayerStack.cpp
 src/CatEngine/FileDialog/FileDialog.cpp
@@ -419,6 +427,7 @@ src
 ../vendor/FileWatch
 ../vendor/Capybara/Capybara/src
 ../vendor/nlohmann
+../vendor/VulkanMemoryAllocator
 )
 
 target_link_libraries(CatEngine
@@ -429,6 +438,8 @@ nfd
 yaml-cpp
 Box2D
 GL
+vulkan
+shaderc_shared
 Capybara
 )
 

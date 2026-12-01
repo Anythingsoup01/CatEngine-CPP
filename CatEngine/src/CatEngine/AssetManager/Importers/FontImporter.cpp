@@ -8,6 +8,7 @@
 namespace CatEngine {
 
 Ref<Font> FontImporter::ImportFont(AssetHandle handle, Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   return ConstImportFont(handle, metaData);
 }
 

@@ -7,6 +7,7 @@
 namespace CatEngine {
 namespace OpenGLTextureUtils {
 static GLenum ImageFormatToGLDataFormat(ImageFormat format) {
+  CE_PROFILE_FUNCTION();
   switch (format) {
     case ImageFormat::R8:
       return GL_R8;
@@ -23,6 +24,7 @@ static GLenum ImageFormatToGLDataFormat(ImageFormat format) {
 }
 
 static GLenum ImageFormatToGLInternalFormat(ImageFormat format) {
+  CE_PROFILE_FUNCTION();
   switch (format) {
     case ImageFormat::RGB8:
       return GL_RGB8;
@@ -37,6 +39,7 @@ static GLenum ImageFormatToGLInternalFormat(ImageFormat format) {
 }
 
 static ImageFormat GLInternalFormatToImageFormat(GLenum type) {
+  CE_PROFILE_FUNCTION();
   switch (type) {
     case GL_RGB8:
       return ImageFormat::RGB8;
@@ -52,6 +55,7 @@ static ImageFormat GLInternalFormatToImageFormat(GLenum type) {
 
 static GLenum
 TextureParameterToOpenGLTextureParameter(const TextureParameter &param) {
+  CE_PROFILE_FUNCTION();
   switch (param) {
   case TextureParameter::Linear:
     return GL_LINEAR;
@@ -68,6 +72,7 @@ TextureParameterToOpenGLTextureParameter(const TextureParameter &param) {
 
 static GLenum
 TextureWrapToOpenGLTextureParameter(const TextureWrapParameter &param) {
+  CE_PROFILE_FUNCTION();
   switch (param) {
   case TextureWrapParameter::Repeat:
     return GL_REPEAT;

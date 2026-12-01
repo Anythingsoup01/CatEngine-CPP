@@ -4,11 +4,11 @@
 
 #include <CatScriptCore/Asset/Prefab.h>
 
-#include "PlayerHealth.h"
+#include "PlayerHealth.h" // IWYU pragma: keep
 
 using namespace CatEngine;
 
-CAPY_PUBLIC(class PlayerController : public Object) {
+class PlayerController : public Object {
 public:
   void OnStart();
   void OnFixedUpdate(float ts);
@@ -18,7 +18,8 @@ public:
 
   void ApplyHealth(const float &health);
 
-  private: float m_PlayerHealth = 0.0f;
+public:
+  float m_PlayerHealth = 0.0f;
   float m_PlayerTerminalVelocity = 25.0f;
   float m_PlayerSpeed = 10;
   float m_JumpForce = 25.0f;

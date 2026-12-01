@@ -6,6 +6,7 @@
 namespace CatEngine {
 
 Ref<ShaderAsset> ShaderImporter::ImportShader(AssetHandle handle, Asset::MetaData &metaData) {
+  CE_PROFILE_FUNCTION();
   return ConstImportShader(handle, metaData);
 }
 

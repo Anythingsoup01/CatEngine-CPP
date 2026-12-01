@@ -8,6 +8,7 @@ namespace CatEngine {
 void OpenGLMessageCallback(unsigned source, unsigned type, unsigned id,
                            unsigned severity, int length, const char *message,
                            const void *userParam) {
+  CE_PROFILE_FUNCTION();
   switch (severity) {
   case GL_DEBUG_SEVERITY_HIGH:
     CE_API_CRITICAL(message);
@@ -61,6 +62,7 @@ void OpenGLRenderAPI::Clear(const glm::vec4 &clearColor) {
 }
 
 void OpenGLRenderAPI::ClearRegion(int x, int y, int w, int h, const glm::vec4 &clearColor) {
+  CE_PROFILE_FUNCTION();
   glEnable(GL_SCISSOR_TEST);
   glScissor(x, y, w, h);
   Clear(clearColor);
@@ -91,6 +93,7 @@ void OpenGLRenderAPI::SetLineThickness(float thickness) {
 }
 
 void OpenGLRenderAPI::SetDepthTest(bool enabled) {
+  CE_PROFILE_FUNCTION();
   enabled ? glEnable(GL_DEPTH_TEST) : glDisable(GL_DEPTH_TEST);
 }
 } // namespace CatEngine

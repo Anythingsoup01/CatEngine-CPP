@@ -30,6 +30,7 @@ struct Registry {
 };
 
 Registry &GetRegistry() {
+  CE_PROFILE_FUNCTION();
   static Registry s_Registry;
   if (!s_Registry.BuiltinsRegistered) {
     s_Registry.BuiltinsRegistered = true;
@@ -46,6 +47,7 @@ Registry &GetRegistry() {
 }
 
 std::filesystem::path ProjectRoot() {
+  CE_PROFILE_FUNCTION();
   if (!Project::GetActive())
     return {};
   std::error_code ec;
@@ -53,6 +55,7 @@ std::filesystem::path ProjectRoot() {
 }
 
 double Now() {
+  CE_PROFILE_FUNCTION();
   using namespace std::chrono;
   return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
@@ -60,12 +63,14 @@ double Now() {
 } // namespace
 
 void LanguageServers::Register(LanguageServerDefinition definition) {
+  CE_PROFILE_FUNCTION();
   Registry &r = GetRegistry();
   std::erase_if(r.Definitions, [&](const auto &d) { return d.Name == definition.Name; });
   r.Definitions.insert(r.Definitions.begin(), std::move(definition)); // newest wins
 }
 
 void LanguageServers::Shutdown() {
+  CE_PROFILE_FUNCTION();
   Registry &r = GetRegistry();
   for (auto &[name, running] : r.Servers)
     if (running.Client)
@@ -73,9 +78,10 @@ void LanguageServers::Shutdown() {
   r.Servers.clear();
 }
 
-const std::vector<LanguageServerDefinition> &LanguageServers::GetDefinitions() { return GetRegistry().Definitions; }
+const std::vector<LanguageServerDefinition> &LanguageServers::GetDefinitions() { CE_PROFILE_FUNCTION(); return GetRegistry().Definitions; }
 
 const LanguageServerDefinition *LanguageServers::FindDefinition(const std::string &languageId) {
+  CE_PROFILE_FUNCTION();
   for (const LanguageServerDefinition &d : GetRegistry().Definitions)
     if (std::find(d.Languages.begin(), d.Languages.end(), languageId) != d.Languages.end())
       return &d;
@@ -83,6 +89,7 @@ const LanguageServerDefinition *LanguageServers::FindDefinition(const std::strin
 }
 
 std::filesystem::path LanguageServers::Locate(const LanguageServerDefinition &definition) {
+  CE_PROFILE_FUNCTION();
   // Cached for a few seconds: status lines ask every frame, and installing one should still show up.
   struct Cached {
     std::filesystem::path Path;
@@ -98,6 +105,7 @@ std::filesystem::path LanguageServers::Locate(const LanguageServerDefinition &de
 }
 
 std::filesystem::path LanguageServers::LocateUncached(const LanguageServerDefinition &definition) {
+  CE_PROFILE_FUNCTION();
   std::string exe = definition.Executable;
 #ifdef _WIN32
   exe += ".exe";
@@ -127,6 +135,7 @@ std::filesystem::path LanguageServers::LocateUncached(const LanguageServerDefini
 }
 
 Ref<LanguageClient> LanguageServers::Get(const std::string &languageId) {
+  CE_PROFILE_FUNCTION();
   const LanguageServerDefinition *definition = FindDefinition(languageId);
   if (!definition)
     return nullptr;
@@ -165,6 +174,7 @@ Ref<LanguageClient> LanguageServers::Get(const std::string &languageId) {
 }
 
 void LanguageServers::Poll() {
+  CE_PROFILE_FUNCTION();
   Registry &r = GetRegistry();
   const int frame = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : -2;
   if (frame == r.LastPollFrame)
@@ -176,6 +186,7 @@ void LanguageServers::Poll() {
 }
 
 std::string LanguageServers::GetStatus(const std::string &languageId) {
+  CE_PROFILE_FUNCTION();
   const LanguageServerDefinition *definition = FindDefinition(languageId);
   if (!definition)
     return "No language server for " + (languageId.empty() ? std::string("this file") : languageId);
@@ -198,6 +209,7 @@ std::string LanguageServers::GetStatus(const std::string &languageId) {
 }
 
 std::string LanguageServers::LanguageForPath(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   std::string ext = path.extension().string();
   for (char &c : ext)
     c = (char)std::tolower((unsigned char)c);

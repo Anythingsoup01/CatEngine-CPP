@@ -4,5 +4,5 @@
 #include <GLFW/glfw3.h>
 
 namespace CatEngine {
-float Time::GetTime() { return (float)glfwGetTime(); }
+float Time::GetTime() { CE_PROFILE_FUNCTION(); return (float)glfwGetTime(); }
 } // namespace CatEngine

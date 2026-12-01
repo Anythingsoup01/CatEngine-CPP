@@ -30,15 +30,18 @@ constexpr uint32_t kMagic = 0x42485443; // "CTHB"
 constexpr uint32_t kFormatVersion = 1;
 
 double Now() {
+  CE_PROFILE_FUNCTION();
   static const auto start = std::chrono::steady_clock::now();
   return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
 std::filesystem::path CachePath(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   return Project::GetAssetDirectory() / ".cache" / "thumbnails" / (std::to_string((uint64_t)handle) + ".thumb");
 }
 
 int64_t SourceTime(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
   const auto &meta = am->GetMetaData(handle);
   std::error_code ec;
@@ -47,6 +50,7 @@ int64_t SourceTime(AssetHandle handle) {
 }
 
 Ref<Texture2D> MakeTexture(const std::vector<uint8_t> &rgba) {
+  CE_PROFILE_FUNCTION();
   TextureSpecification spec;
   spec.Width = ThumbnailCache::kSize;
   spec.Height = ThumbnailCache::kSize;
@@ -61,6 +65,7 @@ Ref<Texture2D> MakeTexture(const std::vector<uint8_t> &rgba) {
 
 // The disk cache: a small header, then the pixels as rendered (bottom row first).
 bool LoadFromDisk(AssetHandle handle, int64_t sourceTime, Entry &entry) {
+  CE_PROFILE_FUNCTION();
   std::ifstream in(CachePath(handle), std::ios::binary);
   if (!in)
     return false;
@@ -80,6 +85,7 @@ bool LoadFromDisk(AssetHandle handle, int64_t sourceTime, Entry &entry) {
 }
 
 void SaveToDisk(AssetHandle handle, int64_t sourceTime, const std::vector<uint8_t> &rgba) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   std::filesystem::create_directories(CachePath(handle).parent_path(), ec);
   std::ofstream out(CachePath(handle), std::ios::binary | std::ios::trunc);
@@ -90,6 +96,7 @@ void SaveToDisk(AssetHandle handle, int64_t sourceTime, const std::vector<uint8_
 
 // Prefabs: the whole hierarchy, framed to fill the square, looking straight down -Z.
 bool RenderPrefab(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(handle);
   Ref<Scene> scene = prefab ? prefab->GetScene() : nullptr;
   if (!scene || scene->GetRootEntities().empty())
@@ -110,9 +117,10 @@ bool RenderPrefab(AssetHandle handle) {
 
 } // namespace
 
-void ThumbnailCache::RegisterRenderer(AssetType type, RenderFn fn) { s_Renderers[type] = std::move(fn); }
+void ThumbnailCache::RegisterRenderer(AssetType type, RenderFn fn) { CE_PROFILE_FUNCTION(); s_Renderers[type] = std::move(fn); }
 
 Ref<Texture2D> ThumbnailCache::Get(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   if (!Project::GetActive() || !handle)
     return nullptr;
   if (s_Renderers.empty())
@@ -134,6 +142,7 @@ Ref<Texture2D> ThumbnailCache::Get(AssetHandle handle) {
 }
 
 void ThumbnailCache::Update() {
+  CE_PROFILE_FUNCTION();
   if (s_Pending.empty() || !Project::GetActive())
     return;
   const AssetHandle handle = s_Pending.front();
@@ -171,6 +180,7 @@ void ThumbnailCache::Update() {
 }
 
 void ThumbnailCache::Clear() {
+  CE_PROFILE_FUNCTION();
   s_Entries.clear();
   s_Pending.clear();
 }

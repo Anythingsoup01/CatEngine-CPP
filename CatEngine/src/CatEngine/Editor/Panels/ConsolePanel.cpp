@@ -14,6 +14,7 @@ bool *s_ClearOnPlaySetting = nullptr;
 bool s_ClearOnPlayLoaded = false, s_ClearOnPlayValue = false;
 
 void RegisterConsoleSettings() {
+  CE_PROFILE_FUNCTION();
   static bool registered = false;
   if (registered || !ImGui::GetCurrentContext())
     return;
@@ -38,13 +39,15 @@ void RegisterConsoleSettings() {
 } // namespace
 
 ConsolePanel::ConsolePanel() {
+  CE_PROFILE_FUNCTION();
   RegisterConsoleSettings(); // before imgui.ini is read on the first frame
   s_ClearOnPlaySetting = &m_ClearOnPlay;
 }
 
-ConsolePanel::ConsolePanel(const Ref<Scene> &context) : ConsolePanel() { m_Context = context; }
+ConsolePanel::ConsolePanel(const Ref<Scene> &context) : ConsolePanel() { CE_PROFILE_FUNCTION(); m_Context = context; }
 
 void ConsolePanel::Clear() {
+  CE_PROFILE_FUNCTION();
   m_ConsoleBuffer.clear();
   m_TraceBuffer.clear();
   m_LogBuffer.clear();
@@ -58,6 +61,7 @@ static std::vector<const char *> s_LogLevels = {"All",     "Trace", "Log",
                                                 "Warning", "Error", "Critical"};
 
 void ConsolePanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   if (ImGui::Begin("Console", &isOpen)) {
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
       // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
@@ -187,6 +191,7 @@ void ConsolePanel::OnImGuiRender(bool &isOpen) {
 
 // Every line also goes to the status bar, which shows the latest one and counts them.
 void ConsolePanel::WriteTrace(const std::string &trace) {
+  CE_PROFILE_FUNCTION();
   std::string formatted = "[TRACE]: " + trace + "\n";
   m_ConsoleBuffer.append(formatted);
   m_TraceBuffer.append(formatted);
@@ -194,6 +199,7 @@ void ConsolePanel::WriteTrace(const std::string &trace) {
 }
 
 void ConsolePanel::WriteLog(const std::string &log) {
+  CE_PROFILE_FUNCTION();
   std::string formatted = "[LOG]: " + log + "\n";
   m_ConsoleBuffer.append(formatted);
   m_LogBuffer.append(formatted);
@@ -201,6 +207,7 @@ void ConsolePanel::WriteLog(const std::string &log) {
 }
 
 void ConsolePanel::WriteWarning(const std::string &warning) {
+  CE_PROFILE_FUNCTION();
   std::string formatted = "[WARNING]: " + warning + "\n";
   m_ConsoleBuffer.append(formatted);
   m_WarningBuffer.append(formatted);
@@ -208,6 +215,7 @@ void ConsolePanel::WriteWarning(const std::string &warning) {
 }
 
 void ConsolePanel::WriteError(const std::string &error) {
+  CE_PROFILE_FUNCTION();
   std::string formatted = "[ERROR]: " + error + "\n";
   m_ConsoleBuffer.append(formatted);
   m_ErrorBuffer.append(formatted);
@@ -215,6 +223,7 @@ void ConsolePanel::WriteError(const std::string &error) {
 }
 
 void ConsolePanel::WriteCritical(const std::string &critical) {
+  CE_PROFILE_FUNCTION();
   std::string formatted = "[CRITICAL]: " + critical + "\n";
   m_ConsoleBuffer.append(formatted);
   m_CriticalBuffer.append(formatted);
@@ -222,6 +231,7 @@ void ConsolePanel::WriteCritical(const std::string &critical) {
 }
 
 void ConsolePanel::WriteCheck(const std::string &check) {
+  CE_PROFILE_FUNCTION();
   std::string formatted = "[CHECK]: " + check + "\n";
   m_ConsoleBuffer.append(formatted);
   m_ErrorBuffer.append(formatted); // shows under the Error filter too

@@ -14,6 +14,7 @@ namespace CatEngine {
 // ---- URIs ------------------------------------------------------------------------------------
 
 std::string PathToUri(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   const std::string s = std::filesystem::absolute(path).lexically_normal().generic_string();
   std::string out = "file://";
   if (s.empty() || s[0] != '/')
@@ -32,6 +33,7 @@ std::string PathToUri(const std::filesystem::path &path) {
 }
 
 std::filesystem::path UriToPath(const std::string &uri) {
+  CE_PROFILE_FUNCTION();
   constexpr std::string_view kPrefix = "file://";
   if (!uri.starts_with(kPrefix))
     return {};
@@ -54,6 +56,7 @@ std::filesystem::path UriToPath(const std::string &uri) {
 namespace {
 
 int Utf8ToUtf16Column(std::string_view line, int byteColumn) {
+  CE_PROFILE_FUNCTION();
   int units = 0;
   for (int i = 0; i < (int)line.size() && i < byteColumn;) {
     const unsigned char c = (unsigned char)line[i];
@@ -65,6 +68,7 @@ int Utf8ToUtf16Column(std::string_view line, int byteColumn) {
 }
 
 int Utf16ToUtf8Column(std::string_view line, int units) {
+  CE_PROFILE_FUNCTION();
   int i = 0;
   while (i < (int)line.size() && units > 0) {
     const unsigned char c = (unsigned char)line[i];
@@ -78,6 +82,7 @@ int Utf16ToUtf8Column(std::string_view line, int units) {
 } // namespace
 
 void LanguageClient::Document::SetText(std::string text) {
+  CE_PROFILE_FUNCTION();
   Text = std::move(text);
   LineStarts.assign(1, 0);
   for (size_t i = 0; i < Text.size(); ++i)
@@ -86,6 +91,7 @@ void LanguageClient::Document::SetText(std::string text) {
 }
 
 std::string_view LanguageClient::Document::Line(int line) const {
+  CE_PROFILE_FUNCTION();
   if (line < 0 || line >= (int)LineStarts.size())
     return {};
   const size_t begin = LineStarts[line];
@@ -97,11 +103,12 @@ std::string_view LanguageClient::Document::Line(int line) const {
 
 // ---- Lifetime --------------------------------------------------------------------------------
 
-LanguageClient::LanguageClient(Config config) : m_Config(std::move(config)) {}
+LanguageClient::LanguageClient(Config config) : m_Config(std::move(config)) { CE_PROFILE_FUNCTION(); }
 
-LanguageClient::~LanguageClient() { Stop(); }
+LanguageClient::~LanguageClient() { CE_PROFILE_FUNCTION(); Stop(); }
 
 bool LanguageClient::Start() {
+  CE_PROFILE_FUNCTION();
   std::string error;
   if (!m_Process.Start(m_Config.Executable, m_Config.Args, m_Config.RootDirectory, error)) {
     m_State = State::Stopped;
@@ -159,6 +166,7 @@ bool LanguageClient::Start() {
 }
 
 void LanguageClient::Stop() {
+  CE_PROFILE_FUNCTION();
   if (m_Reader.joinable()) {
     if (m_State == State::Ready) {
       // Polite: shutdown, exit. Servers that ignore it are killed after a moment.
@@ -175,6 +183,7 @@ void LanguageClient::Stop() {
 }
 
 void LanguageClient::Fail(const std::string &why) {
+  CE_PROFILE_FUNCTION();
   CE_API_WARN("Language server {}: {}", m_Config.Name, why);
   m_Error = why;
   m_State = State::Stopped;
@@ -186,6 +195,7 @@ void LanguageClient::Fail(const std::string &why) {
 // ---- I/O -------------------------------------------------------------------------------------
 
 void LanguageClient::ReaderThread() {
+  CE_PROFILE_FUNCTION();
   std::string buffer;
   char chunk[16384];
   while (true) {
@@ -235,6 +245,7 @@ void LanguageClient::ReaderThread() {
 }
 
 void LanguageClient::SendNow(const Json &message) {
+  CE_PROFILE_FUNCTION();
   const std::string body = message.dump(-1, ' ', false, Json::error_handler_t::replace);
   const std::string frame = "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
   if (!m_Process.Write(frame) && m_State != State::Stopped)
@@ -242,6 +253,7 @@ void LanguageClient::SendNow(const Json &message) {
 }
 
 void LanguageClient::Send(const Json &message) {
+  CE_PROFILE_FUNCTION();
   if (m_State == State::Ready)
     SendNow(message);
   else if (m_State == State::Starting)
@@ -249,6 +261,7 @@ void LanguageClient::Send(const Json &message) {
 }
 
 void LanguageClient::Poll() {
+  CE_PROFILE_FUNCTION();
   std::vector<Json> inbox;
   {
     std::lock_guard lock(m_InboxMutex);
@@ -264,6 +277,7 @@ void LanguageClient::Poll() {
 }
 
 void LanguageClient::Dispatch(Json &message) {
+  CE_PROFILE_FUNCTION();
   const bool hasMethod = message.contains("method");
   const bool hasID = message.contains("id") && !message["id"].is_null();
 
@@ -310,6 +324,7 @@ void LanguageClient::Dispatch(Json &message) {
 }
 
 void LanguageClient::HandleServerRequest(const Json &message) {
+  CE_PROFILE_FUNCTION();
   // Servers ask a few things of the client; answer so they don't wait.
   const std::string method = message["method"].get<std::string>();
   Json result = nullptr;
@@ -329,11 +344,13 @@ void LanguageClient::HandleServerRequest(const Json &message) {
 // ---- Requests --------------------------------------------------------------------------------
 
 bool LanguageClient::HasCapability(const char *name) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_Capabilities.find(name);
   return it != m_Capabilities.end() && !it->is_null() && !(it->is_boolean() && !it->get<bool>());
 }
 
 std::vector<std::string> LanguageClient::GetCompletionTriggers() const {
+  CE_PROFILE_FUNCTION();
   std::vector<std::string> out;
   if (auto it = m_Capabilities.find("completionProvider"); it != m_Capabilities.end() && it->is_object())
     for (const Json &t : it->value("triggerCharacters", Json::array()))
@@ -343,6 +360,7 @@ std::vector<std::string> LanguageClient::GetCompletionTriggers() const {
 }
 
 int64_t LanguageClient::Request(const std::string &method, Json params, ResponseHandler handler) {
+  CE_PROFILE_FUNCTION();
   if (m_State == State::Stopped)
     return 0;
   const int64_t id = m_NextID++;
@@ -353,12 +371,14 @@ int64_t LanguageClient::Request(const std::string &method, Json params, Response
 }
 
 void LanguageClient::Cancel(int64_t id) {
+  CE_PROFILE_FUNCTION();
   if (id == 0 || !m_Handlers.erase(id))
     return;
   Notify("$/cancelRequest", {{"id", id}});
 }
 
 void LanguageClient::Notify(const std::string &method, Json params) {
+  CE_PROFILE_FUNCTION();
   if (m_State == State::Stopped)
     return;
   Send({{"jsonrpc", "2.0"}, {"method", method}, {"params", std::move(params)}});
@@ -367,6 +387,7 @@ void LanguageClient::Notify(const std::string &method, Json params) {
 // ---- Documents -------------------------------------------------------------------------------
 
 void LanguageClient::OpenDocument(const std::string &uri, const std::string &languageId, const std::string &text) {
+  CE_PROFILE_FUNCTION();
   if (m_Documents.contains(uri)) {
     ChangeDocument(uri, text);
     return;
@@ -379,6 +400,7 @@ void LanguageClient::OpenDocument(const std::string &uri, const std::string &lan
 }
 
 void LanguageClient::ChangeDocument(const std::string &uri, const std::string &text) {
+  CE_PROFILE_FUNCTION();
   auto it = m_Documents.find(uri);
   if (it == m_Documents.end() || it->second.Text == text)
     return;
@@ -390,11 +412,13 @@ void LanguageClient::ChangeDocument(const std::string &uri, const std::string &t
 }
 
 void LanguageClient::SaveDocument(const std::string &uri) {
+  CE_PROFILE_FUNCTION();
   if (m_Documents.contains(uri))
     Notify("textDocument/didSave", {{"textDocument", {{"uri", uri}}}});
 }
 
 void LanguageClient::CloseDocument(const std::string &uri) {
+  CE_PROFILE_FUNCTION();
   if (!m_Documents.erase(uri))
     return;
   m_Diagnostics.erase(uri);
@@ -403,6 +427,7 @@ void LanguageClient::CloseDocument(const std::string &uri) {
 }
 
 const std::vector<CodeDiagnostic> &LanguageClient::GetDiagnostics(const std::string &uri) const {
+  CE_PROFILE_FUNCTION();
   static const std::vector<CodeDiagnostic> s_None;
   auto it = m_Diagnostics.find(uri);
   return it != m_Diagnostics.end() ? it->second : s_None;
@@ -411,11 +436,13 @@ const std::vector<CodeDiagnostic> &LanguageClient::GetDiagnostics(const std::str
 // ---- Positions -------------------------------------------------------------------------------
 
 const LanguageClient::Document *LanguageClient::FindDocument(const std::string &uri) const {
+  CE_PROFILE_FUNCTION();
   auto it = m_Documents.find(uri);
   return it != m_Documents.end() ? &it->second : nullptr;
 }
 
 Json LanguageClient::ToLsp(const std::string &uri, const TextPosition &position) const {
+  CE_PROFILE_FUNCTION();
   int character = position.Column;
   if (const Document *doc = FindDocument(uri))
     character = Utf8ToUtf16Column(doc->Line(position.Line), position.Column);
@@ -423,6 +450,7 @@ Json LanguageClient::ToLsp(const std::string &uri, const TextPosition &position)
 }
 
 TextPosition LanguageClient::FromLsp(const std::string &uri, const Json &position) const {
+  CE_PROFILE_FUNCTION();
   TextPosition out;
   out.Line = position.value("line", 0);
   out.Column = position.value("character", 0);
@@ -432,12 +460,14 @@ TextPosition LanguageClient::FromLsp(const std::string &uri, const Json &positio
 }
 
 TextRange LanguageClient::RangeFromLsp(const std::string &uri, const Json &range) const {
+  CE_PROFILE_FUNCTION();
   if (!range.is_object())
     return {};
   return {FromLsp(uri, range.value("start", Json::object())), FromLsp(uri, range.value("end", Json::object()))};
 }
 
 std::vector<CodeLocation> LanguageClient::LocationsFromLsp(const Json &result) const {
+  CE_PROFILE_FUNCTION();
   std::vector<CodeLocation> out;
   auto add = [&](const Json &loc) {
     if (!loc.is_object())

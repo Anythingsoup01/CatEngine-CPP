@@ -22,11 +22,13 @@ namespace {
 constexpr const char *kPanelID = "SettingsPanel";
 
 void SectionTitle(const char *title) {
+  CE_PROFILE_FUNCTION();
   ImGui::Spacing();
   ImGui::SeparatorText(title);
 }
 
 bool ContainsNoCase(const std::string &haystack, const std::string &needle) {
+  CE_PROFILE_FUNCTION();
   if (needle.empty())
     return true;
   return std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(), [](char a, char b) {
@@ -36,6 +38,7 @@ bool ContainsNoCase(const std::string &haystack, const std::string &needle) {
 
 // Which font choice a deferred "Browse..." fills in: -1 = Global, else a slot.
 void BrowseForFont(int target) {
+  CE_PROFILE_FUNCTION();
   // The native dialog blocks: run it between frames, not in the middle of the UI.
   Application::Get().SubmitToMainThread([target] {
     const std::string path = FileDialog::OpenFile({{"Fonts", "ttf,otf"}});
@@ -50,17 +53,20 @@ void BrowseForFont(int target) {
 } // namespace
 
 void SettingsPanel::Open() {
+  CE_PROFILE_FUNCTION();
   PanelManager::Get().SetPanelOpen(kPanelID, true);
   ImGui::SetWindowFocus("Settings");
 }
 
-void SettingsPanel::SaveState(YAML::Emitter &out) const { out << YAML::Key << "Page" << YAML::Value << (int)m_Page; }
+void SettingsPanel::SaveState(YAML::Emitter &out) const { CE_PROFILE_FUNCTION(); out << YAML::Key << "Page" << YAML::Value << (int)m_Page; }
 
 void SettingsPanel::LoadState(const YAML::Node &state) {
-  m_Page = (Page)std::clamp(state["Page"].as<int>(0), 0, (int)Page::Fonts);
+  CE_PROFILE_FUNCTION();
+  m_Page = (Page)std::clamp(state["Page"].as<int>(0), 0, (int)Page::Count - 1);
 }
 
 void SettingsPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   ImGui::SetNextWindowSize(ImVec2(820.0f, 540.0f), ImGuiCond_FirstUseEver);
   if (!ImGui::Begin("Settings", &isOpen)) {
     ImGui::End();
@@ -81,6 +87,7 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
       ImGui::SetTooltip("Saved with the project (its .catproj)");
     page("Code Editor", Page::CodeEditor, project);
     page("Scene View", Page::SceneView, project);
+    page("Graphics", Page::Graphics, project);
     page("Language Servers", Page::LanguageServers, project);
     ImGui::Spacing();
     ImGui::TextDisabled("Editor");
@@ -99,6 +106,8 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
       switch (m_Page) {
       case Page::CodeEditor:      DrawCodeEditorPage(); break;
       case Page::SceneView:       DrawSceneViewPage(); break;
+      case Page::Graphics:        DrawGraphicsPage(); break;
+      case Page::Count:           break;
       case Page::LanguageServers: DrawLanguageServersPage(); break;
       case Page::Fonts:           DrawFontsPage(); break;
       }
@@ -111,6 +120,7 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
 // ---- Project ---------------------------------------------------------------------------------
 
 void SettingsPanel::DrawCodeEditorPage() {
+  CE_PROFILE_FUNCTION();
   CodeEditorSettings s = Project::GetConfig().CodeEditor;
   bool changed = false;
   ImGui::TextWrapped("The Sources panel and the Shader Editor, for this project.");
@@ -182,6 +192,7 @@ void SettingsPanel::DrawCodeEditorPage() {
 }
 
 void SettingsPanel::DrawSceneViewPage() {
+  CE_PROFILE_FUNCTION();
   ProjectConfig &config = Project::GetConfig();
   SectionTitle("Gizmos");
   if (ImGuiDraw::CheckBox("Show All Gizmos", config.ShowAllGizmos))
@@ -190,7 +201,54 @@ void SettingsPanel::DrawSceneViewPage() {
     ImGui::SetTooltip("Draw every object's OnDrawGizmosSelected, not only the selected ones'");
 }
 
+void SettingsPanel::DrawGraphicsPage() {
+  CE_PROFILE_FUNCTION();
+  using API = RenderAPI::API;
+  ProjectConfig &config = Project::GetConfig();
+  ImGui::TextWrapped("The graphics API the editor draws with, for this project.");
+
+  SectionTitle("Renderer");
+  int choice = config.Renderer == API::OpenGL ? 1 : 0;
+  if (ImGuiDraw::Combo("Renderer", choice, {"Vulkan", "OpenGL"})) {
+    config.Renderer = choice == 1 ? API::OpenGL : API::Vulkan;
+    Project::SaveActive();
+  }
+  ImGui::PushTextWrapPos(0.0f);
+  if (config.Renderer == API::Vulkan)
+    ImGui::TextDisabled("Vulkan 1.3: the modern API, and the one 3D rendering is being built on. "
+                        "On a machine without it, the editor falls back to OpenGL.");
+  else
+    ImGui::TextDisabled("OpenGL: for GPUs or drivers without Vulkan 1.3.");
+
+  std::string why;
+  const bool vulkanAvailable = RenderAPI::IsAvailable(API::Vulkan, &why);
+  if (config.Renderer == API::Vulkan && !vulkanAvailable)
+    ImGui::TextColored(EditorTheme::Warning, "Vulkan isn't available here (%s): the editor uses OpenGL.", why.c_str());
+
+  // What the next launch would run with, against what's running now.
+  const API running = RenderAPI::Get();
+  const API next = config.Renderer == API::Vulkan && !vulkanAvailable ? API::OpenGL : config.Renderer;
+  SectionTitle("This Session");
+  ImGui::Text("Running on %s.", RenderAPI::GetName(running));
+  if (RenderAPI::HasCommandLineOverride())
+    ImGui::TextDisabled("Chosen with --renderer on the command line, which overrides this setting. "
+                        "Restart Now starts the editor without it.");
+  if (next != running) {
+    ImGui::TextColored(EditorTheme::Warning, "Switches to %s when the editor restarts.", RenderAPI::GetName(next));
+    const std::filesystem::path projectFile = Project::GetProjectFilePath();
+    ImGui::BeginDisabled(projectFile.empty());
+    if (ImGui::Button("Restart Now"))
+      // Asks about unsaved changes first, like quitting does; reopens this project.
+      Application::Get().RequestRestart({projectFile.string()});
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip(projectFile.empty() ? "Save the project first" : "Close the editor and open this project again");
+  }
+  ImGui::PopTextWrapPos();
+}
+
 void SettingsPanel::DrawLanguageServersPage() {
+  CE_PROFILE_FUNCTION();
   CodeEditorSettings &s = Project::GetConfig().CodeEditor;
   ImGui::TextWrapped("Language servers give the code editors completion, hover info, errors as you type, go to "
                      "definition and formatting.");
@@ -235,6 +293,7 @@ void SettingsPanel::DrawLanguageServersPage() {
 
 bool SettingsPanel::FontRow(const char *label, FontChoice &choice, const char *defaultLabel, ImFont *previewFont,
                             float previewSize, const char *previewText, const char *id) {
+  CE_PROFILE_FUNCTION();
   bool changed = false;
   const int target = std::strcmp(id, "Global") == 0 ? -1 : std::atoi(id);
   ImGui::PushID(id);
@@ -317,6 +376,7 @@ bool SettingsPanel::FontRow(const char *label, FontChoice &choice, const char *d
 }
 
 void SettingsPanel::DrawFontsPage() {
+  CE_PROFILE_FUNCTION();
   EditorFontSettings settings = EditorFonts::GetSettings();
   bool changed = false;
   ImGui::TextWrapped("Yours, for every project. The Editor UI, Code Editor and Shader Editor fonts follow Global "

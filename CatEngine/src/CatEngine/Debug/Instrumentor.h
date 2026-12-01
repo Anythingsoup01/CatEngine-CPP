@@ -58,9 +58,11 @@ public:
   Instrumentor(const Instrumentor &) = delete;
   Instrumentor(Instrumentor &&) = delete;
 
+  // Never destroyed: every function is profiled, destructors of statics included, and those can
+  // run after a function-local static would be gone. (Sessions are ended by the entry point.)
   static Instrumentor &Get() {
-    static Instrumentor instance;
-    return instance;
+    static Instrumentor *instance = new Instrumentor();
+    return *instance;
   }
 
   // Reads the --profile* arguments; returns the others (argv[0] first) for the application.

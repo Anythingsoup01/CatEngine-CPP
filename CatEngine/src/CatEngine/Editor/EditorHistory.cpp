@@ -18,6 +18,7 @@ namespace {
 const std::string kNoLabel;
 
 std::string RootsToString(const std::vector<UUID> &roots) {
+  CE_PROFILE_FUNCTION();
   std::string s;
   for (UUID id : roots)
     s += std::to_string((uint64_t)id) + " ";
@@ -25,6 +26,7 @@ std::string RootsToString(const std::vector<UUID> &roots) {
 }
 
 std::vector<UUID> RootsFromString(const std::string &s) {
+  CE_PROFILE_FUNCTION();
   std::vector<UUID> out;
   std::istringstream in(s);
   uint64_t id;
@@ -34,6 +36,7 @@ std::vector<UUID> RootsFromString(const std::string &s) {
 }
 
 std::string NameOf(const std::string &yaml) {
+  CE_PROFILE_FUNCTION();
   if (yaml.empty())
     return {};
   try {
@@ -46,6 +49,7 @@ std::string NameOf(const std::string &yaml) {
 
 // The top-level keys (components) that differ between two snapshots of one entity.
 std::vector<std::string> ChangedComponents(const std::string &before, const std::string &after) {
+  CE_PROFILE_FUNCTION();
   std::vector<std::string> out;
   try {
     YAML::Node a = YAML::Load(before), b = YAML::Load(after);
@@ -64,6 +68,7 @@ std::vector<std::string> ChangedComponents(const std::string &before, const std:
 }
 
 std::string Describe(const std::vector<HistoryChange> &changes) {
+  CE_PROFILE_FUNCTION();
   // A parent whose only change is its child list (an entity was created/moved under it) isn't
   // what the user did, so it doesn't name the step.
   std::vector<const HistoryChange *> main;
@@ -98,6 +103,7 @@ std::string Describe(const std::vector<HistoryChange> &changes) {
 }
 
 void EmitStep(YAML::Emitter &out, const HistoryStep &step) {
+  CE_PROFILE_FUNCTION();
   out << YAML::BeginMap;
   out << YAML::Key << "Description" << YAML::Value << step.Description;
   out << YAML::Key << "HashBefore" << YAML::Value << step.HashBefore;
@@ -114,6 +120,7 @@ void EmitStep(YAML::Emitter &out, const HistoryStep &step) {
 }
 
 std::vector<HistoryStep> ReadSteps(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   std::vector<HistoryStep> steps;
   std::error_code ec;
   if (!std::filesystem::exists(path, ec))
@@ -136,6 +143,7 @@ std::vector<HistoryStep> ReadSteps(const std::filesystem::path &path) {
 }
 
 void WriteSteps(const std::filesystem::path &path, const std::vector<HistoryStep> &steps) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   if (steps.empty()) {
     std::filesystem::remove(path, ec);
@@ -151,6 +159,7 @@ void WriteSteps(const std::filesystem::path &path, const std::vector<HistoryStep
 }
 
 void Warn(const std::string &message) {
+  CE_PROFILE_FUNCTION();
   CE_API_WARN("{}", message);
   if (PanelManager *pm = PanelManager::TryGet())
     if (auto console = pm->GetPanel<ConsolePanel>("ConsolePanel"))
@@ -162,6 +171,7 @@ void Warn(const std::string &message) {
 // ------------------------------------------------------------------------------- snapshots
 
 EditorHistory::Snapshot EditorHistory::Take() const {
+  CE_PROFILE_FUNCTION();
   Snapshot s;
   for (auto id : m_Scene->GetAllComponentsWith<IDComponent>()) {
     Entity e{id, m_Scene.get()};
@@ -172,6 +182,7 @@ EditorHistory::Snapshot EditorHistory::Take() const {
 }
 
 uint64_t EditorHistory::Hash(const Snapshot &s) {
+  CE_PROFILE_FUNCTION();
   std::vector<UUID> ids;
   for (const auto &[id, _] : s.Entities)
     ids.push_back(id);
@@ -194,10 +205,12 @@ uint64_t EditorHistory::Hash(const Snapshot &s) {
 // ------------------------------------------------------------------------------- lifecycle
 
 std::filesystem::path EditorHistory::JournalPath(const char *ext) const {
+  CE_PROFILE_FUNCTION();
   return Project::GetAssetDirectory() / ".cache" / "history" / (std::to_string((uint64_t)m_Handle) + ext);
 }
 
 void EditorHistory::Begin(const Ref<Scene> &scene, AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   m_Scene = scene;
   m_Handle = handle;
   m_Baseline = Take();
@@ -207,6 +220,7 @@ void EditorHistory::Begin(const Ref<Scene> &scene, AssetHandle handle) {
 }
 
 void EditorHistory::End() {
+  CE_PROFILE_FUNCTION();
   m_Scene = nullptr;
   m_Handle = 0;
   m_Undo.clear();
@@ -216,6 +230,7 @@ void EditorHistory::End() {
 // The journal must describe the scene as it was just loaded. Steps after the loaded state
 // (edits that were never saved) become redo steps, so they can be brought back.
 void EditorHistory::LoadJournal() {
+  CE_PROFILE_FUNCTION();
   m_Undo = ReadSteps(JournalPath(".undo"));
   m_Redo = ReadSteps(JournalPath(".redo"));
   if (m_Undo.empty() && m_Redo.empty())
@@ -244,10 +259,11 @@ void EditorHistory::LoadJournal() {
   WriteRedo();
 }
 
-void EditorHistory::WriteUndo() const { WriteSteps(JournalPath(".undo"), m_Undo); }
-void EditorHistory::WriteRedo() const { WriteSteps(JournalPath(".redo"), m_Redo); }
+void EditorHistory::WriteUndo() const { CE_PROFILE_FUNCTION(); WriteSteps(JournalPath(".undo"), m_Undo); }
+void EditorHistory::WriteRedo() const { CE_PROFILE_FUNCTION(); WriteSteps(JournalPath(".redo"), m_Redo); }
 
 void EditorHistory::AppendUndo(const HistoryStep &step) const {
+  CE_PROFILE_FUNCTION();
   const auto path = JournalPath(".undo");
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
@@ -260,6 +276,7 @@ void EditorHistory::AppendUndo(const HistoryStep &step) const {
 // ------------------------------------------------------------------------------- recording
 
 void EditorHistory::Update(bool interacting) {
+  CE_PROFILE_FUNCTION();
   if (!m_Scene)
     return;
   if (interacting) {
@@ -279,6 +296,7 @@ void EditorHistory::Update(bool interacting) {
 }
 
 bool EditorHistory::Commit() {
+  CE_PROFILE_FUNCTION();
   Snapshot now = Take();
   HistoryStep step;
   for (const auto &[id, after] : now.Entities) {
@@ -313,6 +331,7 @@ bool EditorHistory::Commit() {
 // ------------------------------------------------------------------------------- undo / redo
 
 void EditorHistory::Apply(const HistoryStep &step, bool forward) {
+  CE_PROFILE_FUNCTION();
   std::vector<std::pair<UUID, std::string>> records;
   for (const HistoryChange &c : step.Changes)
     if (c.Entity != 0)
@@ -329,10 +348,11 @@ void EditorHistory::Apply(const HistoryStep &step, bool forward) {
     CE_API_WARN("History: the scene after '{}' isn't exactly as recorded", step.Description);
 }
 
-const std::string &EditorHistory::UndoLabel() const { return m_Undo.empty() ? kNoLabel : m_Undo.back().Description; }
-const std::string &EditorHistory::RedoLabel() const { return m_Redo.empty() ? kNoLabel : m_Redo.back().Description; }
+const std::string &EditorHistory::UndoLabel() const { CE_PROFILE_FUNCTION(); return m_Undo.empty() ? kNoLabel : m_Undo.back().Description; }
+const std::string &EditorHistory::RedoLabel() const { CE_PROFILE_FUNCTION(); return m_Redo.empty() ? kNoLabel : m_Redo.back().Description; }
 
 bool EditorHistory::Undo() {
+  CE_PROFILE_FUNCTION();
   if (!m_Scene)
     return false;
   Commit(); // anything not yet recorded becomes its own step first
@@ -348,6 +368,7 @@ bool EditorHistory::Undo() {
 }
 
 bool EditorHistory::Redo() {
+  CE_PROFILE_FUNCTION();
   if (!m_Scene || m_Redo.empty())
     return false;
   if (Commit()) // an unrecorded change would make the redo branch stale

@@ -17,9 +17,10 @@ constexpr int kMaxCompletionRows = 10;
 constexpr float kCompletionWidth = 480.0f;
 constexpr float kTextPadding = 6.0f; // between the gutter and the text
 
-bool IsIdent(char c) { return std::isalnum((unsigned char)c) || c == '_'; }
+bool IsIdent(char c) { CE_PROFILE_FUNCTION(); return std::isalnum((unsigned char)c) || c == '_'; }
 
 std::string EncodeUtf8(uint32_t c) {
+  CE_PROFILE_FUNCTION();
   std::string s;
   if (c < 0x80) {
     s += (char)c;
@@ -42,6 +43,7 @@ std::string EncodeUtf8(uint32_t c) {
 // Dear ImGui draws a tab as 4 spaces (a compile-time constant): the current font's tab glyph is
 // widened to the setting instead, so text, cursor and selection all agree.
 void ApplyTabWidth(int tabSize) {
+  CE_PROFILE_FUNCTION();
   ImFontBaked *baked = ImGui::GetFontBaked();
   if (!baked)
     return;
@@ -57,6 +59,7 @@ void ApplyTabWidth(int tabSize) {
 
 // A JSON string field, or "" (also when it's null or not a string).
 std::string Str(const Json &object, const char *key) {
+  CE_PROFILE_FUNCTION();
   if (!object.is_object())
     return {};
   auto it = object.find(key);
@@ -65,6 +68,7 @@ std::string Str(const Json &object, const char *key) {
 
 // clangd prefixes labels with a space or a bullet (for "insert an #include" items).
 std::string TrimLabel(std::string s) {
+  CE_PROFILE_FUNCTION();
   const std::string bullet = "\xE2\x80\xA2"; // U+2022
   if (s.starts_with(bullet))
     s.erase(0, bullet.size());
@@ -75,6 +79,7 @@ std::string TrimLabel(std::string s) {
 
 // MarkupContent | MarkedString | MarkedString[] | string -> markdown.
 std::string MarkupToString(const Json &content) {
+  CE_PROFILE_FUNCTION();
   if (content.is_string())
     return content.get<std::string>();
   if (content.is_array()) {
@@ -95,6 +100,7 @@ std::string MarkupToString(const Json &content) {
 }
 
 std::string HighlightLanguage(const std::string &fenceLanguage, const std::string &fallback) {
+  CE_PROFILE_FUNCTION();
   if (fenceLanguage == "c++" || fenceLanguage == "cpp" || fenceLanguage == "cc" || fenceLanguage == "c")
     return "cpp";
   if (fenceLanguage == "glsl")
@@ -105,6 +111,7 @@ std::string HighlightLanguage(const std::string &fenceLanguage, const std::strin
 // Just enough markdown for hover and completion docs: code fences (highlighted), headings,
 // rules, and inline marks stripped.
 void DrawMarkdown(const std::string &markdown, const std::string &language, int maxLines = 60) {
+  CE_PROFILE_FUNCTION();
   std::istringstream in(markdown);
   bool inCode = false, lastBlank = true;
   std::string codeLanguage;
@@ -169,6 +176,7 @@ void DrawMarkdown(const std::string &markdown, const std::string &language, int 
 }
 
 ImU32 SeverityColor(DiagnosticSeverity severity) {
+  CE_PROFILE_FUNCTION();
   switch (severity) {
   case DiagnosticSeverity::Error:       return ImGui::GetColorU32(EditorTheme::Error);
   case DiagnosticSeverity::Warning:     return ImGui::GetColorU32(EditorTheme::Warning);
@@ -179,6 +187,7 @@ ImU32 SeverityColor(DiagnosticSeverity severity) {
 }
 
 const char *SeverityName(DiagnosticSeverity severity) {
+  CE_PROFILE_FUNCTION();
   switch (severity) {
   case DiagnosticSeverity::Error:       return "error";
   case DiagnosticSeverity::Warning:     return "warning";
@@ -189,6 +198,7 @@ const char *SeverityName(DiagnosticSeverity severity) {
 }
 
 void DrawSquiggle(ImDrawList *drawList, float x0, float x1, float y, ImU32 color) {
+  CE_PROFILE_FUNCTION();
   constexpr float kAmplitude = 1.25f, kStep = 2.0f;
   ImVector<ImVec2> points;
   int i = 0;
@@ -200,6 +210,7 @@ void DrawSquiggle(ImDrawList *drawList, float x0, float x1, float y, ImU32 color
 
 // LSP CompletionItemKind -> a letter and colour for the list.
 const char *KindBadge(int kind, ImU32 &color) {
+  CE_PROFILE_FUNCTION();
   switch (kind) {
   case 2: case 3: case 4:   color = SyntaxHighlighter::Color(TokenKind::Function); return "f";
   case 5: case 10:          color = SyntaxHighlighter::Color(TokenKind::Type); return "m";
@@ -218,6 +229,7 @@ const char *KindBadge(int kind, ImU32 &color) {
 
 // 3 = starts with it (same case), 2 = starts with it, 1 = contains its letters in order, -1 = no.
 int MatchScore(const std::string &candidate, const std::string &typed) {
+  CE_PROFILE_FUNCTION();
   if (typed.empty())
     return 1;
   if (candidate.starts_with(typed))
@@ -234,6 +246,7 @@ int MatchScore(const std::string &candidate, const std::string &typed) {
 }
 
 std::string_view LeadingWhitespace(std::string_view line) {
+  CE_PROFILE_FUNCTION();
   size_t n = 0;
   while (n < line.size() && (line[n] == ' ' || line[n] == '\t'))
     ++n;
@@ -244,11 +257,12 @@ std::string_view LeadingWhitespace(std::string_view line) {
 
 // ---- Setup -----------------------------------------------------------------------------------
 
-CodeEditor::CodeEditor() : m_Vim(*this) {}
+CodeEditor::CodeEditor() : m_Vim(*this) { CE_PROFILE_FUNCTION(); }
 
-CodeEditor::~CodeEditor() { CloseServerDocument(); }
+CodeEditor::~CodeEditor() { CE_PROFILE_FUNCTION(); CloseServerDocument(); }
 
 void CodeEditor::SetLanguage(const std::string &languageId) {
+  CE_PROFILE_FUNCTION();
   if (languageId == m_Language)
     return;
   CloseServerDocument();
@@ -257,6 +271,7 @@ void CodeEditor::SetLanguage(const std::string &languageId) {
 }
 
 void CodeEditor::SetDocument(const std::string &uri, std::string prefix, std::string suffix) {
+  CE_PROFILE_FUNCTION();
   if (uri == m_Uri && prefix == m_Prefix && suffix == m_Suffix)
     return;
   if (uri != m_Uri)
@@ -268,16 +283,18 @@ void CodeEditor::SetDocument(const std::string &uri, std::string prefix, std::st
   m_SyncedText = std::string(1, '\0'); // resend, even if the text didn't change
 }
 
-void CodeEditor::ReplaceText(const std::string &text) { m_PendingReplace = text; }
+void CodeEditor::ReplaceText(const std::string &text) { CE_PROFILE_FUNCTION(); m_PendingReplace = text; }
 
 void CodeEditor::GoTo(const TextPosition &position) {
+  CE_PROFILE_FUNCTION();
   m_PendingGoTo = position;
   m_FocusRequest = true;
 }
 
-TextPosition CodeEditor::GetCursor() const { return m_Doc.PositionOf(m_Doc.Primary().Head); }
+TextPosition CodeEditor::GetCursor() const { CE_PROFILE_FUNCTION(); return m_Doc.PositionOf(m_Doc.Primary().Head); }
 
 std::string CodeEditor::CommentPrefix() {
+  CE_PROFILE_FUNCTION();
   if (m_Language == "python" || m_Language == "yaml" || m_Language == "cmake")
     return "#";
   if (m_Language == "lua")
@@ -286,16 +303,18 @@ std::string CodeEditor::CommentPrefix() {
 }
 
 std::string CodeEditor::GetClipboard() {
+  CE_PROFILE_FUNCTION();
   const char *text = ImGui::GetClipboardText();
   return text ? text : "";
 }
 
-void CodeEditor::SetClipboard(const std::string &text) { ImGui::SetClipboardText(text.c_str()); }
+void CodeEditor::SetClipboard(const std::string &text) { CE_PROFILE_FUNCTION(); ImGui::SetClipboardText(text.c_str()); }
 
-void CodeEditor::ScrollTo(int line, int where) { m_ScrollRequest = std::make_pair(line, where); }
-void CodeEditor::ScrollBy(int lines) { m_ScrollByRequest += lines; }
+void CodeEditor::ScrollTo(int line, int where) { CE_PROFILE_FUNCTION(); m_ScrollRequest = std::make_pair(line, where); }
+void CodeEditor::ScrollBy(int lines) { CE_PROFILE_FUNCTION(); m_ScrollByRequest += lines; }
 
 bool CodeEditor::Run(VimHost::Action action) {
+  CE_PROFILE_FUNCTION();
   using A = VimHost::Action;
   switch (action) {
   case A::Definition: RequestDefinition(GetCursor()); return true;
@@ -311,6 +330,7 @@ bool CodeEditor::Run(VimHost::Action action) {
 // ---- Geometry --------------------------------------------------------------------------------
 
 float CodeEditor::ColumnX(int offset) const {
+  CE_PROFILE_FUNCTION();
   const int line = m_Doc.LineOf(offset);
   const std::string &t = m_Doc.GetText();
   const int s = m_Doc.LineStart(line);
@@ -318,13 +338,15 @@ float CodeEditor::ColumnX(int offset) const {
   return ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, 0.0f, t.data() + s, t.data() + offset).x;
 }
 
-float CodeEditor::LineWidth(int line) const { return ColumnX(m_Doc.LineEnd(line)); }
+float CodeEditor::LineWidth(int line) const { CE_PROFILE_FUNCTION(); return ColumnX(m_Doc.LineEnd(line)); }
 
 ImVec2 CodeEditor::ScreenPos(int offset) const {
+  CE_PROFILE_FUNCTION();
   return ImVec2(m_TextOrigin.x + ColumnX(offset), m_TextOrigin.y + m_Doc.LineOf(offset) * m_LineHeight);
 }
 
 int CodeEditor::OffsetAt(ImVec2 screen, bool nearest, bool *inside) const {
+  CE_PROFILE_FUNCTION();
   int line = (int)std::floor((screen.y - m_TextOrigin.y) / m_LineHeight);
   const bool lineInside = line >= 0 && line < m_Doc.LineCount();
   line = std::clamp(line, 0, m_Doc.LineCount() - 1);
@@ -351,17 +373,20 @@ int CodeEditor::OffsetAt(ImVec2 screen, bool nearest, bool *inside) const {
 }
 
 bool CodeEditor::ToText(TextPosition &serverPosition) const {
+  CE_PROFILE_FUNCTION();
   serverPosition.Line -= m_PrefixLines;
   return serverPosition.Line >= 0 && serverPosition.Line < m_Doc.LineCount();
 }
 
 TextPosition CodeEditor::ToServer(const TextPosition &textPosition) const {
+  CE_PROFILE_FUNCTION();
   return {textPosition.Line + m_PrefixLines, textPosition.Column};
 }
 
 // ---- Draw ------------------------------------------------------------------------------------
 
 void CodeEditor::Relex() {
+  CE_PROFILE_FUNCTION();
   if (m_LexVersion == m_Doc.GetVersion() && m_LexLanguage == m_Language && m_LexFontSize == ImGui::GetFontSize())
     return;
   m_LexVersion = m_Doc.GetVersion();
@@ -380,6 +405,7 @@ void CodeEditor::Relex() {
 }
 
 bool CodeEditor::Draw(const char *label, std::string &text, const ImVec2 &sizeArg) {
+  CE_PROFILE_FUNCTION();
   ApplyTabWidth(s_Settings.TabSize);
   m_Doc.TabSize = std::clamp(s_Settings.TabSize, CodeEditorSettings::kMinTabSize, CodeEditorSettings::kMaxTabSize);
   m_Vim.EscapeSequence = s_Settings.VimEscapeSequence;
@@ -530,6 +556,7 @@ bool CodeEditor::Draw(const char *label, std::string &text, const ImVec2 &sizeAr
 }
 
 void CodeEditor::EnsureCursorVisible() {
+  CE_PROFILE_FUNCTION();
   ImGuiWindow *win = m_Window;
   if (!win)
     return;
@@ -551,6 +578,7 @@ void CodeEditor::EnsureCursorVisible() {
 
 void CodeEditor::RangeHighlight(ImDrawList *drawList, int start, int end, ImU32 color, int firstLine, int lastLine,
                                 bool lineBreaks) {
+  CE_PROFILE_FUNCTION();
   if (end <= start)
     return;
   const int l0 = std::max(m_Doc.LineOf(start), firstLine), l1 = std::min(m_Doc.LineOf(end), lastLine);
@@ -568,6 +596,7 @@ void CodeEditor::RangeHighlight(ImDrawList *drawList, int start, int end, ImU32 
 }
 
 void CodeEditor::DrawSelections(ImDrawList *drawList, int firstLine, int lastLine) {
+  CE_PROFILE_FUNCTION();
   const ImU32 color = ImGui::GetColorU32(m_Focused ? EditorTheme::Selection : EditorTheme::SelectionDim);
   if (VimActive() && m_Vim.IsVisual()) {
     for (const auto &[s, e] : m_Vim.GetVisualRanges())
@@ -579,6 +608,7 @@ void CodeEditor::DrawSelections(ImDrawList *drawList, int firstLine, int lastLin
 }
 
 void CodeEditor::DrawMatches(ImDrawList *drawList, int firstLine, int lastLine) {
+  CE_PROFILE_FUNCTION();
   // Vim's search highlight; otherwise the other places the selected text appears (VS Code).
   std::string needle;
   bool matchCase = true;
@@ -613,6 +643,7 @@ void CodeEditor::DrawMatches(ImDrawList *drawList, int firstLine, int lastLine) 
 }
 
 void CodeEditor::DrawLines(ImDrawList *drawList, int firstLine, int lastLine) {
+  CE_PROFILE_FUNCTION();
   ImFont *font = ImGui::GetFont();
   const float fontSize = ImGui::GetFontSize();
   for (int line = firstLine; line <= lastLine; ++line) {
@@ -653,6 +684,7 @@ void CodeEditor::DrawLines(ImDrawList *drawList, int firstLine, int lastLine) {
 }
 
 void CodeEditor::CollectDiagnostics() {
+  CE_PROFILE_FUNCTION();
   m_Diagnostics = m_ExtraDiagnostics;
   if (!m_Client || !m_DocumentOpen)
     return;
@@ -668,6 +700,7 @@ void CodeEditor::CollectDiagnostics() {
 }
 
 void CodeEditor::DrawDiagnostics(ImDrawList *drawList, int firstLine, int lastLine) {
+  CE_PROFILE_FUNCTION();
   for (const CodeDiagnostic &d : m_Diagnostics) {
     if (d.Severity == DiagnosticSeverity::Hint)
       continue;
@@ -704,6 +737,7 @@ void CodeEditor::DrawDiagnostics(ImDrawList *drawList, int firstLine, int lastLi
 }
 
 void CodeEditor::DrawCarets(ImDrawList *drawList) {
+  CE_PROFILE_FUNCTION();
   if (!m_Focused)
     return;
   const bool block = VimActive() && m_Vim.GetMode() != VimMode::Mode::Insert && !m_Vim.IsCommandLineActive();
@@ -725,6 +759,7 @@ void CodeEditor::DrawCarets(ImDrawList *drawList) {
 }
 
 void CodeEditor::DrawGutter(ImDrawList *drawList, const ImRect &rect, int firstLine, int lastLine) {
+  CE_PROFILE_FUNCTION();
   drawList->PushClipRect(rect.Min, rect.Max, true);
   drawList->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(ImGuiCol_FrameBg));
   if (!s_Settings.ShowLineNumbers) {
@@ -756,6 +791,7 @@ void CodeEditor::DrawGutter(ImDrawList *drawList, const ImRect &rect, int firstL
 }
 
 void CodeEditor::DrawStatusLine(const ImVec2 &pos, float width) {
+  CE_PROFILE_FUNCTION();
   ImDrawList *drawList = ImGui::GetWindowDrawList();
   const float h = ImGui::GetFrameHeight();
   drawList->AddRectFilled(pos, ImVec2(pos.x + width, pos.y + h), ImGui::GetColorU32(EditorTheme::BgDeep));
@@ -800,6 +836,7 @@ void CodeEditor::DrawStatusLine(const ImVec2 &pos, float width) {
 
 // which-key (LazyVim): after a short pause on a prefix, what can follow it, above the status line.
 void CodeEditor::DrawWhichKey(const ImVec2 &statusPos, float width) {
+  CE_PROFILE_FUNCTION();
   static std::string s_LastPending;
   static double s_PendingSince = 0.0;
   const std::string pending = m_Vim.GetPendingKeys();
@@ -841,6 +878,7 @@ void CodeEditor::DrawWhichKey(const ImVec2 &statusPos, float width) {
 // ---- Keyboard --------------------------------------------------------------------------------
 
 void CodeEditor::HandleKeyboard() {
+  CE_PROFILE_FUNCTION();
   ImGuiIO &io = ImGui::GetIO();
   std::vector<EditorKey> keys;
   auto special = [&](ImGuiKey key, EditorKey::Code code) {
@@ -898,6 +936,7 @@ void CodeEditor::HandleKeyboard() {
 }
 
 void CodeEditor::ProcessKey(const EditorKey &key) {
+  CE_PROFILE_FUNCTION();
   m_LastActivity = ImGui::GetTime();
   m_HoverSuppressed = true;
   if (m_HoverFromKeyboard) { // K's info goes away on the next key
@@ -922,6 +961,7 @@ void CodeEditor::ProcessKey(const EditorKey &key) {
 
 // What a key does without Vim (and in Vim's insert mode).
 void CodeEditor::StandardKey(const EditorKey &key) {
+  CE_PROFILE_FUNCTION();
   const bool ctrl = key.Ctrl, shift = key.Shift, alt = key.Alt;
   const bool edit = !m_ReadOnly;
   switch (key.Key) {
@@ -1044,18 +1084,21 @@ void CodeEditor::StandardKey(const EditorKey &key) {
 // ---- Editing ---------------------------------------------------------------------------------
 
 void CodeEditor::AfterEdit() {
+  CE_PROFILE_FUNCTION();
   m_ScrollToCursor = true;
   m_LastActivity = ImGui::GetTime();
   m_HoverSuppressed = true;
 }
 
 void CodeEditor::AfterMove() {
+  CE_PROFILE_FUNCTION();
   m_ScrollToCursor = true;
   m_LastActivity = ImGui::GetTime();
   AfterCursorMovedForCompletion();
 }
 
 void CodeEditor::Type(const std::string &text) {
+  CE_PROFILE_FUNCTION();
   m_Doc.InsertAtCursors(text, TextDocument::EditKind::Typing);
   if (s_Settings.AutoIndent && text.size() == 1 && (text[0] == '}' || text[0] == ')' || text[0] == ']'))
     AlignClosingBrackets(text[0]);
@@ -1063,6 +1106,7 @@ void CodeEditor::Type(const std::string &text) {
 }
 
 std::string CodeEditor::IndentForNewLine(int line, bool below) {
+  CE_PROFILE_FUNCTION();
   if (!s_Settings.AutoIndent)
     return {};
   const std::string_view text = m_Doc.Line(line);
@@ -1076,6 +1120,7 @@ std::string CodeEditor::IndentForNewLine(int line, bool below) {
 }
 
 void CodeEditor::NewLine() {
+  CE_PROFILE_FUNCTION();
   const std::string unit = s_Settings.IndentUnit();
   const bool autoIndent = s_Settings.AutoIndent;
   m_Doc.EditEach([&](const TextCursor &c) {
@@ -1113,6 +1158,7 @@ void CodeEditor::NewLine() {
 }
 
 void CodeEditor::InsertLine(bool above) {
+  CE_PROFILE_FUNCTION();
   m_Doc.EditEach([&](const TextCursor &c) {
     const int line = m_Doc.LineOf(c.Head);
     if (above) {
@@ -1128,6 +1174,7 @@ void CodeEditor::InsertLine(bool above) {
 }
 
 void CodeEditor::DeleteBackward(bool word) {
+  CE_PROFILE_FUNCTION();
   m_Doc.EditEach(
       [&](const TextCursor &c) {
         if (c.HasSelection())
@@ -1141,6 +1188,7 @@ void CodeEditor::DeleteBackward(bool word) {
 }
 
 void CodeEditor::DeleteForward(bool word) {
+  CE_PROFILE_FUNCTION();
   m_Doc.EditEach([&](const TextCursor &c) {
     if (c.HasSelection())
       return TextDocument::Replacement{c.Min(), c.Max(), "", -1, -1};
@@ -1151,6 +1199,7 @@ void CodeEditor::DeleteForward(bool word) {
 }
 
 void CodeEditor::Tab(bool dedent) {
+  CE_PROFILE_FUNCTION();
   // A selection over lines (or Shift+Tab): indent / dedent them. Otherwise to the next tab stop.
   bool lines = dedent;
   for (const TextCursor &c : m_Doc.GetCursors())
@@ -1180,6 +1229,7 @@ void CodeEditor::Tab(bool dedent) {
 }
 
 void CodeEditor::AlignClosingBrackets(char closer) {
+  CE_PROFILE_FUNCTION();
   // A closer typed as the first thing on its line goes to its opener's indent.
   const char opener = closer == '}' ? '{' : closer == ')' ? '(' : '[';
   const std::string &t = m_Doc.GetText();
@@ -1214,6 +1264,7 @@ void CodeEditor::AlignClosingBrackets(char closer) {
 }
 
 void CodeEditor::MoveHorizontal(bool right, bool word, bool select) {
+  CE_PROFILE_FUNCTION();
   m_Doc.MoveCursors([&](const TextCursor &c) {
     // Without Shift, a selection collapses to the side moved towards.
     if (c.HasSelection() && !select && !word)
@@ -1226,6 +1277,7 @@ void CodeEditor::MoveHorizontal(bool right, bool word, bool select) {
 }
 
 void CodeEditor::MoveVertical(int lines, bool select) {
+  CE_PROFILE_FUNCTION();
   m_Doc.MoveCursors([&](const TextCursor &c) {
     const int column = c.PreferredColumn >= 0 ? c.PreferredColumn : m_Doc.VisualColumn(c.Head);
     const int line = m_Doc.LineOf(c.Head) + lines;
@@ -1244,6 +1296,7 @@ void CodeEditor::MoveVertical(int lines, bool select) {
 }
 
 void CodeEditor::MoveHome(bool select) {
+  CE_PROFILE_FUNCTION();
   m_Doc.MoveCursors([&](const TextCursor &c) {
     // First non-blank, then the line start (VS Code's "smart" Home).
     const int line = m_Doc.LineOf(c.Head);
@@ -1254,6 +1307,7 @@ void CodeEditor::MoveHome(bool select) {
 }
 
 void CodeEditor::MoveEnd(bool select) {
+  CE_PROFILE_FUNCTION();
   m_Doc.MoveCursors([&](const TextCursor &c) {
     const int head = m_Doc.LineEnd(m_Doc.LineOf(c.Head));
     return select ? TextCursor(c.Anchor, head) : TextCursor(head);
@@ -1262,6 +1316,7 @@ void CodeEditor::MoveEnd(bool select) {
 }
 
 void CodeEditor::AddCursorVertical(int direction) {
+  CE_PROFILE_FUNCTION();
   // A new cursor a line above / below the outermost one in that direction.
   const auto &cursors = m_Doc.GetCursors();
   const TextCursor from = direction > 0 ? cursors.back() : cursors.front();
@@ -1276,6 +1331,7 @@ void CodeEditor::AddCursorVertical(int direction) {
 }
 
 void CodeEditor::AddNextOccurrence() {
+  CE_PROFILE_FUNCTION();
   const TextCursor p = m_Doc.Primary();
   if (!p.HasSelection()) { // first Ctrl+D: the word under the cursor
     const int s = m_Doc.WordStartAt(p.Head), e = m_Doc.WordEndAt(p.Head);
@@ -1305,6 +1361,7 @@ void CodeEditor::AddNextOccurrence() {
 }
 
 void CodeEditor::SelectAllOccurrences() {
+  CE_PROFILE_FUNCTION();
   TextCursor p = m_Doc.Primary();
   if (!p.HasSelection())
     p = TextCursor(m_Doc.WordStartAt(p.Head), m_Doc.WordEndAt(p.Head));
@@ -1321,6 +1378,7 @@ void CodeEditor::SelectAllOccurrences() {
 }
 
 void CodeEditor::SelectLines() {
+  CE_PROFILE_FUNCTION();
   // The cursor's line, whole (with its line break); again: the next line too.
   m_Doc.MoveCursors([&](const TextCursor &c) {
     const int first = m_Doc.LineOf(c.Min());
@@ -1334,6 +1392,7 @@ void CodeEditor::SelectLines() {
 }
 
 void CodeEditor::DeleteLines() {
+  CE_PROFILE_FUNCTION();
   m_Doc.EditEach([&](const TextCursor &c) {
     const int first = m_Doc.LineOf(c.Min()), last = m_Doc.LineOf(c.Max());
     int s = m_Doc.LineStart(first), e;
@@ -1350,6 +1409,7 @@ void CodeEditor::DeleteLines() {
 }
 
 void CodeEditor::MoveLines(int direction) {
+  CE_PROFILE_FUNCTION();
   // The lines all the cursors are on, as one block, past the line next to them.
   int first = INT32_MAX, last = 0;
   for (const TextCursor &c : m_Doc.GetCursors()) {
@@ -1380,6 +1440,7 @@ void CodeEditor::MoveLines(int direction) {
 }
 
 void CodeEditor::CopyLines(int direction) {
+  CE_PROFILE_FUNCTION();
   int first = INT32_MAX, last = 0;
   for (const TextCursor &c : m_Doc.GetCursors()) {
     first = std::min(first, m_Doc.LineOf(c.Min()));
@@ -1396,6 +1457,7 @@ void CodeEditor::CopyLines(int direction) {
 }
 
 void CodeEditor::ToggleComments() {
+  CE_PROFILE_FUNCTION();
   int first = INT32_MAX, last = 0;
   for (const TextCursor &c : m_Doc.GetCursors()) {
     first = std::min(first, m_Doc.LineOf(c.Min()));
@@ -1409,6 +1471,7 @@ void CodeEditor::ToggleComments() {
 }
 
 void CodeEditor::Copy(bool cut) {
+  CE_PROFILE_FUNCTION();
   const auto &cursors = m_Doc.GetCursors();
   const bool noSelection = std::none_of(cursors.begin(), cursors.end(), [](const TextCursor &c) { return c.HasSelection(); });
   std::string text;
@@ -1434,6 +1497,7 @@ void CodeEditor::Copy(bool cut) {
 }
 
 void CodeEditor::Paste() {
+  CE_PROFILE_FUNCTION();
   const std::string text = GetClipboard();
   if (text.empty())
     return;
@@ -1468,6 +1532,7 @@ void CodeEditor::Paste() {
 }
 
 void CodeEditor::SelectAll() {
+  CE_PROFILE_FUNCTION();
   m_Doc.SetSelection(0, (int)m_Doc.GetText().size());
   AfterMove();
 }
@@ -1475,6 +1540,7 @@ void CodeEditor::SelectAll() {
 // ---- Mouse -----------------------------------------------------------------------------------
 
 void CodeEditor::HandleMouse(bool hovered) {
+  CE_PROFILE_FUNCTION();
   const ImGuiIO &io = ImGui::GetIO();
   if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     const int at = OffsetAt(io.MousePos, true);
@@ -1574,6 +1640,7 @@ void CodeEditor::HandleMouse(bool hovered) {
 // ---- Language server -------------------------------------------------------------------------
 
 void CodeEditor::CloseServerDocument() {
+  CE_PROFILE_FUNCTION();
   if (m_Client) {
     for (int64_t *request : {&m_CompletionRequest, &m_HoverRequest, &m_FormatRequest, &m_DefinitionRequest}) {
       m_Client->Cancel(*request);
@@ -1591,6 +1658,7 @@ void CodeEditor::CloseServerDocument() {
 }
 
 void CodeEditor::SyncServer() {
+  CE_PROFILE_FUNCTION();
   if (m_Uri.empty() || m_Language.empty())
     return;
   if (!s_Settings.LanguageServers) { // turned off in Settings: highlighting only
@@ -1616,9 +1684,10 @@ void CodeEditor::SyncServer() {
   }
 }
 
-bool CodeEditor::IsServerReady() const { return m_Client && m_Client->IsReady(); }
+bool CodeEditor::IsServerReady() const { CE_PROFILE_FUNCTION(); return m_Client && m_Client->IsReady(); }
 
 std::string CodeEditor::GetServerStatus() const {
+  CE_PROFILE_FUNCTION();
   if (m_Uri.empty())
     return "No language server";
   if (!s_Settings.LanguageServers)
@@ -1627,15 +1696,18 @@ std::string CodeEditor::GetServerStatus() const {
 }
 
 int CodeEditor::CountDiagnostics(DiagnosticSeverity severity) const {
+  CE_PROFILE_FUNCTION();
   return (int)std::count_if(m_Diagnostics.begin(), m_Diagnostics.end(), [&](const CodeDiagnostic &d) { return d.Severity == severity; });
 }
 
 void CodeEditor::NotifySaved() {
+  CE_PROFILE_FUNCTION();
   if (m_Client && m_DocumentOpen)
     m_Client->SaveDocument(m_Uri);
 }
 
 void CodeEditor::JumpToDiagnostic(int direction) {
+  CE_PROFILE_FUNCTION();
   CollectDiagnostics();
   if (m_Diagnostics.empty())
     return;
@@ -1667,6 +1739,7 @@ void CodeEditor::JumpToDiagnostic(int direction) {
 // ---- Completion ------------------------------------------------------------------------------
 
 void CodeEditor::OnTyped(uint32_t c) {
+  CE_PROFILE_FUNCTION();
   if (c < 128 && IsIdent((char)c)) {
     if (m_CompletionOpen && !m_CompletionIncomplete && m_Doc.Primary().Head >= m_CompletionWordStart)
       Refilter();
@@ -1700,6 +1773,7 @@ void CodeEditor::OnTyped(uint32_t c) {
 }
 
 void CodeEditor::AfterCursorMovedForCompletion() {
+  CE_PROFILE_FUNCTION();
   if (!m_CompletionOpen)
     return;
   const int head = m_Doc.Primary().Head;
@@ -1716,6 +1790,7 @@ void CodeEditor::AfterCursorMovedForCompletion() {
 }
 
 void CodeEditor::RequestCompletion(const std::string &triggerCharacter) {
+  CE_PROFILE_FUNCTION();
   SyncServer(); // the server must have the edit before it's asked about it
   if (!m_Client || !m_Client->IsReady() || !m_Client->HasCapability("completionProvider"))
     return;
@@ -1786,6 +1861,7 @@ void CodeEditor::RequestCompletion(const std::string &triggerCharacter) {
 }
 
 void CodeEditor::Refilter() {
+  CE_PROFILE_FUNCTION();
   if (m_CompletionItems.empty()) {
     CloseCompletion();
     return;
@@ -1813,6 +1889,7 @@ void CodeEditor::Refilter() {
 }
 
 void CodeEditor::AcceptCompletion(int filteredIndex) {
+  CE_PROFILE_FUNCTION();
   if (filteredIndex < 0 || filteredIndex >= (int)m_CompletionFiltered.size())
     return;
   const CompletionItem item = m_CompletionItems[m_CompletionFiltered[filteredIndex]];
@@ -1832,6 +1909,7 @@ void CodeEditor::AcceptCompletion(int filteredIndex) {
 }
 
 void CodeEditor::CloseCompletion() {
+  CE_PROFILE_FUNCTION();
   if (m_Client)
     m_Client->Cancel(m_CompletionRequest);
   m_CompletionRequest = 0;
@@ -1843,6 +1921,7 @@ void CodeEditor::CloseCompletion() {
 }
 
 bool CodeEditor::CompletionKey(const EditorKey &key) {
+  CE_PROFILE_FUNCTION();
   if (m_CompletionFiltered.empty())
     return false;
   const int n = (int)m_CompletionFiltered.size();
@@ -1878,6 +1957,7 @@ bool CodeEditor::CompletionKey(const EditorKey &key) {
 }
 
 void CodeEditor::DrawCompletion() {
+  CE_PROFILE_FUNCTION();
   if (m_CompletionFiltered.empty())
     return;
   const float lineH = ImGui::GetTextLineHeightWithSpacing();
@@ -1966,6 +2046,7 @@ void CodeEditor::DrawCompletion() {
 // ---- Hover -----------------------------------------------------------------------------------
 
 void CodeEditor::RequestHover(const TextPosition &position, bool fromKeyboard) {
+  CE_PROFILE_FUNCTION();
   if (m_Client)
     m_Client->Cancel(m_HoverRequest);
   m_HoverRequest = 0;
@@ -1993,6 +2074,7 @@ void CodeEditor::RequestHover(const TextPosition &position, bool fromKeyboard) {
 }
 
 void CodeEditor::UpdateHover(bool hovered) {
+  CE_PROFILE_FUNCTION();
   if (m_HoverFromKeyboard)
     return; // K's info stays until a key is pressed
   const ImVec2 delta = ImGui::GetIO().MouseDelta;
@@ -2041,6 +2123,7 @@ void CodeEditor::UpdateHover(bool hovered) {
 }
 
 void CodeEditor::DrawHoverTooltip() {
+  CE_PROFILE_FUNCTION();
   if (!m_HoverPosition || !m_HoverRequested || m_CompletionOpen)
     return;
   const TextPosition p = *m_HoverPosition;
@@ -2080,6 +2163,7 @@ void CodeEditor::DrawHoverTooltip() {
 // ---- Definition, formatting ------------------------------------------------------------------
 
 void CodeEditor::RequestDefinition(const TextPosition &position) {
+  CE_PROFILE_FUNCTION();
   SyncServer();
   if (!m_Client || !m_Client->IsReady() || !m_Client->HasCapability("definitionProvider"))
     return;
@@ -2104,10 +2188,12 @@ void CodeEditor::RequestDefinition(const TextPosition &position) {
 }
 
 bool CodeEditor::CanFormat() const {
+  CE_PROFILE_FUNCTION();
   return !m_ReadOnly && m_Client && m_Client->IsReady() && m_Client->HasCapability("documentFormattingProvider");
 }
 
 std::string CodeEditor::FormatScratchUri() const {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path path = UriToPath(m_Uri);
   if (path.empty())
     return m_Uri + ".format";
@@ -2117,6 +2203,7 @@ std::string CodeEditor::FormatScratchUri() const {
 }
 
 void CodeEditor::Format() {
+  CE_PROFILE_FUNCTION();
   SyncServer();
   if (!CanFormat() || !m_DocumentOpen)
     return;

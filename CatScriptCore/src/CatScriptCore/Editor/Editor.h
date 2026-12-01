@@ -2,15 +2,6 @@
 
 // CatEngine::Editor: scripts extending the editor, like Unity's UnityEditor.
 //
-// Fields and classes, C#-style (Capybara's access marks, Capybara/Script/CapyAccess.h)
-//   private(class Helper : public Object) { ... };   // not offered as a script in the editor
-//   public(class Player : public Object) {
-//     public(float) Speed = 5.0f;                    // shown in the inspector and saved
-//     public(std::string) Title = "Hero";
-//     CE_FIELD(Title, Editor::MaxLength(32));        // its settings
-//     private(int) m_Hits = 0;                       // not shown (the debug view lists it)
-//   };
-//
 // Inspector
 //   CE_FIELD(m_Notes, Editor::TextArea(4));           // per-field settings, inside the class
 //   CE_FIELD(m_Speed, Editor::Range(0, 10), Editor::Tooltip("units per second"));

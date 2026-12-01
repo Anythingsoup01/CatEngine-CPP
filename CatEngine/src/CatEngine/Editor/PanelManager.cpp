@@ -9,13 +9,15 @@
 namespace CatEngine {
 
 PanelManager::PanelManager() {
+  CE_PROFILE_FUNCTION();
   s_Instance = this;
   m_LayoutPath = Application::Get().GetMainPath() / "EditorLayout.yaml";
 }
 
-PanelManager::~PanelManager() { m_Panels.clear(); }
+PanelManager::~PanelManager() { CE_PROFILE_FUNCTION(); m_Panels.clear(); }
 
 PanelData &PanelManager::GetPanelData(const std::string &panelID) {
+  CE_PROFILE_FUNCTION();
   for (auto &panel : m_Panels) {
     if (panelID == panel.ID)
       return panel;
@@ -26,6 +28,7 @@ PanelData &PanelManager::GetPanelData(const std::string &panelID) {
 }
 
 const PanelData &PanelManager::GetPanelData(const std::string &panelID) const {
+  CE_PROFILE_FUNCTION();
   for (auto &panel : m_Panels) {
     if (panelID == panel.ID)
       return panel;
@@ -36,6 +39,7 @@ const PanelData &PanelManager::GetPanelData(const std::string &panelID) const {
 }
 
 void PanelManager::RemovePanel(const std::string &strID) {
+  CE_PROFILE_FUNCTION();
   for (auto it = m_Panels.begin(); it != m_Panels.end(); it++) {
     auto &panel = *it;
     if (panel.ID != strID)
@@ -49,6 +53,7 @@ void PanelManager::RemovePanel(const std::string &strID) {
 }
 
 void PanelManager::OnImGuiRender() {
+  CE_PROFILE_FUNCTION();
   for (auto &panel : m_Panels) {
     bool closedThisFrame = false;
 
@@ -63,18 +68,21 @@ void PanelManager::OnImGuiRender() {
 }
 
 void PanelManager::OnEvent(Event &e) {
+  CE_PROFILE_FUNCTION();
   for (auto &panel : m_Panels) {
     panel.Panel->OnEvent(e);
   }
 }
 
 void PanelManager::SetSceneContext(const Ref<Scene> &context) {
+  CE_PROFILE_FUNCTION();
   for (auto &panel : m_Panels) {
     panel.Panel->SetSceneContext(context);
   }
 }
 
 void PanelManager::Serialize() const {
+  CE_PROFILE_FUNCTION();
   YAML::Emitter out;
   out << YAML::BeginMap;
 
@@ -99,6 +107,7 @@ void PanelManager::Serialize() const {
 }
 
 void PanelManager::Deserialize() {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path &layoutPath = m_LayoutPath;
   if (!std::filesystem::exists(layoutPath))
     return;

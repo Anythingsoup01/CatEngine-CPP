@@ -5,6 +5,7 @@
 #include "RenderAPI.h"
 
 #include "CatEngine/Platform/OpenGL/OpenGLFramebuffer.h"
+#include "CatEngine/Platform/Vulkan/VulkanFramebuffer.h"
 
 namespace CatEngine {
 
@@ -15,8 +16,7 @@ Ref<Framebuffer> Framebuffer::Create(const FramebufferSpecification &spec) {
   case RenderAPI::API::OpenGL:
     return CreateRef<OpenGLFramebuffer>(spec);
   case RenderAPI::API::Vulkan:
-    CE_API_ASSERT(false, "Vulkan is currently unsupported!");
-    return nullptr;
+    return CreateRef<VulkanFramebuffer>(spec);
   default:
     CE_API_ASSERT(false, "CatEngine Headless not supported!") return nullptr;
   }

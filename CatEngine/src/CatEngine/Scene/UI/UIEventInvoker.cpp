@@ -13,6 +13,7 @@ namespace {
 // Builds a property whose value is a plain field of component C.
 template <typename C, typename F>
 UIProperty Field(const char *id, const char *component, const char *name, UIArgType type, F C::*field) {
+  CE_PROFILE_FUNCTION();
   UIProperty p{id, component, name, type, nullptr, nullptr, nullptr};
   p.Has = [](Entity e) { return e.HasComponent<C>(); };
   p.Set = [field, type](Entity e, const UIArgument &a) {
@@ -41,6 +42,7 @@ UIProperty Field(const char *id, const char *component, const char *name, UIArgT
 }
 
 std::vector<UIProperty> BuildProperties() {
+  CE_PROFILE_FUNCTION();
   using T = UIArgType;
   std::vector<UIProperty> p;
 
@@ -112,11 +114,13 @@ std::vector<UIProperty> BuildProperties() {
 } // namespace
 
 const std::vector<UIProperty> &Properties() {
+  CE_PROFILE_FUNCTION();
   static const std::vector<UIProperty> s_Properties = BuildProperties();
   return s_Properties;
 }
 
 const UIProperty *FindProperty(std::string_view id) {
+  CE_PROFILE_FUNCTION();
   for (const UIProperty &p : Properties())
     if (id == p.Id)
       return &p;
@@ -124,12 +128,14 @@ const UIProperty *FindProperty(std::string_view id) {
 }
 
 Entity ResolveTarget(Entity owner, const UIPersistentCall &call) {
+  CE_PROFILE_FUNCTION();
   if (call.Target == 0)
     return owner;
   return owner.GetScene() ? owner.GetScene()->GetEntityByUUID(call.Target) : Entity{};
 }
 
 void Invoke(Entity owner, const UIEventList &list) {
+  CE_PROFILE_FUNCTION();
   if (list.Calls.empty() || !owner)
     return;
   // Copied: a call may change the owner's components (even this list), and the loop must not
@@ -157,6 +163,7 @@ void Invoke(Entity owner, const UIEventList &list) {
 }
 
 std::string DescribeMember(const UIPersistentCall &call) {
+  CE_PROFILE_FUNCTION();
   if (call.Member.empty())
     return "No Function";
   if (call.Kind == UICallKind::SetProperty) {
@@ -167,6 +174,7 @@ std::string DescribeMember(const UIPersistentCall &call) {
 }
 
 void BuildHierarchyMap(Entity from, Entity to, std::unordered_map<UUID, UUID> &map) {
+  CE_PROFILE_FUNCTION();
   if (!from || !to)
     return;
   map[from.GetUUID()] = to.GetUUID();
@@ -190,6 +198,7 @@ void BuildHierarchyMap(Entity from, Entity to, std::unordered_map<UUID, UUID> &m
 }
 
 void RemapTargets(Entity root, const std::unordered_map<UUID, UUID> &map) {
+  CE_PROFILE_FUNCTION();
   if (!root)
     return;
   if (root.HasComponent<ButtonVisualComponent>()) {

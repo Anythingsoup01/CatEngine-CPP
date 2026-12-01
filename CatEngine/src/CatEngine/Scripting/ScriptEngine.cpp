@@ -78,6 +78,7 @@ static ScriptEngineData *s_ScriptData = nullptr;
 ////////////////////////////////////////////////////////////////////////////
 
 ScriptEngine::ScriptEngine() {
+  CE_PROFILE_FUNCTION();
   if (s_Instance) {
     return;
   }
@@ -87,6 +88,7 @@ ScriptEngine::ScriptEngine() {
 }
 
 void ScriptEngine::Init() {
+  CE_PROFILE_FUNCTION();
   ScriptGlue::RegisterComponents();
   ScriptGlue::RegisterFunctions();
 
@@ -96,6 +98,7 @@ void ScriptEngine::Init() {
 }
 
 size_t ScriptEngine::PlanLoadWork() {
+  CE_PROFILE_FUNCTION();
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(Application::Get().GetMainPath() / "build/CatScriptCore/libCatScriptCore.so",
                                          Application::Get().GetMainPath() / "CatScriptCore/src");
@@ -108,6 +111,7 @@ size_t ScriptEngine::PlanLoadWork() {
 }
 
 void ScriptEngine::Shutdown() {
+  CE_PROFILE_FUNCTION();
   s_ScriptData->EntityInstances.clear(); // before Capybara goes away
   s_ScriptData->EntityScriptFields.clear();
   s_ScriptData->EntityClasses.clear();
@@ -117,10 +121,12 @@ void ScriptEngine::Shutdown() {
 }
 
 void ScriptEngine::SetSceneContext(Ref<Scene> scene) {
+  CE_PROFILE_FUNCTION();
   s_ScriptData->SceneContext = scene;
 }
 
 void ScriptEngine::OnRuntimeStop() {
+  CE_PROFILE_FUNCTION();
   s_ScriptData->EntityInstances.clear();
   s_ScriptData->SceneContext = nullptr;
 }
@@ -142,6 +148,7 @@ std::vector<std::string> s_PendingSteps;
 std::string s_CompileStatus;
 
 void ReportProgress(const std::string &step) {
+  CE_PROFILE_FUNCTION();
   if (std::this_thread::get_id() == s_MainThread) {
     LoadingScreen::Step(step);
     return;
@@ -153,6 +160,7 @@ void ReportProgress(const std::string &step) {
 
 // Main thread: the steps the worker reported, to the loading screen.
 void FlushProgress() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::string> steps;
   {
     std::scoped_lock lock(s_ProgressMutex);
@@ -163,11 +171,13 @@ void FlushProgress() {
 }
 
 void CollectDiagnostic(const Capybara::CompileDiagnostic &d) {
+  CE_PROFILE_FUNCTION();
   std::scoped_lock lock(s_DiagnosticMutex);
   s_PendingDiagnostics.push_back(d);
 }
 
 std::string FormatDiagnostic(const Capybara::CompileDiagnostic &d) {
+  CE_PROFILE_FUNCTION();
   std::string where = d.File.empty() ? std::string("Linker") : d.File.filename().string();
   if (d.Line > 0)
     where += ":" + std::to_string(d.Line);
@@ -176,6 +186,7 @@ std::string FormatDiagnostic(const Capybara::CompileDiagnostic &d) {
 
 // Writes what's been collected; with `finished`, also how the compile went.
 void FlushDiagnostics(bool finished, bool succeeded) {
+  CE_PROFILE_FUNCTION();
   std::vector<Capybara::CompileDiagnostic> diagnostics;
   {
     std::scoped_lock lock(s_DiagnosticMutex);
@@ -211,14 +222,16 @@ void FlushDiagnostics(bool finished, bool succeeded) {
 }
 } // namespace
 
-bool ScriptEngine::IsCompiling() { return Capybara::Jit::IsCompiling(); }
+bool ScriptEngine::IsCompiling() { CE_PROFILE_FUNCTION(); return Capybara::Jit::IsCompiling(); }
 
 std::string ScriptEngine::GetCompileStatus() {
+  CE_PROFILE_FUNCTION();
   std::scoped_lock lock(s_ProgressMutex);
   return s_CompileStatus;
 }
 
 void ScriptEngine::PollJIT() {
+  CE_PROFILE_FUNCTION();
   if (!s_ScriptData->SceneContext || s_ScriptData->SceneContext->IsRunning())
     return; // (a compile still runs; its library loads when back in edit mode)
 
@@ -251,6 +264,7 @@ void ScriptEngine::PollJIT() {
 }
 
 bool ScriptEngine::ScriptClassExists(const std::string_view &className) {
+  CE_PROFILE_FUNCTION();
   // TODO: Crossover event! Add namespace tracking, i.e anything before the
   // class name
   uint64_t hash = Hash::GenerateFNVHash(className.data());
@@ -259,6 +273,7 @@ bool ScriptEngine::ScriptClassExists(const std::string_view &className) {
 }
 
 std::vector<Ref<ScriptInstance>> ScriptEngine::GetActiveScriptInstances(Entity entity, bool requireLoaded) {
+  CE_PROFILE_FUNCTION();
   std::vector<Ref<ScriptInstance>> out;
   if (!entity || !entity.HasComponent<ScriptComponentContainer>() ||
       !entity.HasComponent<ObjectStateComponent>())
@@ -281,12 +296,14 @@ std::vector<Ref<ScriptInstance>> ScriptEngine::GetActiveScriptInstances(Entity e
 }
 
 Ref<ScriptInstance> ScriptEngine::FindScript(Entity entity, std::string_view className) {
+  CE_PROFILE_FUNCTION();
   for (auto &s : GetActiveScriptInstances(entity))
     if (s->m_ScriptClass->m_ClassName == className) return s;
   return nullptr;
 }
 
 bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
+  CE_PROFILE_FUNCTION();
   const uint32_t bit = 1u << (uint32_t)ev.Type;
   bool consumed = false;
   for (auto &s : GetActiveScriptInstances(target, true)) {
@@ -301,6 +318,7 @@ bool ScriptEngine::DispatchUIEvent(Entity target, const UIEvent &ev) {
 // Capybara keeps only the bare name, but every method keeps its resolved address, and dladdr
 // maps that back to the mangled symbol.
 static std::string DemangledSymbol(void *symbol) {
+  CE_PROFILE_FUNCTION();
   Dl_info info{};
   if (!symbol || !dladdr(symbol, &info) || !info.dli_sname)
     return {};
@@ -315,6 +333,7 @@ static std::string DemangledSymbol(void *symbol) {
 
 // Splits "A::B::Owner::Method(params) const" into the owner class and "(params)".
 static bool SplitSignature(const std::string &full, std::string &owner, std::string &params) {
+  CE_PROFILE_FUNCTION();
   const size_t open = full.find('(');
   const size_t close = full.rfind(')');
   if (open == std::string::npos || close == std::string::npos || close < open)
@@ -333,6 +352,7 @@ static bool SplitSignature(const std::string &full, std::string &owner, std::str
 // The parameter shapes an event call can marshal: nothing, or one bool/int/float by value or by
 // const&, or one std::string by const&. A const& is passed as the address of the value.
 static bool ParseUIArgument(const std::string &params, UIArgType &out, bool &byRef) {
+  CE_PROFILE_FUNCTION();
   byRef = false;
   if (params == "()" || params == "(void)") { out = UIArgType::None; return true; }
   if (params == "(bool)")  { out = UIArgType::Bool; return true; }
@@ -363,6 +383,7 @@ static bool ParseUIArgument(const std::string &params, UIArgType &out, bool &byR
 // Every class/struct name declared in CatScriptCore's headers, macro bodies included (that is
 // where the *Proxy helpers are spelled out).
 static std::unordered_set<std::string> CollectEngineTypeNames(const std::filesystem::path &includeDir) {
+  CE_PROFILE_FUNCTION();
   std::unordered_set<std::string> names;
   static const std::regex decl(R"(\b(?:class|struct)\s+(?:__attribute__\s*\(\(.*?\)\)\s*)?([A-Za-z_]\w*))");
   std::error_code ec;
@@ -379,6 +400,7 @@ static std::unordered_set<std::string> CollectEngineTypeNames(const std::filesys
 }
 
 std::vector<UICallableMethod> ScriptEngine::GetUICallableMethods(const std::string &className) {
+  CE_PROFILE_FUNCTION();
   if (auto cached = m_CallableMethodCache.find(className); cached != m_CallableMethodCache.end())
     return cached->second;
 
@@ -436,6 +458,7 @@ std::vector<UICallableMethod> ScriptEngine::GetUICallableMethods(const std::stri
 }
 
 std::vector<std::string> ScriptEngine::GetScriptClassNames() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::string> out;
   for (auto &[id, cls] : GetScriptClasses())
     if (cls)
@@ -446,6 +469,7 @@ std::vector<std::string> ScriptEngine::GetScriptClassNames() {
 
 bool ScriptEngine::InvokeUICall(Entity e, const std::string &className, const std::string &method,
                                 const UIArgument &arg) {
+  CE_PROFILE_FUNCTION();
   Ref<ScriptInstance> s = FindScript(e, className);
   if (!s || !s->HasMethod(method))
     return false;
@@ -495,6 +519,7 @@ bool ScriptEngine::InvokeUICall(Entity e, const std::string &className, const st
 }
 
 bool ScriptEngine::HasUIHandler(Entity e, uint32_t eventBits) {
+  CE_PROFILE_FUNCTION();
   auto &ctx = s_ScriptData->SceneContext;
   if (!ctx || !ctx->IsRunning() || !e || !e.HasComponent<ScriptComponentContainer>() ||
       !e.GetComponent<ObjectStateComponent>().Active)
@@ -515,6 +540,7 @@ bool ScriptEngine::HasUIHandler(Entity e, uint32_t eventBits) {
 }
 
 void ScriptEngine::LoadEntityScriptInstances(Entity entity) {
+  CE_PROFILE_FUNCTION();
   auto &scc = entity.GetComponent<ScriptComponentContainer>();
 
   for (auto &sc : scc.Scripts) {
@@ -535,6 +561,7 @@ void ScriptEngine::LoadEntityScriptInstances(Entity entity) {
 }
 
 void ScriptEngine::LoadEnityFieldInstances(Entity enitity) {
+  CE_PROFILE_FUNCTION();
   auto &scc = enitity.GetComponent<ScriptComponentContainer>();
   UUID entUUID = enitity.GetUUID();
 
@@ -631,6 +658,7 @@ void ScriptEngine::LoadEnityFieldInstances(Entity enitity) {
 }
 
 void ScriptEngine::OnStartEntity(Entity entity) {
+  CE_PROFILE_FUNCTION();
   auto &state = entity.GetComponent<ObjectStateComponent>();
   if (!state.Active)
     return;
@@ -659,6 +687,7 @@ void ScriptEngine::OnStartEntity(Entity entity) {
 }
 
 void ScriptEngine::LoadRuntimeScripts() {
+  CE_PROFILE_FUNCTION();
   auto view = s_ScriptData->SceneContext->GetReg().view<ScriptComponentContainer>();
   // Instantiate All Scripts
   for (auto entityID : view) {
@@ -680,6 +709,7 @@ void ScriptEngine::LoadRuntimeScripts() {
 }
 
 void ScriptEngine::OnUpdate(Time time) {
+  CE_PROFILE_FUNCTION();
   ExecuteCommandQueue();
   auto scene = s_ScriptData->SceneContext;
   if (!scene) return;
@@ -698,6 +728,7 @@ void ScriptEngine::OnUpdate(Time time) {
 }
 
 void ScriptEngine::OnFixedUpdate(Time time) {
+  CE_PROFILE_FUNCTION();
   ExecuteCommandQueue();
 
   auto view = s_ScriptData->SceneContext->GetReg().view<ScriptComponentContainer>();
@@ -711,6 +742,7 @@ void ScriptEngine::OnFixedUpdate(Time time) {
 }
 
 void ScriptEngine::OnUpdateEntity(Entity e, float ts) {
+  CE_PROFILE_FUNCTION();
   auto &scc = e.GetComponent<ScriptComponentContainer>();
   UUID entityUUID = e.GetUUID();
   for (auto &sc : scc.Scripts) {
@@ -735,6 +767,7 @@ void ScriptEngine::OnUpdateEntity(Entity e, float ts) {
 }
 
 void ScriptEngine::OnFixedUpdateEntity(Entity e, float ts) {
+  CE_PROFILE_FUNCTION();
   auto &scc = e.GetComponent<ScriptComponentContainer>();
   UUID entityUUID = e.GetUUID();
   for (auto &sc : scc.Scripts) {
@@ -759,6 +792,7 @@ void ScriptEngine::OnFixedUpdateEntity(Entity e, float ts) {
 }
 
 void ScriptEngine::ExecuteCommandQueue() {
+  CE_PROFILE_FUNCTION();
   std::vector<std::function<void()>> copy;
   {
     std::scoped_lock<std::mutex> lock(m_CommandQueueMutex);
@@ -771,6 +805,7 @@ void ScriptEngine::ExecuteCommandQueue() {
 }
 
 void ScriptEngine::DeleteEntity(Entity entity) {
+  CE_PROFILE_FUNCTION();
   std::scoped_lock<std::mutex> lock(m_CommandQueueMutex);
   m_CommandQueue.push_back([this, entity]() {
     const UUID id = entity.GetUUID();
@@ -788,6 +823,7 @@ void ScriptEngine::DeleteEntity(Entity entity) {
 }
 
 void ScriptEngine::DispatchCollisionEvent(UUID uuidA, UUID uuidB, CollisionType type) {
+  CE_PROFILE_FUNCTION();
   auto scene = s_ScriptData->SceneContext;
   if (!scene || type == CollisionType::None) return;
 
@@ -814,12 +850,14 @@ void ScriptEngine::DispatchCollisionEvent(UUID uuidA, UUID uuidB, CollisionType 
 }
 
 Ref<Scene> ScriptEngine::GetSceneContext() {
+  CE_PROFILE_FUNCTION();
   return s_ScriptData->SceneContext;
 }
 
 Ref<ScriptInstance>
 ScriptEngine::GetEntityScriptInstance(const UUID &entityID,
                                       const UUID &scriptID) {
+  CE_PROFILE_FUNCTION();
   auto &instances = s_ScriptData->EntityInstances;
   if (instances.find(entityID) == instances.end()) {
     return nullptr;
@@ -835,6 +873,7 @@ ScriptEngine::GetEntityScriptInstance(const UUID &entityID,
 
 const FieldMap &ScriptEngine::GetInitializedFields(const UUID &entityID,
                                                    const UUID &scriptID) const {
+  CE_PROFILE_FUNCTION();
   static FieldMap s_EmptyFieldMap = {};
   auto &instances = s_ScriptData->EntityScriptFields;
   if (instances.find(entityID) == instances.end()) {
@@ -850,10 +889,12 @@ const FieldMap &ScriptEngine::GetInitializedFields(const UUID &entityID,
 }
 
 std::unordered_map<UUID, Ref<ScriptClass>> &ScriptEngine::GetScriptClasses() {
+  CE_PROFILE_FUNCTION();
   return s_ScriptData->EntityClasses;
 }
 
 Ref<ScriptClass> ScriptEngine::GetScriptClass(const char *className) {
+  CE_PROFILE_FUNCTION();
   uint64_t hash = Hash::GenerateFNVHash(className);
   if (s_ScriptData->EntityClasses.find(hash) !=
       s_ScriptData->EntityClasses.end())
@@ -863,15 +904,18 @@ Ref<ScriptClass> ScriptEngine::GetScriptClass(const char *className) {
 }
 
 ScriptFieldMap &ScriptEngine::GetScriptFieldMap(Entity entity) {
+  CE_PROFILE_FUNCTION();
   CE_API_ASSERT(entity, "Invalid Entity!");
   return GetScriptFieldMap(entity.GetUUID());
 }
 
 ScriptFieldMap &ScriptEngine::GetScriptFieldMap(UUID uuid) {
+  CE_PROFILE_FUNCTION();
   CE_API_ASSERT(uuid, "Invalid Entity!");
   return s_ScriptData->EntityScriptFields[uuid];
 }
 void ScriptEngine::CopyScriptFields(Entity src, Entity dst) {
+  CE_PROFILE_FUNCTION();
   if (!s_ScriptData->EntityScriptFields.contains(src.GetUUID())) {
     return;
   }
@@ -890,6 +934,7 @@ void ScriptEngine::CopyScriptFields(Entity src, Entity dst) {
 }
 
 void ScriptEngine::CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID) {
+  CE_PROFILE_FUNCTION();
   auto srcFields = s_ScriptData->EntityScriptFields.find(src.GetUUID());
   if (srcFields == s_ScriptData->EntityScriptFields.end())
     return;
@@ -902,6 +947,7 @@ void ScriptEngine::CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID) {
 }
 
 void ScriptEngine::CapyInit() {
+  CE_PROFILE_FUNCTION();
   s_MainThread = std::this_thread::get_id();
   Capybara::Capybara::Init();
   Capybara::Jit::SetDiagnosticCallback(CollectDiagnostic);
@@ -936,9 +982,10 @@ void ScriptEngine::CapyInit() {
   FlushDiagnostics(/*finished*/ true, /*succeeded*/ true); // from the initial compile, if it ran
 }
 
-void ScriptEngine::CapyShutdown() { Capybara::Capybara::Shutdown(); }
+void ScriptEngine::CapyShutdown() { CE_PROFILE_FUNCTION(); Capybara::Capybara::Shutdown(); }
 
 void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
+  CE_PROFILE_FUNCTION();
   // Everything that points into the old library goes first.
   ClearEditorInstances();
   s_ScriptData->ContextMenus.clear();
@@ -1035,14 +1082,6 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
     }
 
     s_ScriptData->EntityClasses.emplace(scriptHash, scriptClass);
-  }
-
-  // private(class X ...) / protected(class X ...) (Capybara's access marks): loaded, so
-  // objects that already have it keep working, but not offered as a script in the editor.
-  for (auto &[hash, scriptClass] : s_ScriptData->EntityClasses) {
-    const auto declared = scriptClass->m_ClassObject->DeclaredAccess;
-    scriptClass->m_EditorVisible =
-        declared != Capybara::MemberVisibility::Private && declared != Capybara::MemberVisibility::Protected;
   }
 
   // CE_FIELD settings and CE_CONTEXT_MENU labels: generated member functions that report them
@@ -1144,20 +1183,23 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
 // ---------------------------------------------------------------------------- edit mode
 
 bool ScriptEngine::ClassHasMethod(const std::string &className, const std::string &method) {
+  CE_PROFILE_FUNCTION();
   auto it = s_ScriptData->EntityClasses.find(Hash::GenerateFNVHash(className));
   return it != s_ScriptData->EntityClasses.end() && it->second && it->second->m_Methods.contains(method);
 }
 
 const std::vector<ScriptEngine::ContextMenuAction> &ScriptEngine::GetContextMenuActions(const std::string &className) {
+  CE_PROFILE_FUNCTION();
   static const std::vector<ContextMenuAction> kNone;
   auto it = s_ScriptData->ContextMenus.find(className);
   return it != s_ScriptData->ContextMenus.end() ? it->second : kNone;
 }
 
-void ScriptEngine::ClearEditorInstances() { s_ScriptData->EditorInstances.clear(); }
+void ScriptEngine::ClearEditorInstances() { CE_PROFILE_FUNCTION(); s_ScriptData->EditorInstances.clear(); }
 
 // The value a field shows in the inspector: what was set there, or the class default.
 static const void *StoredFieldBytes(const ScriptField &field, const FieldMap *fields, uint64_t fieldHash) {
+  CE_PROFILE_FUNCTION();
   if (fields) {
     auto it = fields->find(fieldHash);
     if (it != fields->end() && it->second.TrivialData.Data && it->second.TrivialData.Size >= field.Size)
@@ -1167,12 +1209,14 @@ static const void *StoredFieldBytes(const ScriptField &field, const FieldMap *fi
 }
 
 static bool IsPlainField(const ScriptField &field) {
+  CE_PROFILE_FUNCTION();
   // References to other scripts are runtime pointers, and vectors own heap memory: neither is
   // mirrored into edit-mode objects.
   return !field.IsVector && field.Type != DataType::ScriptComponent && field.Type != DataType::String;
 }
 
 Ref<ScriptInstance> ScriptEngine::GetEditorInstance(Entity entity, const ScriptComponent &script) {
+  CE_PROFILE_FUNCTION();
   if (!entity || script.ClassName.empty())
     return nullptr;
   auto classIt = s_ScriptData->EntityClasses.find(Hash::GenerateFNVHash(script.ClassName));
@@ -1206,6 +1250,7 @@ Ref<ScriptInstance> ScriptEngine::GetEditorInstance(Entity entity, const ScriptC
 }
 
 bool ScriptEngine::PullEditorFields(Entity entity, const ScriptComponent &script, const Ref<ScriptInstance> &instance) {
+  CE_PROFILE_FUNCTION();
   if (!entity || !instance)
     return false;
   const Ref<ScriptClass> &scriptClass = instance->GetScriptClass();
@@ -1252,6 +1297,7 @@ bool ScriptEngine::PullEditorFields(Entity entity, const ScriptComponent &script
 
 ScriptClass::ScriptClass(const std::string &className)
     : m_ClassName(className) {
+  CE_PROFILE_FUNCTION();
   m_ClassObject = Capybara::Capybara::GetClass(className);
   CE_API_ASSERT(m_ClassObject, "Class is null!");
 
@@ -1270,6 +1316,7 @@ ScriptClass::ScriptClass(const std::string &className)
 }
 
 Ref<Capybara::CapyObject::Instance> ScriptClass::Instantiate(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   CE_API_ASSERT(m_ClassObject, "Class is null!");
   auto instance = m_ClassObject->CreateInstance();
   instance->SetField("m_EntityID", entityID.uuid(), m_ClassObject.get());
@@ -1277,6 +1324,7 @@ Ref<Capybara::CapyObject::Instance> ScriptClass::Instantiate(UUID entityID) {
 }
 
 void ScriptClass::Destroy(Ref<Capybara::CapyObject::Instance> instance) {
+  CE_PROFILE_FUNCTION();
   CE_API_ASSERT(m_ClassObject, "Class is null!");
   m_ClassObject->DestroyInstance(instance);
 }
@@ -1287,20 +1335,24 @@ void ScriptClass::Destroy(Ref<Capybara::CapyObject::Instance> instance) {
 
 ScriptInstance::ScriptInstance(Ref<ScriptClass> scriptClass, Entity entity)
     : m_ScriptClass(scriptClass) {
+  CE_PROFILE_FUNCTION();
   m_Instance = scriptClass->Instantiate(entity.GetUUID());
   CE_ASSERT(m_Instance);
 }
 
 ScriptInstance::~ScriptInstance() {
+  CE_PROFILE_FUNCTION();
   DestroyInstance();
 }
 void ScriptInstance::DestroyInstance() {
+  CE_PROFILE_FUNCTION();
   if (!m_Instance) return;
   m_ScriptClass->Destroy(m_Instance);
   m_Instance = nullptr;
 }
 
-bool ScriptInstance::InvokeUIEvent(const UIEvent &ev) { 
+bool ScriptInstance::InvokeUIEvent(const UIEvent &ev) {
+  CE_PROFILE_FUNCTION(); 
   auto &c = *m_ScriptClass;
   const int32_t button = ev.Button;
   switch (ev.Type) {

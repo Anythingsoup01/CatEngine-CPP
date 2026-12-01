@@ -57,6 +57,8 @@ public:
   virtual void ClearAttachment(uint32_t attachmentIndex, int value) = 0;
 
   virtual uint32_t GetColorAttachmentRendererID(uint32_t index = 0) const = 0;
+  // What ImGui::Image takes for a colour attachment (OpenGL: the GL id; Vulkan: a descriptor set).
+  virtual uint64_t GetColorAttachmentImGuiID(uint32_t index = 0) const = 0;
 
   virtual const FramebufferSpecification &GetSpecification() const = 0;
 

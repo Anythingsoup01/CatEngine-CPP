@@ -46,6 +46,7 @@ static Ref<Texture2D> ImportIconTexture(const std::filesystem::path &filePath) {
 }
 
 void IconManager::Init() {
+  CE_PROFILE_FUNCTION();
   AddIcon("Resources/Icons/StartIcon.png");
   AddIcon("Resources/Icons/PauseIcon.png");
   AddIcon("Resources/Icons/StopIcon.png");
@@ -61,10 +62,11 @@ void IconManager::Init() {
   AddIcon("Resources/Icons/AssetVisibility-Invisible.png");
 }
 
-void IconManager::Shutdown() { s_IconMap.clear(); }
+void IconManager::Shutdown() { CE_PROFILE_FUNCTION(); s_IconMap.clear(); }
 
 Ref<Texture2D> IconManager::AddIcon(const std::filesystem::path &filePath,
                                     const std::string &nameOverload) {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path fileName = filePath.filename();
   fileName.replace_extension("");
 
@@ -89,6 +91,7 @@ Ref<Texture2D> IconManager::AddIcon(const std::filesystem::path &filePath,
 }
 
 Ref<Texture2D> IconManager::GetIcon(const char *iconName) {
+  CE_PROFILE_FUNCTION();
   uint32_t nameHash = Hash::GenerateFNVHash(iconName);
 
   if (s_IconMap.contains(nameHash))

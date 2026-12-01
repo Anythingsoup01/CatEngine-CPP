@@ -8,6 +8,7 @@
 namespace CatEngine {
 
 bool AtlasSerializer::Serialize(const std::filesystem::path &path, const Ref<TextureAtlas> &a, const AssetHandle &textureHandle) {
+  CE_PROFILE_FUNCTION();
   YAML::Emitter out;
   out << YAML::BeginMap;
   out << YAML::Key << "TextureAtlas" << YAML::Value << YAML::BeginMap;
@@ -46,6 +47,7 @@ bool AtlasSerializer::Serialize(const std::filesystem::path &path, const Ref<Tex
 }
 
 bool AtlasSerializer::Deserialize(const std::filesystem::path &path, Ref<TextureAtlas> a) {
+  CE_PROFILE_FUNCTION();
   YAML::Node data;
   try {
     data = YAML::LoadFile(path.string());

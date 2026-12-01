@@ -23,6 +23,7 @@ OpenGLShader::OpenGLShader(const std::string &name, const std::string &vertexSou
 }
 
 void OpenGLShader::Build(const std::string &vertexSource, const std::string &fragmentSource, bool report) {
+  CE_PROFILE_FUNCTION();
   m_Valid = true;
   m_CompileLog.clear();
 
@@ -68,6 +69,30 @@ void OpenGLShader::Build(const std::string &vertexSource, const std::string &fra
   }
   if (linked == GL_FALSE)
     m_Valid = false;
+
+  // The engine's shaders declare their texture array at binding 2 (Vulkan's descriptor binding);
+  // to OpenGL that would mean texture units 2..33. Texture slot i is bound to unit i, so point
+  // the array at units 0..N-1.
+  if (linked == GL_TRUE) {
+    const GLint location = glGetUniformLocation(m_RendererID, "u_Textures");
+    if (location >= 0) {
+      GLint size = 0;
+      GLenum type = 0;
+      GLint count = 0;
+      glGetProgramiv(m_RendererID, GL_ACTIVE_UNIFORMS, &count);
+      for (GLint i = 0; i < count; ++i) {
+        GLchar name[64];
+        GLint arraySize = 0;
+        glGetActiveUniform(m_RendererID, (GLuint)i, sizeof(name), nullptr, &arraySize, &type, name);
+        if (std::string_view(name).starts_with("u_Textures"))
+          size = arraySize;
+      }
+      std::vector<GLint> units((size_t)std::max(size, 1));
+      for (size_t i = 0; i < units.size(); ++i)
+        units[i] = (GLint)i;
+      glProgramUniform1iv(m_RendererID, location, (GLsizei)units.size(), units.data());
+    }
+  }
 
   glDeleteShader(vertShader);
   glDeleteShader(fragShader);

@@ -22,6 +22,7 @@ namespace {
 
 // ---- Formatting ----
 std::string Fmt(const char *format, ...) {
+  CE_PROFILE_FUNCTION();
   char buf[256];
   va_list args;
   va_start(args, format);
@@ -29,16 +30,17 @@ std::string Fmt(const char *format, ...) {
   va_end(args);
   return buf;
 }
-std::string Str(bool b) { return b ? "true" : "false"; }
-std::string Str(float f) { return Fmt("%g", f); }
-std::string Str(const glm::vec2 &v) { return Fmt("(%g, %g)", v.x, v.y); }
-std::string Str(const glm::vec3 &v) { return Fmt("(%g, %g, %g)", v.x, v.y, v.z); }
-std::string Str(const glm::vec4 &v) { return Fmt("(%g, %g, %g, %g)", v.x, v.y, v.z, v.w); }
-std::string Degrees(const glm::vec3 &radians) { return Str(glm::degrees(radians)) + " deg"; }
-std::string Ptr(const void *p) { return p ? Fmt("%p", p) : "null"; }
+std::string Str(bool b) { CE_PROFILE_FUNCTION(); return b ? "true" : "false"; }
+std::string Str(float f) { CE_PROFILE_FUNCTION(); return Fmt("%g", f); }
+std::string Str(const glm::vec2 &v) { CE_PROFILE_FUNCTION(); return Fmt("(%g, %g)", v.x, v.y); }
+std::string Str(const glm::vec3 &v) { CE_PROFILE_FUNCTION(); return Fmt("(%g, %g, %g)", v.x, v.y, v.z); }
+std::string Str(const glm::vec4 &v) { CE_PROFILE_FUNCTION(); return Fmt("(%g, %g, %g, %g)", v.x, v.y, v.z, v.w); }
+std::string Degrees(const glm::vec3 &radians) { CE_PROFILE_FUNCTION(); return Str(glm::degrees(radians)) + " deg"; }
+std::string Ptr(const void *p) { CE_PROFILE_FUNCTION(); return p ? Fmt("%p", p) : "null"; }
 
 // An asset handle with what it points at: "1234 (Name, Texture2D, loaded)".
 std::string AssetLabel(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
   if (!handle)
     return "0 (none)";
   std::string out = std::to_string((uint64_t)handle);
@@ -51,9 +53,10 @@ std::string AssetLabel(AssetHandle handle) {
          (manager->IsAssetLoaded(handle) ? ", loaded)" : ", not loaded)");
 }
 
-void Row(const std::string &label, const std::string &value) { ImGuiDraw::StaticString(label, value); }
+void Row(const std::string &label, const std::string &value) { CE_PROFILE_FUNCTION(); ImGuiDraw::StaticString(label, value); }
 
 void Matrix(const std::string &label, const glm::mat4 &m) {
+  CE_PROFILE_FUNCTION();
   // glm is column-major: print the rows as they read on paper.
   for (int r = 0; r < 4; ++r)
     Row(r == 0 ? label : "", Fmt("%.2f  %.2f  %.2f  %.2f", m[0][r], m[1][r], m[2][r], m[3][r]));
@@ -61,6 +64,7 @@ void Matrix(const std::string &label, const glm::mat4 &m) {
 
 // Every component has some of these; shown at the end of its section.
 template <typename T> void DirtyFlags(const T &c) {
+  CE_PROFILE_FUNCTION();
   std::string flags;
   auto add = [&](const char *name, bool on) {
     if (on)
@@ -72,12 +76,14 @@ template <typename T> void DirtyFlags(const T &c) {
   Row("Dirty", flags.empty() ? "(clean)" : flags);
 }
 template <typename T> void ActiveFlag(const T &c) {
+  CE_PROFILE_FUNCTION();
   if constexpr (requires { c.Active; })
     Row("Active", Str(c.Active));
 }
 
 // A framed, open-by-default section per component, styled like the editors' headers.
 bool Section(const char *title) {
+  CE_PROFILE_FUNCTION();
   ImGui::Spacing();
   const ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_DefaultOpen |
                                    ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding;
@@ -86,6 +92,7 @@ bool Section(const char *title) {
 
 // A script field's value as text, from its bytes.
 std::string FormatFieldValue(DataType type, const void *data, uint64_t size, const std::string &typeName) {
+  CE_PROFILE_FUNCTION();
   if (!data)
     return "(unavailable)";
   switch (type) {
@@ -116,6 +123,7 @@ std::string FormatFieldValue(DataType type, const void *data, uint64_t size, con
 // ---- Per component ----
 
 void DebugTransform(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &tc = e.GetComponent<TransformComponent>();
   Row("Local Position", Str(tc.LocalPosition));
   Row("Local Rotation", Degrees(tc.LocalRotation));
@@ -128,6 +136,7 @@ void DebugTransform(Entity e) {
 }
 
 void DebugRectTransform(Entity e, const Ref<Scene> &context) {
+  CE_PROFILE_FUNCTION();
   const auto &rt = e.GetComponent<RectTransformComponent>();
   Row("Anchor Preset", std::to_string((int)rt.AnchorPreset));
   Row("Anchors (min / max)", Str(rt.AnchorMin) + " / " + Str(rt.AnchorMax));
@@ -145,13 +154,14 @@ void DebugRectTransform(Entity e, const Ref<Scene> &context) {
 }
 
 void DebugSprite(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &sr = e.GetComponent<SpriteRendererComponent>();
   ActiveFlag(sr);
   Row("Texture", AssetLabel(sr.Texture));
   if (sr.Texture && AssetManager::IsAssetHandleValid(sr.Texture) &&
       Project::GetActive()->GetEditorAssetManager()->IsAssetLoaded(sr.Texture))
     if (Ref<Texture2D> tex = AssetManager::GetAsset<Texture2D>(sr.Texture))
-      Row("Texture Size / GL ID", Fmt("%u x %u / %u", tex->GetWidth(), tex->GetHeight(), tex->GetRendererID()));
+      Row("Texture Size / ID", Fmt("%u x %u / %u", tex->GetWidth(), tex->GetHeight(), tex->GetRendererID()));
   Row("Atlas", AssetLabel(sr.Atlas));
   Row("Atlas Region", sr.AtlasRegion.empty() ? "(none)" : sr.AtlasRegion);
   Row("Color", Str(sr.Color));
@@ -160,6 +170,7 @@ void DebugSprite(Entity e) {
 }
 
 void DebugCircle(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &cr = e.GetComponent<CircleRendererComponent>();
   ActiveFlag(cr);
   Row("Color", Str(cr.Color));
@@ -168,6 +179,7 @@ void DebugCircle(Entity e) {
 }
 
 void DebugCamera(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &cc = e.GetComponent<CameraComponent>();
   const SceneCamera &cam = cc.Camera;
   ActiveFlag(cc);
@@ -195,6 +207,7 @@ void DebugCamera(Entity e) {
 }
 
 void DebugRigidbody(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &rb = e.GetComponent<Rigidbody2DComponent>();
   ActiveFlag(rb);
   static const char *types[] = {"Static", "Kinematic", "Dynamic"};
@@ -217,6 +230,7 @@ void DebugRigidbody(Entity e) {
 }
 
 void DebugFixture(const void *runtimeFixture) {
+  CE_PROFILE_FUNCTION();
   Row("Runtime Fixture", Ptr(runtimeFixture));
   if (const b2Fixture *f = (const b2Fixture *)runtimeFixture) {
     Row("Sensor", Str(f->IsSensor()));
@@ -229,6 +243,7 @@ void DebugFixture(const void *runtimeFixture) {
 }
 
 void DebugBoxCollider(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &bc = e.GetComponent<BoxCollider2DComponent>();
   ActiveFlag(bc);
   Row("Offset / Size", Str(bc.Offset) + " / " + Str(bc.Size));
@@ -238,6 +253,7 @@ void DebugBoxCollider(Entity e) {
 }
 
 void DebugCircleCollider(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &cc = e.GetComponent<CircleCollider2DComponent>();
   ActiveFlag(cc);
   Row("Offset / Radius", Str(cc.Offset) + " / " + Str(cc.Radius));
@@ -246,6 +262,7 @@ void DebugCircleCollider(Entity e) {
 }
 
 void DebugText(Entity e) {
+  CE_PROFILE_FUNCTION();
   const auto &tc = e.GetComponent<TextComponent>();
   Row("Font", tc.Font ? AssetLabel(tc.Font) : "0 (default font)");
   Row("Characters", std::to_string(tc.Text.size()));
@@ -256,6 +273,7 @@ void DebugText(Entity e) {
 // The scripts: each one's state, then its fields as they are now (the running object in Play,
 // the edit-time one otherwise), public and private.
 void DebugScripts(Entity e, const Ref<Scene> &context) {
+  CE_PROFILE_FUNCTION();
   ScriptEngine &engine = ScriptEngine::GetMutable();
   const bool running = context && context->IsRunning();
   for (const ScriptComponent &sc : e.GetComponent<ScriptComponentContainer>().Scripts) {
@@ -298,6 +316,7 @@ void DebugScripts(Entity e, const Ref<Scene> &context) {
 }
 
 template <typename T> void DebugGeneric(Entity e) {
+  CE_PROFILE_FUNCTION();
   const T &c = e.GetComponent<T>();
   ActiveFlag(c);
   DirtyFlags(c);
@@ -306,6 +325,7 @@ template <typename T> void DebugGeneric(Entity e) {
 } // namespace
 
 void DrawDebugComponents(Entity entity, const Ref<Scene> &context) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return;
 

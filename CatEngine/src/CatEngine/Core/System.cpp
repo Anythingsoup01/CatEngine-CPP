@@ -4,6 +4,7 @@
 
 namespace CatEngine {
 bool System::OpenFile(const std::filesystem::path &filePath) {
+CE_PROFILE_FUNCTION();
 #ifdef __linux__
   std::stringstream command;
   command << "xdg-open \"" << filePath << "\"";

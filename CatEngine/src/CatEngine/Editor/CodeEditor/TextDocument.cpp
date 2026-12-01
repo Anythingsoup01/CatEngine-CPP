@@ -8,6 +8,7 @@ namespace CatEngine {
 
 namespace {
 int Utf8Length(unsigned char c) {
+  CE_PROFILE_FUNCTION();
   return c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
 }
 } // namespace
@@ -15,6 +16,7 @@ int Utf8Length(unsigned char c) {
 // ---- Text ------------------------------------------------------------------------------------
 
 void TextDocument::Reindex() {
+  CE_PROFILE_FUNCTION();
   m_LineStarts.assign(1, 0);
   for (size_t i = 0; i < m_Text.size(); ++i)
     if (m_Text[i] == '\n')
@@ -23,6 +25,7 @@ void TextDocument::Reindex() {
 }
 
 void TextDocument::SetText(const std::string &text, bool undoable) {
+  CE_PROFILE_FUNCTION();
   if (text == m_Text)
     return;
   if (!undoable) {
@@ -57,35 +60,41 @@ void TextDocument::SetText(const std::string &text, bool undoable) {
   Record(std::move(forward), std::move(inverse), before, primaryBefore, EditKind::Other);
 }
 
-int TextDocument::LineStart(int line) const { return m_LineStarts[std::clamp(line, 0, LineCount() - 1)]; }
+int TextDocument::LineStart(int line) const { CE_PROFILE_FUNCTION(); return m_LineStarts[std::clamp(line, 0, LineCount() - 1)]; }
 
 int TextDocument::LineEnd(int line) const {
+  CE_PROFILE_FUNCTION();
   line = std::clamp(line, 0, LineCount() - 1);
   return line + 1 < LineCount() ? m_LineStarts[line + 1] - 1 : (int)m_Text.size();
 }
 
 int TextDocument::LineOf(int offset) const {
+  CE_PROFILE_FUNCTION();
   auto it = std::upper_bound(m_LineStarts.begin(), m_LineStarts.end(), offset);
   return std::max(0, (int)(it - m_LineStarts.begin()) - 1);
 }
 
 std::string_view TextDocument::Line(int line) const {
+  CE_PROFILE_FUNCTION();
   const int s = LineStart(line);
   return std::string_view(m_Text).substr(s, LineEnd(line) - s);
 }
 
 TextPosition TextDocument::PositionOf(int offset) const {
+  CE_PROFILE_FUNCTION();
   offset = std::clamp(offset, 0, (int)m_Text.size());
   const int line = LineOf(offset);
   return {line, offset - m_LineStarts[line]};
 }
 
 int TextDocument::OffsetOf(const TextPosition &position) const {
+  CE_PROFILE_FUNCTION();
   const int line = std::clamp(position.Line, 0, LineCount() - 1);
   return std::clamp(LineStart(line) + std::max(position.Column, 0), LineStart(line), LineEnd(line));
 }
 
 int TextDocument::FirstNonBlank(int line) const {
+  CE_PROFILE_FUNCTION();
   int i = LineStart(line);
   const int end = LineEnd(line);
   while (i < end && (m_Text[i] == ' ' || m_Text[i] == '\t'))
@@ -94,6 +103,7 @@ int TextDocument::FirstNonBlank(int line) const {
 }
 
 int TextDocument::VisualColumn(int offset) const {
+  CE_PROFILE_FUNCTION();
   const int line = LineOf(offset);
   int column = 0;
   const int tab = std::max(1, TabSize);
@@ -105,6 +115,7 @@ int TextDocument::VisualColumn(int offset) const {
 }
 
 int TextDocument::OffsetAtVisualColumn(int line, int column) const {
+  CE_PROFILE_FUNCTION();
   const int tab = std::max(1, TabSize);
   int i = LineStart(line), c = 0;
   const int end = LineEnd(line);
@@ -119,12 +130,14 @@ int TextDocument::OffsetAtVisualColumn(int line, int column) const {
 }
 
 int TextDocument::NextChar(int offset) const {
+  CE_PROFILE_FUNCTION();
   if (offset >= (int)m_Text.size())
     return (int)m_Text.size();
   return std::min((int)m_Text.size(), offset + Utf8Length((unsigned char)m_Text[offset]));
 }
 
 int TextDocument::PrevChar(int offset) const {
+  CE_PROFILE_FUNCTION();
   if (offset <= 0)
     return 0;
   int i = offset - 1;
@@ -134,6 +147,7 @@ int TextDocument::PrevChar(int offset) const {
 }
 
 int TextDocument::CharClass(char c) {
+  CE_PROFILE_FUNCTION();
   if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\0')
     return 0;
   if (std::isalnum((unsigned char)c) || c == '_' || (unsigned char)c >= 0x80)
@@ -144,6 +158,7 @@ int TextDocument::CharClass(char c) {
 // ---- Cursors ---------------------------------------------------------------------------------
 
 void TextDocument::Normalize(int primaryHint) {
+  CE_PROFILE_FUNCTION();
   const int size = (int)m_Text.size();
   if (m_Cursors.empty())
     m_Cursors.push_back(TextCursor(0));
@@ -186,6 +201,7 @@ void TextDocument::Normalize(int primaryHint) {
 }
 
 void TextDocument::SetCursors(std::vector<TextCursor> cursors, int primary) {
+  CE_PROFILE_FUNCTION();
   if (cursors.empty())
     cursors.push_back(TextCursor(0));
   m_Cursors = std::move(cursors);
@@ -194,12 +210,14 @@ void TextDocument::SetCursors(std::vector<TextCursor> cursors, int primary) {
 }
 
 void TextDocument::AddCursor(const TextCursor &cursor) {
+  CE_PROFILE_FUNCTION();
   m_Cursors.push_back(cursor);
   Normalize((int)m_Cursors.size() - 1);
   m_MergeTyping = false;
 }
 
 void TextDocument::MoveCursors(const std::function<TextCursor(const TextCursor &)> &fn) {
+  CE_PROFILE_FUNCTION();
   for (TextCursor &c : m_Cursors)
     c = fn(c);
   Normalize(m_Primary);
@@ -207,6 +225,7 @@ void TextDocument::MoveCursors(const std::function<TextCursor(const TextCursor &
 }
 
 void TextDocument::CollapseToPrimary() {
+  CE_PROFILE_FUNCTION();
   const TextCursor primary = Primary();
   m_Cursors = {primary};
   m_Primary = 0;
@@ -215,6 +234,7 @@ void TextDocument::CollapseToPrimary() {
 // ---- Editing ---------------------------------------------------------------------------------
 
 std::string TextDocument::ApplyBatch(const std::string &text, const std::vector<Change> &batch) {
+  CE_PROFILE_FUNCTION();
   std::string out;
   out.reserve(text.size());
   int at = 0;
@@ -228,6 +248,7 @@ std::string TextDocument::ApplyBatch(const std::string &text, const std::vector<
 }
 
 bool TextDocument::Edit(const std::vector<Replacement> &replacements, EditKind kind) {
+  CE_PROFILE_FUNCTION();
   const int size = (int)m_Text.size();
   struct Item {
     Replacement R;
@@ -287,6 +308,7 @@ bool TextDocument::Edit(const std::vector<Replacement> &replacements, EditKind k
 
 bool TextDocument::Commit(std::vector<Change> forward, std::vector<Change> inverse, std::vector<TextCursor> cursors,
                           int primary, EditKind kind) {
+  CE_PROFILE_FUNCTION();
   const std::vector<TextCursor> before = m_Cursors;
   const int primaryBefore = m_Primary;
   m_Text = ApplyBatch(m_Text, forward);
@@ -298,6 +320,7 @@ bool TextDocument::Commit(std::vector<Change> forward, std::vector<Change> inver
 }
 
 int TextDocument::MapThrough(int offset, const std::vector<Replacement> &edits) {
+  CE_PROFILE_FUNCTION();
   int shift = 0;
   for (const Replacement &e : edits) {
     if (e.End <= offset)
@@ -310,6 +333,7 @@ int TextDocument::MapThrough(int offset, const std::vector<Replacement> &edits) 
 
 bool TextDocument::ApplyEdits(std::vector<Replacement> edits, std::vector<TextCursor> cursorsAfter, int primary,
                               EditKind kind) {
+  CE_PROFILE_FUNCTION();
   const int size = (int)m_Text.size();
   for (Replacement &e : edits) {
     e.Start = std::clamp(e.Start, 0, size);
@@ -338,6 +362,7 @@ bool TextDocument::ApplyEdits(std::vector<Replacement> edits, std::vector<TextCu
 }
 
 bool TextDocument::IndentLines(int firstLine, int lastLine, const std::string &unit, bool dedent) {
+  CE_PROFILE_FUNCTION();
   firstLine = std::clamp(firstLine, 0, LineCount() - 1);
   lastLine = std::clamp(lastLine, firstLine, LineCount() - 1);
   const int tab = std::max(1, TabSize);
@@ -365,6 +390,7 @@ bool TextDocument::IndentLines(int firstLine, int lastLine, const std::string &u
 }
 
 bool TextDocument::ToggleComment(int firstLine, int lastLine, const std::string &prefix) {
+  CE_PROFILE_FUNCTION();
   if (prefix.empty())
     return false;
   firstLine = std::clamp(firstLine, 0, LineCount() - 1);
@@ -406,6 +432,7 @@ bool TextDocument::ToggleComment(int firstLine, int lastLine, const std::string 
 }
 
 bool TextDocument::EditEach(const std::function<Replacement(const TextCursor &)> &fn, EditKind kind) {
+  CE_PROFILE_FUNCTION();
   std::vector<Replacement> replacements;
   for (const TextCursor &c : m_Cursors)
     replacements.push_back(fn(c));
@@ -413,10 +440,12 @@ bool TextDocument::EditEach(const std::function<Replacement(const TextCursor &)>
 }
 
 bool TextDocument::InsertAtCursors(const std::string &text, EditKind kind) {
+  CE_PROFILE_FUNCTION();
   return EditEach([&](const TextCursor &c) { return Replacement{c.Min(), c.Max(), text, -1, -1}; }, kind);
 }
 
 bool TextDocument::InsertAtCursors(const std::vector<std::string> &perCursor) {
+  CE_PROFILE_FUNCTION();
   std::vector<Replacement> replacements;
   for (int i = 0; i < (int)m_Cursors.size(); ++i)
     replacements.push_back({m_Cursors[i].Min(), m_Cursors[i].Max(), i < (int)perCursor.size() ? perCursor[i] : "", -1, -1});
@@ -427,6 +456,7 @@ bool TextDocument::InsertAtCursors(const std::vector<std::string> &perCursor) {
 
 void TextDocument::Record(std::vector<Change> forward, std::vector<Change> inverse, const std::vector<TextCursor> &before,
                           int primaryBefore, EditKind kind) {
+  CE_PROFILE_FUNCTION();
   m_Redo.clear();
   // Inside an undo group, or typing right after typing (until the cursor moves or something
   // else happens): part of the step before.
@@ -456,6 +486,7 @@ void TextDocument::Record(std::vector<Change> forward, std::vector<Change> inver
 }
 
 bool TextDocument::Undo() {
+  CE_PROFILE_FUNCTION();
   if (m_Undo.empty())
     return false;
   UndoStep step = std::move(m_Undo.back());
@@ -471,6 +502,7 @@ bool TextDocument::Undo() {
 }
 
 bool TextDocument::Redo() {
+  CE_PROFILE_FUNCTION();
   if (m_Redo.empty())
     return false;
   UndoStep step = std::move(m_Redo.back());
@@ -486,6 +518,7 @@ bool TextDocument::Redo() {
 }
 
 void TextDocument::ClearUndo() {
+  CE_PROFILE_FUNCTION();
   m_Undo.clear();
   m_Redo.clear();
   m_MergeTyping = false;
@@ -494,6 +527,7 @@ void TextDocument::ClearUndo() {
 // ---- Words -----------------------------------------------------------------------------------
 
 int TextDocument::WordStartAt(int offset) const {
+  CE_PROFILE_FUNCTION();
   offset = std::clamp(offset, 0, (int)m_Text.size());
   const int cls = CharClass(At(offset)) != 0 ? CharClass(At(offset)) : CharClass(At(offset - 1));
   int i = offset;
@@ -503,6 +537,7 @@ int TextDocument::WordStartAt(int offset) const {
 }
 
 int TextDocument::WordEndAt(int offset) const {
+  CE_PROFILE_FUNCTION();
   offset = std::clamp(offset, 0, (int)m_Text.size());
   const int cls = CharClass(At(offset)) != 0 ? CharClass(At(offset)) : CharClass(At(offset - 1));
   int i = offset;
@@ -512,6 +547,7 @@ int TextDocument::WordEndAt(int offset) const {
 }
 
 std::string TextDocument::WordAt(int offset) const {
+  CE_PROFILE_FUNCTION();
   int s = offset, e = offset;
   while (s > 0 && CharClass(At(s - 1)) == 2)
     --s;
@@ -521,6 +557,7 @@ std::string TextDocument::WordAt(int offset) const {
 }
 
 int TextDocument::WordLeft(int offset) const {
+  CE_PROFILE_FUNCTION();
   int i = offset;
   while (i > 0 && (m_Text[i - 1] == ' ' || m_Text[i - 1] == '\t'))
     --i;
@@ -535,6 +572,7 @@ int TextDocument::WordLeft(int offset) const {
 }
 
 int TextDocument::WordRight(int offset) const {
+  CE_PROFILE_FUNCTION();
   const int n = (int)m_Text.size();
   int i = offset;
   while (i < n && (m_Text[i] == ' ' || m_Text[i] == '\t'))
@@ -550,6 +588,7 @@ int TextDocument::WordRight(int offset) const {
 }
 
 int TextDocument::Find(const std::string &needle, int from, bool forward, bool matchCase, bool wholeWord) const {
+  CE_PROFILE_FUNCTION();
   if (needle.empty() || needle.size() > m_Text.size())
     return -1;
   auto eq = [&](char a, char b) {

@@ -28,6 +28,7 @@ static std::unordered_map<std::string, std::function<bool(Entity)>>
   Capybara::Capybara::AddInternalCall(#Name, (void *)&Name)
 
 static Entity GetEntity(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
   CE_ASSERT(scene);
   Entity entity = scene->GetEntityByUUID(entityID);
@@ -36,22 +37,26 @@ static Entity GetEntity(UUID entityID) {
 }
 
 static bool Input_IsKeyPressed(KeyCode keyCode) {
+  CE_PROFILE_FUNCTION();
   return Input::IsKeyPressed(keyCode);
 }
 
 static bool Input_IsKeyReleased(KeyCode keyCode) {
+  CE_PROFILE_FUNCTION();
   return Input::IsKeyReleased(keyCode);
 }
 
-static bool Input_IsMouseButtonPressed(int32_t button) { return Input::IsMouseButtonPressed((MouseCode)button); }
-static bool Input_IsMouseButtonReleased(int32_t button) { return Input::IsMouseButtonReleased((MouseCode)button); }
+static bool Input_IsMouseButtonPressed(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonPressed((MouseCode)button); }
+static bool Input_IsMouseButtonReleased(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonReleased((MouseCode)button); }
 
 static void Input_GetMousePosition(glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   const auto [x, y] = Input::GetMousePosition();
   *out = {x, y};
 }
 
 static void Input_GetMouseDelta(glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
   // Polled once per frame: the change since the last call.
   static glm::vec2 last{0.0f};
   static bool first = true;
@@ -64,6 +69,7 @@ static void Input_GetMouseDelta(glm::vec2 *out) {
 #pragma region Object
 
 static bool Object_HasComponent(UUID entityID, const char *componentType) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   // Unknown names (a typo in a script) answer false instead of throwing from .at().
   auto it = s_EntityHasComponentFuncs.find(componentType);
@@ -72,6 +78,7 @@ static bool Object_HasComponent(UUID entityID, const char *componentType) {
 }
 
 std::string GetCleanClassName(const std::string& mangledName) {
+  CE_PROFILE_FUNCTION();
   int status = 0;
   // Demangle the symbol using the Itanium C++ ABI
   char* demangled = abi::__cxa_demangle(mangledName.c_str(), nullptr, nullptr, &status);
@@ -93,6 +100,7 @@ std::string GetCleanClassName(const std::string& mangledName) {
 }
 
 static bool Object_HasScript(UUID entityID, const char *scriptName) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   if (!entity.HasComponent<ScriptComponentContainer>())
     return false;
@@ -109,6 +117,7 @@ static bool Object_HasScript(UUID entityID, const char *scriptName) {
 }
 
 static void *Object_GetScript(UUID entityID, const char *scriptName) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   if (!entity.HasComponent<ScriptComponentContainer>())
     return nullptr;
@@ -134,6 +143,7 @@ static void *Object_GetScript(UUID entityID, const char *scriptName) {
 }
 
 static uint64_t Object_FindObjectByName(const std::string &name) {
+  CE_PROFILE_FUNCTION();
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
   CE_ASSERT(scene);
   Entity entity = scene->FindEntityByName(name.c_str());
@@ -146,6 +156,7 @@ static uint64_t Object_FindObjectByName(const std::string &name) {
 }
 
 static const char *Object_GetLayer(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   if (!entity.HasComponent<LayerComponent>())
@@ -155,6 +166,7 @@ static const char *Object_GetLayer(UUID entityID) {
 }
 
 static void Object_SetLayer(UUID entityID, const char *value) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   if (!entity.HasComponent<LayerComponent>())
@@ -164,6 +176,7 @@ static void Object_SetLayer(UUID entityID, const char *value) {
 }
 
 static const char *Object_GetTag(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   if (!entity.HasComponent<TagComponent>())
@@ -173,6 +186,7 @@ static const char *Object_GetTag(UUID entityID) {
 }
 
 static void Object_SetTag(UUID entityID, const char *value) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   if (!entity.HasComponent<TagComponent>())
@@ -186,6 +200,7 @@ static void Object_SetTag(UUID entityID, const char *value) {
 #pragma region Camera
 
 static void Camera_GetSize(UUID entityID, float *outSize) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   switch (cc.Camera.GetProjectionType()) {
@@ -199,12 +214,14 @@ static void Camera_GetSize(UUID entityID, float *outSize) {
 }
 
 static void Camera_SetSize(UUID entityID, float *size) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   cc.Camera.SetOrthographicSize(*size);
 }
 
 static void Camera_GetFOV(UUID entityID, float *outFOV) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   switch (cc.Camera.GetProjectionType()) {
@@ -218,12 +235,14 @@ static void Camera_GetFOV(UUID entityID, float *outFOV) {
 }
 
 static void Camera_SetFOV(UUID entityID, float *fov) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   cc.Camera.SetPerspectiveVerticalFov(*fov);
 }
 
 static void Camera_GetNear(UUID entityID, float *outNear) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   switch (cc.Camera.GetProjectionType()) {
@@ -237,6 +256,7 @@ static void Camera_GetNear(UUID entityID, float *outNear) {
 }
 
 static void Camera_SetNear(UUID entityID, float *nearClip) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   switch (cc.Camera.GetProjectionType()) {
@@ -250,6 +270,7 @@ static void Camera_SetNear(UUID entityID, float *nearClip) {
 }
 
 static void Camera_GetFar(UUID entityID, float *outFar) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   switch (cc.Camera.GetProjectionType()) {
@@ -263,6 +284,7 @@ static void Camera_GetFar(UUID entityID, float *outFar) {
 }
 
 static void Camera_SetFar(UUID entityID, float *farClip) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   switch (cc.Camera.GetProjectionType()) {
@@ -276,24 +298,28 @@ static void Camera_SetFar(UUID entityID, float *farClip) {
 }
 
 static void Camera_GetAspect(UUID entityID, float *outAspect) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   *outAspect = cc.Camera.GetAspectRatio();
 }
 
 static void Camera_SetAspect(UUID entityID, float *aspect) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   cc.Camera.SetAspectRatio(*aspect);
 }
 
 static void Camera_SetOrthographic(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   cc.Camera.SetProjectionType(SceneCamera::ProjectionType::Orthographic);
 }
 
 static void Camera_SetPerspective(UUID entityID) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &cc = entity.GetComponent<CameraComponent>();
   cc.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspectice);
@@ -305,22 +331,26 @@ static void Camera_SetPerspective(UUID entityID) {
 
 static void Rigidbody2D_ApplyForce(UUID entityID, glm::vec2 *impulse,
                                    glm::vec2 *point, bool wake) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   Physics2D::Get().ApplyForce(entity, *impulse, *point, wake);
 }
 static void Rigidbody2D_ApplyForceToCenter(UUID entityID, glm::vec2 *impulse,
                                            bool wake) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   Physics2D::Get().ApplyForceToCenter(entity, *impulse, wake);
 }
 static void Rigidbody2D_ApplyLinearImpulse(UUID entityID, glm::vec2 *impulse,
                                            glm::vec2 *point, bool wake) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   Physics2D::Get().ApplyLinearImpulse(entity, *impulse, *point, wake);
 }
 static void Rigidbody2D_ApplyLinearImpulseToCenter(UUID entityID,
                                                    glm::vec2 *impulse,
                                                    bool wake) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   Physics2D::Get().ApplyLinearImpulseToCenter(entity, *impulse, wake);
 }
@@ -330,11 +360,13 @@ static void Rigidbody2D_ApplyLinearImpulseToCenter(UUID entityID,
 #pragma region BoxCollider2D
 
 static void BoxCollider2D_GetOffset(UUID entityID, glm::vec2 *outOffset) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outOffset = entity.GetComponent<BoxCollider2DComponent>().Offset;
 }
 
 static void BoxCollider2D_SetOffset(UUID entityID, glm::vec2 *offset) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Offset = *offset;
@@ -348,11 +380,13 @@ static void BoxCollider2D_SetOffset(UUID entityID, glm::vec2 *offset) {
 }
 
 static void BoxCollider2D_GetSize(UUID entityID, glm::vec2 *outSize) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outSize = entity.GetComponent<BoxCollider2DComponent>().Size;
 }
 
 static void BoxCollider2D_SetSize(UUID entityID, glm::vec2 *size) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Size = *size;
@@ -371,11 +405,13 @@ static void BoxCollider2D_SetSize(UUID entityID, glm::vec2 *size) {
 }
 
 static void BoxCollider2D_GetRotation(UUID entityID, float *outRotation) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outRotation = entity.GetComponent<BoxCollider2DComponent>().Rotation;
 }
 
 static void BoxCollider2D_SetRotation(UUID entityID, float *rotation) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Rotation = *rotation;
@@ -389,11 +425,13 @@ static void BoxCollider2D_SetRotation(UUID entityID, float *rotation) {
 }
 
 static void BoxCollider2D_GetDensity(UUID entityID, float *outDensity) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outDensity = entity.GetComponent<BoxCollider2DComponent>().Density;
 }
 
 static void BoxCollider2D_SetDensity(UUID entityID, float *density) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Density = *density;
@@ -409,11 +447,13 @@ static void BoxCollider2D_SetDensity(UUID entityID, float *density) {
 }
 
 static void BoxCollider2D_GetFriction(UUID entityID, float *outFriction) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outFriction = entity.GetComponent<BoxCollider2DComponent>().Friction;
 }
 
 static void BoxCollider2D_SetFriction(UUID entityID, float *friction) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Friction = *friction;
@@ -426,11 +466,13 @@ static void BoxCollider2D_SetFriction(UUID entityID, float *friction) {
 
 // --- Restitution ---
 static void BoxCollider2D_GetRestitution(UUID entityID, float *outRestitution) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outRestitution = entity.GetComponent<BoxCollider2DComponent>().Restitution;
 }
 
 static void BoxCollider2D_SetRestitution(UUID entityID, float *restitution) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.Restitution = *restitution;
@@ -444,6 +486,7 @@ static void BoxCollider2D_SetRestitution(UUID entityID, float *restitution) {
 // --- RestitutionThreshold ---
 static void BoxCollider2D_GetRestitutionThreshold(UUID entityID,
                                                   float *outThreshold) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outThreshold =
       entity.GetComponent<BoxCollider2DComponent>().RestitutionThreshold;
@@ -451,6 +494,7 @@ static void BoxCollider2D_GetRestitutionThreshold(UUID entityID,
 
 static void BoxCollider2D_SetRestitutionThreshold(UUID entityID,
                                                   float *threshold) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<BoxCollider2DComponent>();
   collider.RestitutionThreshold = *threshold;
@@ -466,11 +510,13 @@ static void BoxCollider2D_SetRestitutionThreshold(UUID entityID,
 #pragma region CircleCollider2D
 
 static void CircleCollider2D_GetOffset(UUID entityID, glm::vec2 *outOffset) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outOffset = entity.GetComponent<CircleCollider2DComponent>().Offset;
 }
 
 static void CircleCollider2D_SetOffset(UUID entityID, glm::vec2 *offset) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Offset = *offset;
@@ -483,11 +529,13 @@ static void CircleCollider2D_SetOffset(UUID entityID, glm::vec2 *offset) {
 }
 
 static void CircleCollider2D_GetRadius(UUID entityID, float *outRadius) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outRadius = entity.GetComponent<CircleCollider2DComponent>().Radius;
 }
 
 static void CircleCollider2D_SetRadius(UUID entityID, float *radius) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Radius = *radius;
@@ -504,11 +552,13 @@ static void CircleCollider2D_SetRadius(UUID entityID, float *radius) {
 }
 
 static void CircleCollider2D_GetDensity(UUID entityID, float *outDensity) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outDensity = entity.GetComponent<CircleCollider2DComponent>().Density;
 }
 
 static void CircleCollider2D_SetDensity(UUID entityID, float *density) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Density = *density;
@@ -524,11 +574,13 @@ static void CircleCollider2D_SetDensity(UUID entityID, float *density) {
 }
 
 static void CircleCollider2D_GetFriction(UUID entityID, float *outFriction) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outFriction = entity.GetComponent<CircleCollider2DComponent>().Friction;
 }
 
 static void CircleCollider2D_SetFriction(UUID entityID, float *friction) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Friction = *friction;
@@ -540,11 +592,13 @@ static void CircleCollider2D_SetFriction(UUID entityID, float *friction) {
 }
 
 static void CircleCollider2D_GetRestitution(UUID entityID, float *outRestitution) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outRestitution = entity.GetComponent<CircleCollider2DComponent>().Restitution;
 }
 
 static void CircleCollider2D_SetRestitution(UUID entityID, float *restitution) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.Restitution = *restitution;
@@ -556,11 +610,13 @@ static void CircleCollider2D_SetRestitution(UUID entityID, float *restitution) {
 }
 
 static void CircleCollider2D_GetRestitutionThreshold(UUID entityID, float *outThreshold) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outThreshold = entity.GetComponent<CircleCollider2DComponent>().RestitutionThreshold;
 }
 
 static void CircleCollider2D_SetRestitutionThreshold(UUID entityID, float *threshold) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &collider = entity.GetComponent<CircleCollider2DComponent>();
   collider.RestitutionThreshold = *threshold;
@@ -576,11 +632,13 @@ static void CircleCollider2D_SetRestitutionThreshold(UUID entityID, float *thres
 #pragma region Transform
 
 static void Transform_GetPosition(UUID entityID, glm::vec3 *outPosition) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outPosition = entity.GetComponent<TransformComponent>().WorldPosition;
 }
 
 static void Transform_SetPosition(UUID entityID, glm::vec3 *position) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &transform = entity.GetComponent<TransformComponent>();
 
@@ -616,11 +674,13 @@ static void Transform_SetPosition(UUID entityID, glm::vec3 *position) {
 }
 
 static void Transform_GetRotation(UUID entityID, glm::vec3 *outRotation) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outRotation = entity.GetComponent<TransformComponent>().WorldRotation;
 }
 
 static void Transform_SetRotation(UUID entityID, glm::vec3 *rotation) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &transform = entity.GetComponent<TransformComponent>();
 
@@ -654,11 +714,13 @@ static void Transform_SetRotation(UUID entityID, glm::vec3 *rotation) {
 }
 
 static void Transform_GetScale(UUID entityID, glm::vec3 *outScale) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outScale = entity.GetComponent<TransformComponent>().WorldScale;
 }
 
 static void Transform_SetScale(UUID entityID, glm::vec3 *scale) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   auto &transform = entity.GetComponent<TransformComponent>();
 
@@ -692,33 +754,39 @@ static void Transform_SetScale(UUID entityID, glm::vec3 *scale) {
 }
 
 static void Transform_GetLocalPosition(UUID entityID, glm::vec3 *outPosition) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outPosition = entity.GetComponent<TransformComponent>().LocalPosition;
 }
 
 static void Transform_SetLocalPosition(UUID entityID, glm::vec3 *position) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   entity.GetComponent<TransformComponent>().LocalPosition = *position;
 }
 
 static void Transform_GetLocalRotation(UUID entityID, glm::vec3 *outRotation) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outRotation = entity.GetComponent<TransformComponent>().LocalRotation;
 }
 
 static void Transform_SetLocalRotation(UUID entityID, glm::vec3 *rotation) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   entity.GetComponent<TransformComponent>().LocalRotation = *rotation;
 }
 
 static void Transform_GetLocalScale(UUID entityID, glm::vec3 *outScale) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outScale = entity.GetComponent<TransformComponent>().LocalScale;
 }
 
 static void Transform_SetLocalScale(UUID entityID, glm::vec3 *scale) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
 
   entity.GetComponent<TransformComponent>().LocalScale = *scale;
@@ -729,21 +797,25 @@ static void Transform_SetLocalScale(UUID entityID, glm::vec3 *scale) {
 #pragma region Sprite
 
 static void SpriteRenderer_GetColor(UUID entityID, glm::vec4 *outColor) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outColor = entity.GetComponent<SpriteRendererComponent>().Color;
 }
 
 static void SpriteRenderer_SetColor(UUID entityID, glm::vec4 *color) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   entity.GetComponent<SpriteRendererComponent>().Color = *color;
 }
 
 static void SpriteRenderer_GetTextureID(UUID entityID, uint64_t *outTextureID) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outTextureID = entity.GetComponent<SpriteRendererComponent>().Texture.uuid();
 }
 
 static void SpriteRenderer_SetTextureID(UUID entityID, uint64_t *textureID) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   entity.GetComponent<SpriteRendererComponent>().Texture = *textureID;
 }
@@ -753,31 +825,37 @@ static void SpriteRenderer_SetTextureID(UUID entityID, uint64_t *textureID) {
 #pragma region CircleRenderer
 
 static void CircleRenderer_GetColor(UUID entityID, glm::vec4 *outColor) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outColor = entity.GetComponent<CircleRendererComponent>().Color;
 }
 
 static void CircleRenderer_SetColor(UUID entityID, glm::vec4 *color) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   entity.GetComponent<CircleRendererComponent>().Color = *color;
 }
 
 static void CircleRenderer_GetThickness(UUID entityID, float *outThickness) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outThickness = entity.GetComponent<CircleRendererComponent>().Thickness;
 }
 
 static void CircleRenderer_SetThickness(UUID entityID, float *thickness) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   entity.GetComponent<CircleRendererComponent>().Thickness = *thickness;
 }
 
 static void CircleRenderer_GetFade(UUID entityID, float *outFade) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   *outFade = entity.GetComponent<CircleRendererComponent>().Fade;
 }
 
 static void CircleRenderer_SetFade(UUID entityID, float *fade) {
+  CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
   entity.GetComponent<CircleRendererComponent>().Fade = *fade;
 }
@@ -787,6 +865,7 @@ static void CircleRenderer_SetFade(UUID entityID, float *fade) {
 #pragma region Editor Commands
 
 static void Editor_ConsoleLog(int logLevel, const char *message) {
+  CE_PROFILE_FUNCTION();
   auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
   switch (logLevel) {
     case 1: // Trace (Green)
@@ -814,6 +893,7 @@ static void Editor_ConsoleLog(int logLevel, const char *message) {
 #pragma region Scene
 
 static void Scene_InstantiatePrefab(AssetHandle assetID, UUID *outParent) {
+  CE_PROFILE_FUNCTION();
   *outParent = 0;
   auto scene = ScriptEngine::GetMutable().GetSceneContext();
   if (!scene)
@@ -826,6 +906,7 @@ static void Scene_InstantiatePrefab(AssetHandle assetID, UUID *outParent) {
 // Up to `capacity` objects that have the script (its typeid name), into `out`; returns how many
 // there are in all (so the caller can ask again with more room).
 static int32_t Scene_FindObjectsWithScript(const char *scriptName, uint64_t *out, int32_t capacity) {
+  CE_PROFILE_FUNCTION();
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
   if (!scene || !scriptName)
     return 0;
@@ -845,6 +926,7 @@ static int32_t Scene_FindObjectsWithScript(const char *scriptName, uint64_t *out
 }
 
 static void Scene_DestroyObject(UUID objectID) {
+  CE_PROFILE_FUNCTION();
   auto scene = ScriptEngine::GetMutable().GetSceneContext();
   Entity e = GetEntity(objectID);
   scene->DeleteEntity(e);
@@ -853,6 +935,7 @@ static void Scene_DestroyObject(UUID objectID) {
 #pragma endregion
 
 template <typename... Component> static void RegisterComponent() {
+CE_PROFILE_FUNCTION();
 
   (
       []() {
@@ -870,10 +953,12 @@ template <typename... Component> static void RegisterComponent() {
 
 template <typename... Component>
 static void RegisterComponent(ComponentGroup<Component...>) {
+  CE_PROFILE_FUNCTION();
   RegisterComponent<Component...>();
 }
 
 void ScriptGlue::RegisterComponents() {
+  CE_PROFILE_FUNCTION();
   s_EntityHasComponentFuncs.clear();
   RegisterComponent(AllComponents{});
   // Scripts call it Button (the engine's name is ButtonVisual).
@@ -881,6 +966,7 @@ void ScriptGlue::RegisterComponents() {
 }
 
 void ScriptGlue::RegisterFunctions() {
+  CE_PROFILE_FUNCTION();
   CE_ADD_INTERNAL_CALL(Input_IsKeyPressed);
   CE_ADD_INTERNAL_CALL(Input_IsKeyReleased);
   CE_ADD_INTERNAL_CALL(Input_IsMouseButtonPressed);

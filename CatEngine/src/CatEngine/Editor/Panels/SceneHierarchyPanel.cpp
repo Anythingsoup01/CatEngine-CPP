@@ -24,6 +24,7 @@ namespace CatEngine {
 // ---- Selection ----
 
 void SceneHierarchyPanel::SelectOnly(Entity entity) {
+  CE_PROFILE_FUNCTION();
   m_SelectionContext = entity;
   m_Selection.clear();
   if (entity)
@@ -32,6 +33,7 @@ void SceneHierarchyPanel::SelectOnly(Entity entity) {
 }
 
 std::vector<UUID> SceneHierarchyPanel::GetSelection() const {
+  CE_PROFILE_FUNCTION();
   std::vector<UUID> out;
   if (!m_Context)
     return out;
@@ -42,6 +44,7 @@ std::vector<UUID> SceneHierarchyPanel::GetSelection() const {
 }
 
 std::vector<UUID> SceneHierarchyPanel::GetSelectionRoots() const {
+  CE_PROFILE_FUNCTION();
   const std::vector<UUID> all = GetSelection();
   std::vector<UUID> out;
   for (UUID id : all) {
@@ -59,10 +62,12 @@ std::vector<UUID> SceneHierarchyPanel::GetSelectionRoots() const {
 }
 
 bool SceneHierarchyPanel::IsSelected(UUID id) const {
+  CE_PROFILE_FUNCTION();
   return std::find(m_Selection.begin(), m_Selection.end(), id) != m_Selection.end();
 }
 
 void SceneHierarchyPanel::ToggleSelection(Entity entity) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return;
   const UUID id = entity.GetUUID();
@@ -78,6 +83,7 @@ void SceneHierarchyPanel::ToggleSelection(Entity entity) {
 }
 
 void SceneHierarchyPanel::SelectRange(Entity to) {
+  CE_PROFILE_FUNCTION();
   if (!to)
     return;
   auto a = std::find(m_VisibleOrder.begin(), m_VisibleOrder.end(), m_RangeAnchor);
@@ -93,6 +99,7 @@ void SceneHierarchyPanel::SelectRange(Entity to) {
 }
 
 void SceneHierarchyPanel::SetSelection(const std::vector<UUID> &ids, UUID primary) {
+  CE_PROFILE_FUNCTION();
   m_Selection.clear();
   for (UUID id : ids)
     if (m_Context && m_Context->GetEntityByUUID(id))
@@ -103,14 +110,17 @@ void SceneHierarchyPanel::SetSelection(const std::vector<UUID> &ids, UUID primar
 }
 
 SceneHierarchyPanel::SceneHierarchyPanel(const Ref<Scene> &scene) {
+  CE_PROFILE_FUNCTION();
   SetSceneContext(scene);
 }
 void SceneHierarchyPanel::SetSceneContext(const Ref<Scene> &scene) {
+  CE_PROFILE_FUNCTION();
   SelectOnly({});
   m_Context = scene;
 }
 
 void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   ImGui::Begin("Hierarchy", &isOpen);
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
     // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling
@@ -279,6 +289,7 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
 // on something inside the current selection goes exactly one level down toward it
 // (Canvas -> Button -> Text). Clicking the selection itself keeps it.
 void SceneHierarchyPanel::SetSelectedEntity(Entity entity) {
+  CE_PROFILE_FUNCTION();
   if (!entity) {
     SelectOnly({});
     return;
@@ -307,6 +318,7 @@ void SceneHierarchyPanel::SetSelectedEntity(Entity entity) {
 
 
 void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
+  CE_PROFILE_FUNCTION();
   if (!entity || !m_Context->GetReg().valid(entity))
     return;
 
@@ -454,7 +466,7 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
       ? IconManager::GetIcon("AssetVisibility-Visible")
       : IconManager::GetIcon("AssetVisibility-Invisible");
 
-    if (ImGuiDraw::IconButton("##ASSET_VISIBILITY_BUTTON", (ImTextureID)((uint64_t)(icon->GetRendererID())), iconSize)) {
+    if (ImGuiDraw::IconButton("##ASSET_VISIBILITY_BUTTON", (ImTextureID)((uint64_t)(icon->GetImGuiTextureID())), iconSize)) {
       m_Context->SetEntityActive(entity, !stateComponent.SelfActive);
     }
   }
@@ -471,7 +483,7 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
       ? IconManager::GetIcon("AssetLock-Locked")
       : IconManager::GetIcon("AssetLock-Unlocked");
 
-    if (ImGuiDraw::IconButton("##ASSET_LOCK_BUTTON", (ImTextureID)((uint64_t)(icon->GetRendererID())), iconSize)) {
+    if (ImGuiDraw::IconButton("##ASSET_LOCK_BUTTON", (ImTextureID)((uint64_t)(icon->GetImGuiTextureID())), iconSize)) {
       // Same path as the inspector's toggle, so children follow and the change is recorded.
       m_Context->SetEntityLocked(entity, !stateComponent.SelfLocked);
       stateComponent.EditDirty = true;
@@ -495,6 +507,7 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
 }
 
 void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
+  CE_PROFILE_FUNCTION();
   UUID parent = 0;
   if (hoveredEntity) {
     auto &rc = hoveredEntity.GetComponent<RelationshipComponent>();
@@ -589,6 +602,7 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
 // ---- Creating objects (shared by this panel's context menu and the editor's GameObject menu) ----
 
 UUID SceneHierarchyPanel::DefaultCreateParent() const {
+  CE_PROFILE_FUNCTION();
   // A prefab has exactly one root, and only it is saved: new objects go under it.
   if (m_Context && m_Context->IsPrefabScene() && !m_Context->GetRootEntities().empty())
     return m_Context->GetRootEntities()[0];
@@ -597,6 +611,7 @@ UUID SceneHierarchyPanel::DefaultCreateParent() const {
 
 // Links a new entity under `parent` (if the creating call didn't), then selects it.
 void SceneHierarchyPanel::FinishCreate(Entity entity, UUID parent) {
+  CE_PROFILE_FUNCTION();
   if (!entity)
     return;
   if (parent) {
@@ -624,12 +639,14 @@ void SceneHierarchyPanel::FinishCreate(Entity entity, UUID parent) {
 }
 
 Entity SceneHierarchyPanel::CreateEmpty(UUID parent) {
+  CE_PROFILE_FUNCTION();
   Entity e = m_Context->CreateEntity("GameObject", parent);
   FinishCreate(e, parent);
   return e;
 }
 
 void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
+  CE_PROFILE_FUNCTION();
   if (!m_Context)
     return;
   auto make = [&](const char *name, auto &&withComponents) {

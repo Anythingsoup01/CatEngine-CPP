@@ -12,6 +12,7 @@ namespace CatEngine {
 //   Project (saved in the .catproj, applied at once):
 //     Code Editor       style (Generic: VS Code / Advanced: LazyVim), tab size, auto-indent...
 //     Scene View        gizmos for every object
+//     Graphics          the renderer (Vulkan / OpenGL); applies on restart ("Restart Now")
 //     Language Servers  on/off, and each server's status
 //   Editor (yours, every project; EditorPreferences.yaml):
 //     Fonts             a Global font, and Editor UI / Code Editor / Shader Editor fonts that
@@ -26,9 +27,11 @@ public:
   static void Open();
 
 private:
-  enum class Page { CodeEditor, SceneView, LanguageServers, Fonts };
+  // (Saved by number in the layout: new pages go at the end.)
+  enum class Page { CodeEditor, SceneView, LanguageServers, Fonts, Graphics, Count };
   void DrawCodeEditorPage();
   void DrawSceneViewPage();
+  void DrawGraphicsPage();
   void DrawLanguageServersPage();
   void DrawFontsPage();
   // One font row; returns true when the choice changed.

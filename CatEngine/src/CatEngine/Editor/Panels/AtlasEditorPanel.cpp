@@ -17,6 +17,7 @@ namespace CatEngine {
 static constexpr const char *kPanelID = "AtlasEditorPanel";
 
 void AtlasEditorPanel::Open(AssetHandle atlasHandle) {
+  CE_PROFILE_FUNCTION();
   auto panel = PanelManager::Get().GetPanel<AtlasEditorPanel>(kPanelID);
   if (!panel)
     return;
@@ -28,6 +29,7 @@ void AtlasEditorPanel::Open(AssetHandle atlasHandle) {
 }
 
 void AtlasEditorPanel::SaveState(YAML::Emitter &out) const {
+  CE_PROFILE_FUNCTION();
   out << YAML::Key << "Atlas" << YAML::Value << m_Atlas;
   out << YAML::Key << "Pan" << YAML::Value << m_Pan;
   out << YAML::Key << "Zoom" << YAML::Value << m_Zoom;
@@ -45,6 +47,7 @@ void AtlasEditorPanel::SaveState(YAML::Emitter &out) const {
 }
 
 void AtlasEditorPanel::LoadState(const YAML::Node &state) {
+  CE_PROFILE_FUNCTION();
   // (The atlas is looked up by handle every frame, so one from another project just isn't shown.)
   m_Atlas = state["Atlas"].as<AssetHandle>(AssetHandle(0));
   m_Pan = state["Pan"].as<glm::vec2>(glm::vec2(0.0f));
@@ -64,6 +67,7 @@ void AtlasEditorPanel::LoadState(const YAML::Node &state) {
 }
 
 void AtlasEditorPanel::FitToView(const glm::vec2 &canvas, const glm::vec2 &tex) {
+  CE_PROFILE_FUNCTION();
   if (canvas.x < 1.0f || canvas.y < 1.0f || tex.x < 1.0f || tex.y < 1.0f)
     return;
 
@@ -74,6 +78,7 @@ void AtlasEditorPanel::FitToView(const glm::vec2 &canvas, const glm::vec2 &tex) 
 }
 
 void AtlasEditorPanel::DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::vec2 &texSize) {
+  CE_PROFILE_FUNCTION();
   if (!ImGui::CollapsingHeader("Slice Grid", ImGuiTreeNodeFlags_DefaultOpen))
     return;
 
@@ -146,6 +151,7 @@ void AtlasEditorPanel::DrawSliceControls(Ref<TextureAtlas> &atlas, const glm::ve
 }
 
 void AtlasEditorPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   // Fetch by handle every frame: applying changes in the inspector reloads the atlas object.
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   Ref<TextureAtlas> atlas;
@@ -246,7 +252,7 @@ void AtlasEditorPanel::OnImGuiRender(bool &isOpen) {
 
   // Backdrop so transparent areas read clearly, then the texture (flipped UVs like your other previews).
   dl->AddRectFilled(imgMin, imgMax, IM_COL32(52, 52, 58, 255));
-  dl->AddImage((ImTextureID)(uint64_t)texture->GetRendererID(), imgMin, imgMax, ImVec2(0, 1), ImVec2(1, 0));
+  dl->AddImage((ImTextureID)(uint64_t)texture->GetImGuiTextureID(), imgMin, imgMax, ImVec2(0, 1), ImVec2(1, 0));
   dl->AddRect(imgMin, imgMax, IM_COL32(120, 120, 130, 255));
 
   if (m_ShowRegions) {

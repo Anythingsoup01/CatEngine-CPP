@@ -4,7 +4,7 @@
 
 namespace CatEngine {
 
-LayerStack::LayerStack() {}
+LayerStack::LayerStack() { CE_PROFILE_FUNCTION(); }
 
 LayerStack::~LayerStack() {
   CE_PROFILE_FUNCTION();

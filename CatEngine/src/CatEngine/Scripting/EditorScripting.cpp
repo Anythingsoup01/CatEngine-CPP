@@ -42,45 +42,53 @@ EditorScriptingState s_Editor;
 // Widgets need an ImGui window to draw into (the inspector, an editor window). Outside one
 // (e.g. called from OnUpdate) they do nothing.
 bool InWindow() {
+  CE_PROFILE_FUNCTION();
   ImGuiContext *g = ImGui::GetCurrentContext();
   return g && g->WithinFrameScope && g->CurrentWindow && !g->CurrentWindow->SkipItems;
 }
 
 bool InWindowAllowCollapsed() {
+  CE_PROFILE_FUNCTION();
   ImGuiContext *g = ImGui::GetCurrentContext();
   return g && g->WithinFrameScope && g->CurrentWindow;
 }
 
-std::string Str(const char *s) { return s ? std::string(s) : std::string(); }
+std::string Str(const char *s) { CE_PROFILE_FUNCTION(); return s ? std::string(s) : std::string(); }
 
 // ---------------------------------------------------------------------------- widgets
 
 void Editor_Label(const char *text) {
+  CE_PROFILE_FUNCTION();
   if (InWindow())
     ImGui::TextWrapped("%s", text ? text : "");
 }
 
 void Editor_Header(const char *text) {
+  CE_PROFILE_FUNCTION();
   if (InWindow())
     ImGui::SeparatorText(text ? text : "");
 }
 
 void Editor_Separator() {
+  CE_PROFILE_FUNCTION();
   if (InWindow())
     ImGui::Separator();
 }
 
 void Editor_Space(float pixels) {
+  CE_PROFILE_FUNCTION();
   if (InWindow())
     ImGui::Dummy(ImVec2(0.0f, std::max(pixels, 0.0f)));
 }
 
 void Editor_SameLine() {
+  CE_PROFILE_FUNCTION();
   if (InWindow())
     ImGui::SameLine();
 }
 
 void Editor_HelpBox(const char *text, int32_t type) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow())
     return;
   static const ImVec4 colors[3] = {{0.45f, 0.65f, 0.95f, 1.0f}, {0.95f, 0.75f, 0.30f, 1.0f}, {0.95f, 0.40f, 0.40f, 1.0f}};
@@ -103,16 +111,19 @@ void Editor_HelpBox(const char *text, int32_t type) {
 }
 
 bool Editor_Button(const char *label) {
+  CE_PROFILE_FUNCTION();
   return InWindow() && ImGui::Button(label ? label : "##Button", ImVec2(-FLT_MIN, 0.0f));
 }
 
-bool Editor_Toggle(const char *label, bool *value) { return InWindow() && value && ImGuiDraw::CheckBox(Str(label), *value); }
+bool Editor_Toggle(const char *label, bool *value) { CE_PROFILE_FUNCTION(); return InWindow() && value && ImGuiDraw::CheckBox(Str(label), *value); }
 
 bool Editor_Float(const char *label, float *value, float speed) {
+  CE_PROFILE_FUNCTION();
   return InWindow() && value && ImGuiDraw::Vec1(Str(label), *value, speed);
 }
 
 bool Editor_Slider(const char *label, float *value, float min, float max) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow() || !value)
     return false;
   ImGui::PushID(label ? label : "");
@@ -123,6 +134,7 @@ bool Editor_Slider(const char *label, float *value, float min, float max) {
 }
 
 bool Editor_Int(const char *label, int32_t *value) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow() || !value)
     return false;
   int v = *value;
@@ -132,16 +144,18 @@ bool Editor_Int(const char *label, int32_t *value) {
   return true;
 }
 
-bool Editor_Vector2(const char *label, glm::vec2 *value) { return InWindow() && value && ImGuiDraw::Vec2(Str(label), *value, 0.1f); }
-bool Editor_Vector3(const char *label, glm::vec3 *value) { return InWindow() && value && ImGuiDraw::Vec3(Str(label), *value, 0.1f); }
-bool Editor_Vector4(const char *label, glm::vec4 *value) { return InWindow() && value && ImGuiDraw::Vec4(Str(label), *value, 0.1f); }
-bool Editor_Color(const char *label, glm::vec4 *value) { return InWindow() && value && ImGuiDraw::ColorEdit4(Str(label), *value); }
+bool Editor_Vector2(const char *label, glm::vec2 *value) { CE_PROFILE_FUNCTION(); return InWindow() && value && ImGuiDraw::Vec2(Str(label), *value, 0.1f); }
+bool Editor_Vector3(const char *label, glm::vec3 *value) { CE_PROFILE_FUNCTION(); return InWindow() && value && ImGuiDraw::Vec3(Str(label), *value, 0.1f); }
+bool Editor_Vector4(const char *label, glm::vec4 *value) { CE_PROFILE_FUNCTION(); return InWindow() && value && ImGuiDraw::Vec4(Str(label), *value, 0.1f); }
+bool Editor_Color(const char *label, glm::vec4 *value) { CE_PROFILE_FUNCTION(); return InWindow() && value && ImGuiDraw::ColorEdit4(Str(label), *value); }
 
 bool Editor_TextField(const char *label, std::string *value) {
+  CE_PROFILE_FUNCTION();
   return InWindow() && value && ImGuiDraw::TextEdit(Str(label), *value);
 }
 
 bool Editor_TextArea(const char *label, std::string *value, int32_t lines) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow() || !value)
     return false;
   const float height = ImGui::GetTextLineHeight() * (float)std::max(lines, 1) + ImGui::GetStyle().FramePadding.y * 2.0f;
@@ -149,6 +163,7 @@ bool Editor_TextArea(const char *label, std::string *value, int32_t lines) {
 }
 
 bool Editor_Dropdown(const char *label, int32_t *index, const char *const *options, int32_t count) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow() || !index || !options || count <= 0)
     return false;
   std::vector<const char *> list(options, options + count);
@@ -160,6 +175,7 @@ bool Editor_Dropdown(const char *label, int32_t *index, const char *const *optio
 }
 
 bool Editor_ObjectField(const char *label, uint64_t *id) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow() || !id)
     return false;
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
@@ -182,6 +198,7 @@ bool Editor_ObjectField(const char *label, uint64_t *id) {
 }
 
 bool Editor_PrefabField(const char *label, uint64_t *id) {
+  CE_PROFILE_FUNCTION();
   if (!InWindow() || !id)
     return false;
   std::string shown;
@@ -213,11 +230,13 @@ bool Editor_PrefabField(const char *label, uint64_t *id) {
 }
 
 bool Editor_BeginFoldout(const char *label) {
+  CE_PROFILE_FUNCTION();
   return InWindowAllowCollapsed() && !ImGui::GetCurrentWindow()->SkipItems &&
          ImGui::TreeNodeEx(label ? label : "##Foldout", ImGuiTreeNodeFlags_SpanAvailWidth);
 }
 
 void Editor_EndFoldout() {
+  CE_PROFILE_FUNCTION();
   if (InWindowAllowCollapsed())
     ImGui::TreePop();
 }
@@ -225,6 +244,7 @@ void Editor_EndFoldout() {
 // ---------------------------------------------------------------------------- registration
 
 void Editor_FieldSetting(int32_t kind, float a, float b, const char *text) {
+  CE_PROFILE_FUNCTION();
   ScriptFieldSettings *s = s_Editor.FieldSettings;
   if (!s)
     return;
@@ -243,16 +263,19 @@ void Editor_FieldSetting(int32_t kind, float a, float b, const char *text) {
 }
 
 void Editor_RegisterMenuItem(const char *path, const char *shortcut, void (*function)()) {
+  CE_PROFILE_FUNCTION();
   if (path && function)
     s_Editor.MenuItems.push_back({path, Str(shortcut), function});
 }
 
 void Editor_RegisterToolbarButton(const char *label, const char *tooltip, void (*function)()) {
+  CE_PROFILE_FUNCTION();
   if (label && function)
     s_Editor.ToolbarButtons.push_back({label, Str(tooltip), function});
 }
 
 void Editor_RegisterWindow(const char *title, void (*draw)()) {
+  CE_PROFILE_FUNCTION();
   if (!title || !draw)
     return;
   // A reload re-registers it: keep it open if it was.
@@ -264,9 +287,10 @@ void Editor_RegisterWindow(const char *title, void (*draw)()) {
   s_Editor.Windows.push_back({title, draw, false});
 }
 
-bool Editor_IsQuerying() { return s_Editor.ContextLabel != nullptr; }
+bool Editor_IsQuerying() { CE_PROFILE_FUNCTION(); return s_Editor.ContextLabel != nullptr; }
 
 void Editor_ContextMenuLabel(const char *label) {
+  CE_PROFILE_FUNCTION();
   if (s_Editor.ContextLabel)
     *s_Editor.ContextLabel = Str(label);
 }
@@ -274,10 +298,12 @@ void Editor_ContextMenuLabel(const char *label) {
 // ---------------------------------------------------------------------------- selection / undo
 
 int32_t Editor_GetSelectionCount() {
+  CE_PROFILE_FUNCTION();
   return s_Editor.Host.GetSelection ? (int32_t)s_Editor.Host.GetSelection().size() : 0;
 }
 
 uint64_t Editor_GetSelected(int32_t index) {
+  CE_PROFILE_FUNCTION();
   if (!s_Editor.Host.GetSelection)
     return 0;
   const std::vector<UUID> selection = s_Editor.Host.GetSelection();
@@ -289,6 +315,7 @@ uint64_t Editor_GetSelected(int32_t index) {
 }
 
 void Editor_SetSelection(const uint64_t *ids, int32_t count) {
+  CE_PROFILE_FUNCTION();
   if (!s_Editor.Host.SetSelection)
     return;
   std::vector<UUID> selection;
@@ -298,20 +325,23 @@ void Editor_SetSelection(const uint64_t *ids, int32_t count) {
 }
 
 void Editor_RecordUndo(const char *label) {
+  CE_PROFILE_FUNCTION();
   if (s_Editor.Host.RecordUndo)
     s_Editor.Host.RecordUndo(Str(label));
 }
 
 void Editor_PerformUndo(bool redo) {
+  CE_PROFILE_FUNCTION();
   if (s_Editor.Host.PerformUndo)
     s_Editor.Host.PerformUndo(redo);
 }
 
-bool Editor_IsPlaying() { return s_Editor.Host.IsPlaying && s_Editor.Host.IsPlaying(); }
+bool Editor_IsPlaying() { CE_PROFILE_FUNCTION(); return s_Editor.Host.IsPlaying && s_Editor.Host.IsPlaying(); }
 
-bool Editor_SceneViewMouseOver() { return s_Editor.Host.SceneViewMouseOver && s_Editor.Host.SceneViewMouseOver(); }
+bool Editor_SceneViewMouseOver() { CE_PROFILE_FUNCTION(); return s_Editor.Host.SceneViewMouseOver && s_Editor.Host.SceneViewMouseOver(); }
 
 bool Editor_SceneViewMouseWorld(glm::vec3 *out) {
+  CE_PROFILE_FUNCTION();
   glm::vec3 world;
   if (!out || !s_Editor.Host.SceneViewMouseWorld || !s_Editor.Host.SceneViewMouseWorld(world))
     return false;
@@ -322,16 +352,19 @@ bool Editor_SceneViewMouseWorld(glm::vec3 *out) {
 // ---------------------------------------------------------------------------- gizmos
 
 void Gizmos_SetColor(glm::vec4 *color) {
+  CE_PROFILE_FUNCTION();
   if (color)
     s_Editor.GizmoColor = *color;
 }
 
 void Gizmos_DrawLine(glm::vec3 *from, glm::vec3 *to) {
+  CE_PROFILE_FUNCTION();
   if (s_Editor.InGizmos && from && to)
     Renderer2D::DrawLine(*from, *to, s_Editor.GizmoColor, -1);
 }
 
 void Gizmos_DrawWireBox(glm::vec3 *center, glm::vec3 *size) {
+  CE_PROFILE_FUNCTION();
   if (!s_Editor.InGizmos || !center || !size)
     return;
   const glm::vec3 h = *size * 0.5f, c = *center;
@@ -348,6 +381,7 @@ void Gizmos_DrawWireBox(glm::vec3 *center, glm::vec3 *size) {
 }
 
 void Gizmos_DrawWireCircle(glm::vec3 *center, float radius) {
+  CE_PROFILE_FUNCTION();
   if (!s_Editor.InGizmos || !center)
     return;
   constexpr int kSegments = 48;
@@ -361,6 +395,7 @@ void Gizmos_DrawWireCircle(glm::vec3 *center, float radius) {
 }
 
 void Gizmos_DrawLabel(glm::vec3 *position, const char *text) {
+  CE_PROFILE_FUNCTION();
   if (s_Editor.InGizmos && position && text)
     s_Editor.GizmoLabels.push_back({*position, s_Editor.GizmoColor, text});
 }
@@ -368,6 +403,7 @@ void Gizmos_DrawLabel(glm::vec3 *position, const char *text) {
 // ---------------------------------------------------------------------------- handles
 
 bool Handles_PositionHandle(const char *id, glm::vec3 *position) {
+  CE_PROFILE_FUNCTION();
   if (!s_Editor.InHandles || !position || !InWindowAllowCollapsed())
     return false;
   const auto &vp = s_Editor.Viewport;
@@ -413,52 +449,59 @@ bool Handles_PositionHandle(const char *id, glm::vec3 *position) {
 
 // ------------------------------------------------------------------------------------------------
 
-EditorScripting::Host &EditorScripting::GetHost() { return s_Editor.Host; }
+EditorScripting::Host &EditorScripting::GetHost() { CE_PROFILE_FUNCTION(); return s_Editor.Host; }
 
 void EditorScripting::OnScriptsUnloading() {
+  CE_PROFILE_FUNCTION();
   s_Editor.MenuItems.clear();
   s_Editor.ToolbarButtons.clear();
   for (auto &w : s_Editor.Windows)
     w.Draw = nullptr; // kept (with its open state) until the library registers it again
 }
 
-std::vector<EditorScripting::MenuItem> &EditorScripting::GetMenuItems() { return s_Editor.MenuItems; }
-std::vector<EditorScripting::ToolbarButton> &EditorScripting::GetToolbarButtons() { return s_Editor.ToolbarButtons; }
-std::vector<EditorScripting::Window> &EditorScripting::GetWindows() { return s_Editor.Windows; }
+std::vector<EditorScripting::MenuItem> &EditorScripting::GetMenuItems() { CE_PROFILE_FUNCTION(); return s_Editor.MenuItems; }
+std::vector<EditorScripting::ToolbarButton> &EditorScripting::GetToolbarButtons() { CE_PROFILE_FUNCTION(); return s_Editor.ToolbarButtons; }
+std::vector<EditorScripting::Window> &EditorScripting::GetWindows() { CE_PROFILE_FUNCTION(); return s_Editor.Windows; }
 
-void EditorScripting::BeginFieldSettings(ScriptFieldSettings *target) { s_Editor.FieldSettings = target; }
-void EditorScripting::EndFieldSettings() { s_Editor.FieldSettings = nullptr; }
-void EditorScripting::BeginContextQuery(std::string *label) { s_Editor.ContextLabel = label; }
-void EditorScripting::EndContextQuery() { s_Editor.ContextLabel = nullptr; }
+void EditorScripting::BeginFieldSettings(ScriptFieldSettings *target) { CE_PROFILE_FUNCTION(); s_Editor.FieldSettings = target; }
+void EditorScripting::EndFieldSettings() { CE_PROFILE_FUNCTION(); s_Editor.FieldSettings = nullptr; }
+void EditorScripting::BeginContextQuery(std::string *label) { CE_PROFILE_FUNCTION(); s_Editor.ContextLabel = label; }
+void EditorScripting::EndContextQuery() { CE_PROFILE_FUNCTION(); s_Editor.ContextLabel = nullptr; }
 
 void EditorScripting::BeginGizmos() {
+  CE_PROFILE_FUNCTION();
   s_Editor.InGizmos = true;
   s_Editor.GizmoColor = glm::vec4(1.0f);
 }
 
 void EditorScripting::EndGizmos() {
+  CE_PROFILE_FUNCTION();
   s_Editor.InGizmos = false;
   s_Editor.GizmoColor = glm::vec4(1.0f);
 }
 
 std::vector<EditorScripting::GizmoLabel> EditorScripting::TakeGizmoLabels() {
+  CE_PROFILE_FUNCTION();
   std::vector<GizmoLabel> labels;
   labels.swap(s_Editor.GizmoLabels);
   return labels;
 }
 
 void EditorScripting::BeginHandles(const ViewportContext &viewport, uint64_t owner) {
+  CE_PROFILE_FUNCTION();
   s_Editor.InHandles = true;
   s_Editor.Viewport = viewport;
   s_Editor.HandleOwner = owner;
 }
 
 void EditorScripting::EndHandles() {
+  CE_PROFILE_FUNCTION();
   s_Editor.InHandles = false;
   s_Editor.HandleOwner = 0;
 }
 
 bool EditorScripting::IsHandleActive() {
+  CE_PROFILE_FUNCTION();
   const bool active = s_Editor.HandleActive;
   s_Editor.HandleActive = false; // set again by the handle each frame it is held
   return active;
@@ -467,6 +510,7 @@ bool EditorScripting::IsHandleActive() {
 #define CE_ADD_EDITOR_CALL(Name) Capybara::Capybara::AddInternalCall(#Name, (void *)&Name)
 
 void EditorScripting::RegisterInternalCalls() {
+  CE_PROFILE_FUNCTION();
   CE_ADD_EDITOR_CALL(Editor_Label);
   CE_ADD_EDITOR_CALL(Editor_Header);
   CE_ADD_EDITOR_CALL(Editor_Separator);

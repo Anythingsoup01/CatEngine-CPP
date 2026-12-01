@@ -19,6 +19,7 @@ public:
     return m_Specification.Height;
   };
   virtual uint32_t GetRendererID() const override { return m_RendererID; }
+  virtual uint64_t GetImGuiTextureID() const override { return m_RendererID; }
 
   virtual void SetData(Buffer data) override;
 

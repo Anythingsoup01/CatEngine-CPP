@@ -11,7 +11,7 @@ public:
   enum class API { None = 0, OpenGL, Vulkan };
 
 public:
-  ~RenderAPI() = default;
+  virtual ~RenderAPI() = default; // (owned through a Scope<RenderAPI>)
 
   virtual void Init() = 0;
   virtual void SetViewport(uint32_t width, uint32_t height) = 0;
@@ -32,9 +32,27 @@ public:
   static API Get() { return s_API; }
   static void Set(API api) { s_API = api; }
   static Scope<RenderAPI> Create();
+  static const char *GetName(API api);
+
+  // The API asked for (the project's Settings > Graphics, or --renderer=vulkan|opengl, which
+  // wins; Vulkan when neither says). Resolve() picks it if this machine can run it, OpenGL
+  // otherwise.
+  static void SetPreferred(API api) { s_Preferred = api; }
+  static API GetPreferred() { return s_Preferred; }
+  static API Resolve();
+  // Whether this machine can run `api` (Vulkan: a 1.3 GPU; checked once). `why` says why not.
+  static bool IsAvailable(API api, std::string *why = nullptr);
+  // Takes --renderer=... (or --renderer ...) out of the command line and remembers it.
+  static void ParseCommandLine(std::vector<char *> &args);
+  // --renderer was given: it overrides the project's choice for this run.
+  static bool HasCommandLineOverride() { return s_CommandLineOverride; }
+  // "Vulkan" / "OpenGL" (any case, or vk / gl) -> the API; None if it's neither.
+  static API FromName(std::string_view name);
 
 private:
   static inline API s_API = API::None;
+  static inline API s_Preferred = API::Vulkan;
+  static inline bool s_CommandLineOverride = false;
 };
 
 } // namespace CatEngine

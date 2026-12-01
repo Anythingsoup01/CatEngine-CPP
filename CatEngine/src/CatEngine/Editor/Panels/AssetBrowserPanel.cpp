@@ -34,6 +34,7 @@ namespace {
 // Paths compare by their absolute, normalised, '/'-separated spelling (the current folder can
 // come from the project file in another form than the tree builds).
 std::string PathKey(const std::filesystem::path &p) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   std::filesystem::path abs = std::filesystem::absolute(p, ec);
   std::string key = (ec ? p : abs).lexically_normal().generic_string();
@@ -43,12 +44,14 @@ std::string PathKey(const std::filesystem::path &p) {
 }
 
 std::string Lower(std::string s) {
+  CE_PROFILE_FUNCTION();
   for (char &c : s)
     c = (char)std::tolower((unsigned char)c);
   return s;
 }
 
 bool IsHiddenEntry(const std::filesystem::path &path) {
+  CE_PROFILE_FUNCTION();
   const std::string name = path.filename().string();
   if (name.empty() || name[0] == '.')
     return true;
@@ -70,6 +73,7 @@ bool IsHiddenEntry(const std::filesystem::path &path) {
 
 // Sub-folders of `dir`, sorted by name.
 std::vector<std::filesystem::path> SubFolders(const std::filesystem::path &dir) {
+  CE_PROFILE_FUNCTION();
   std::vector<std::filesystem::path> out;
   std::error_code ec;
   for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
@@ -83,6 +87,7 @@ std::vector<std::filesystem::path> SubFolders(const std::filesystem::path &dir) 
 }
 
 bool HasSubFolders(const std::filesystem::path &dir) {
+  CE_PROFILE_FUNCTION();
   std::error_code ec;
   for (auto it = std::filesystem::directory_iterator(dir, ec); !ec && it != std::filesystem::directory_iterator();
        it.increment(ec))
@@ -93,30 +98,36 @@ bool HasSubFolders(const std::filesystem::path &dir) {
 
 } // namespace
 
-AssetBrowserPanel::AssetBrowserPanel() {}
+AssetBrowserPanel::AssetBrowserPanel() { CE_PROFILE_FUNCTION(); }
 
 void AssetBrowserPanel::SaveState(YAML::Emitter &out) const {
+  CE_PROFILE_FUNCTION();
   out << YAML::Key << "IconSize" << YAML::Value << m_ThumbnailSize;
 }
 
 void AssetBrowserPanel::LoadState(const YAML::Node &state) {
+  CE_PROFILE_FUNCTION();
   m_ThumbnailSize = std::clamp(state["IconSize"].as<float>(m_ThumbnailSize), kListViewSize, kMaxThumbnailSize);
 }
 
 void AssetBrowserPanel::SetSceneContext(const Ref<Scene> &context) {
+  CE_PROFILE_FUNCTION();
   m_SelectionContext = 0;
   m_SceneContext = context;
 }
 
 void AssetBrowserPanel::SetThumbnailSize(float size) {
+  CE_PROFILE_FUNCTION();
   m_ThumbnailSize = std::clamp(size, kListViewSize, kMaxThumbnailSize);
 }
 
 void AssetBrowserPanel::NavigateTo(const std::filesystem::path &dir) {
+  CE_PROFILE_FUNCTION();
   m_PendingDirectory = dir;
 }
 
 void AssetBrowserPanel::CreateFolder(const std::filesystem::path &parent) {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path folder = ResolveUniqueFilePath(parent, "New Folder");
   std::error_code ec;
   if (!std::filesystem::create_directory(folder, ec) || ec) {
@@ -130,6 +141,7 @@ void AssetBrowserPanel::CreateFolder(const std::filesystem::path &parent) {
 }
 
 void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
+  CE_PROFILE_FUNCTION();
   ThumbnailCache::Update(); // at most one new prefab preview per frame
 
   if (!m_PendingDirectory.empty()) {
@@ -197,6 +209,7 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
 }
 
 void AssetBrowserPanel::DrawFolderTree(const std::filesystem::path &dir, bool isRoot) {
+  CE_PROFILE_FUNCTION();
   const std::string key = PathKey(dir);
   const std::string current = PathKey(m_CurrentDirectory);
   const bool isCurrent = key == current;
@@ -233,7 +246,7 @@ void AssetBrowserPanel::DrawFolderTree(const std::filesystem::path &dir, bool is
     const float h = ImGui::GetItemRectSize().y;
     const ImVec2 p0(min.x + ImGui::GetTreeNodeToLabelSpacing(), min.y + std::floor((h - iconSize) * 0.5f));
     if (Ref<Texture2D> icon = IconManager::GetIcon("DirectoryIcon"))
-      ImGui::GetWindowDrawList()->AddImage((ImTextureID)(uint64_t)icon->GetRendererID(), p0,
+      ImGui::GetWindowDrawList()->AddImage((ImTextureID)(uint64_t)icon->GetImGuiTextureID(), p0,
                                            ImVec2(p0.x + iconSize, p0.y + iconSize), {0, 1}, {1, 0});
   }
 
@@ -268,6 +281,7 @@ void AssetBrowserPanel::DrawFolderTree(const std::filesystem::path &dir, bool is
 }
 
 void AssetBrowserPanel::DrawBreadcrumbs() {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path assetRoot = Project::GetAssetDirectory();
   const std::filesystem::path relativePath = std::filesystem::relative(m_CurrentDirectory, assetRoot);
 
@@ -318,6 +332,7 @@ void AssetBrowserPanel::DrawBreadcrumbs() {
 }
 
 void AssetBrowserPanel::DrawContents() {
+  CE_PROFILE_FUNCTION();
   ImGui::Dummy(ImVec2(0.0f, 2.0f));
   ImGui::Indent(6.0f);
   DrawBreadcrumbs();
@@ -425,6 +440,7 @@ void AssetBrowserPanel::DrawContents() {
 }
 
 void AssetBrowserPanel::DrawFooter(size_t itemCount) {
+  CE_PROFILE_FUNCTION();
   ImGui::Separator();
   const float footerRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
   ImGui::Indent(8.0f);
@@ -456,6 +472,7 @@ void AssetBrowserPanel::DrawFooter(size_t itemCount) {
 }
 
 void AssetBrowserPanel::DrawBackgroundContextMenu() {
+  CE_PROFILE_FUNCTION();
   if (ImGui::BeginPopupContextItem("AssetBackgroundMenu")) {
     if (ImGui::MenuItem("Create Folder"))
       CreateFolder(m_CurrentDirectory);
@@ -498,6 +515,7 @@ void AssetBrowserPanel::DrawBackgroundContextMenu() {
 
 bool AssetBrowserPanel::ListRow(const char *id, ImTextureID icon, const std::string &name, bool selected,
                                 bool renaming) {
+  CE_PROFILE_FUNCTION();
   const float lineH = ImGui::GetTextLineHeight();
   const float rowH = lineH + 6.0f;
   const bool clicked = ImGui::Selectable(id, selected, ImGuiSelectableFlags_AllowDoubleClick |
@@ -516,6 +534,7 @@ namespace {
 
 // The template files, or the same template built in if they're missing.
 std::string LoadScriptTemplate(const char *file, const char *fallback) {
+  CE_PROFILE_FUNCTION();
   const std::filesystem::path path = Application::Get().GetMainPath() / "Resources/Templates" / file;
   std::ifstream in(path, std::ios::binary);
   if (!in)
@@ -553,12 +572,14 @@ void {{ClassName}}::OnUpdate(float ts) {
 )";
 
 std::string ReplaceAll(std::string text, const std::string &from, const std::string &to) {
+  CE_PROFILE_FUNCTION();
   for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
     text.replace(at, from.size(), to);
   return text;
 }
 
 bool IsValidClassName(const std::string &name) {
+  CE_PROFILE_FUNCTION();
   if (name.empty() || std::isdigit((unsigned char)name[0]))
     return false;
   for (char c : name)
@@ -570,6 +591,7 @@ bool IsValidClassName(const std::string &name) {
 } // namespace
 
 bool AssetBrowserPanel::CreateScript(const std::string &className, std::string &error) {
+  CE_PROFILE_FUNCTION();
   if (!IsValidClassName(className)) {
     error = "Use letters, digits and _ only, not starting with a digit.";
     return false;
@@ -597,6 +619,7 @@ bool AssetBrowserPanel::CreateScript(const std::string &className, std::string &
 }
 
 void AssetBrowserPanel::DrawNewScriptPopup() {
+  CE_PROFILE_FUNCTION();
   if (m_OpenNewScriptPopup) {
     ImGui::OpenPopup("New Script");
     m_OpenNewScriptPopup = false;
@@ -630,6 +653,7 @@ void AssetBrowserPanel::DrawNewScriptPopup() {
 }
 
 void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesystem::path &entryPath) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   auto asset = assetManager->GetAsset(handle);
   auto metaData = assetManager->GetMetaData(handle);
@@ -694,7 +718,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
 
     ImVec2 rowMin{0, 0};
     if (listView) {
-      ListRow("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(), metaData.AssetName, selected,
+      ListRow("##ICON", (ImTextureID)(uint64_t)icon->GetImGuiTextureID(), metaData.AssetName, selected,
               s_RenamingHandle == handle);
       rowMin = ImGui::GetItemRectMin();
     } else {
@@ -712,10 +736,10 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       const ImVec2 min = ImGui::GetItemRectMin();
       const ImVec2 p0(min.x + pad.x + (iconSize.x - fit.x) * 0.5f,
                       min.y + pad.y + (iconSize.y - fit.y) * 0.5f);
-      ImGui::GetWindowDrawList()->AddImage((ImTextureID)(uint64_t)icon->GetRendererID(), p0,
+      ImGui::GetWindowDrawList()->AddImage((ImTextureID)(uint64_t)icon->GetImGuiTextureID(), p0,
                                            ImVec2(p0.x + fit.x, p0.y + fit.y), {0, 1}, {1, 0});
     } else {
-      ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
+      ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetImGuiTextureID(),
                      iconSize, {0, 1}, {1, 0});
     }
     if (selected)
@@ -922,6 +946,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
 
 void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
                                         const std::filesystem::path &fileName) {
+  CE_PROFILE_FUNCTION();
   Ref<Texture2D> icon = isDirectory ? IconManager::GetIcon("DirectoryIcon")
                                     : IconManager::GetIcon("ScriptIcon");
 
@@ -963,13 +988,13 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   if (ImGui::BeginChild(fileName.c_str(), ImVec2(0, 0), flags)) {
     ImVec2 rowMin{0, 0};
     if (listView) {
-      ListRow("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(), fileName.generic_string(), selected,
+      ListRow("##ICON", (ImTextureID)(uint64_t)icon->GetImGuiTextureID(), fileName.generic_string(), selected,
               s_RenamingEntryPath == entryKey);
       rowMin = ImGui::GetItemRectMin();
     } else {
       if (selected)
         ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Selection);
-      ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetRendererID(),
+      ImGui::ImageButton("##ICON", (ImTextureID)(uint64_t)icon->GetImGuiTextureID(),
                          {m_ThumbnailSize, m_ThumbnailSize}, {0, 1}, {1, 0});
       if (selected)
         ImGui::PopStyleColor();
@@ -1147,6 +1172,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
 }
 
 void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
   if (assetManager->GetAssetType(handle) != AssetType::TextureAtlas)
     return;
@@ -1185,7 +1211,7 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
                                          : ImVec2(m_ThumbnailSize * aspect, m_ThumbnailSize);
       ImGui::SetCursorPos(ImVec2(start.x + (m_ThumbnailSize - size.x) * 0.5f,
                                  start.y + (m_ThumbnailSize - size.y) * 0.5f));
-      ImGui::ImageButton("##REGION", (ImTextureID)(uint64_t)shown->GetRendererID(), size, uv0, uv1);
+      ImGui::ImageButton("##REGION", (ImTextureID)(uint64_t)shown->GetImGuiTextureID(), size, uv0, uv1);
 
       if (ImGui::BeginDragDropSource()) {
         AtlasRegionPayload payload;
@@ -1194,7 +1220,7 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
         ImGui::SetDragDropPayload(kAtlasRegionPayload, &payload, sizeof(payload));
 
         // Drag preview: the cropped region plus its name.
-        ImGui::Image((ImTextureID)(uint64_t)shown->GetRendererID(),
+        ImGui::Image((ImTextureID)(uint64_t)shown->GetImGuiTextureID(),
                ImVec2(size.x * 0.5f, size.y * 0.5f), uv0, uv1);
         ImGui::TextUnformatted(r.Name.c_str());
         ImGui::EndDragDropSource();
@@ -1222,6 +1248,7 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
 // A tile's name: centred under the icon, wrapped to two lines at the tile's width, "..." after
 // that, the full name on hover when it was cut.
 void AssetBrowserPanel::TileLabel(const std::string &text) const {
+  CE_PROFILE_FUNCTION();
   const float width = TileWidth();
   const float lineH = ImGui::GetTextLineHeight();
   const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -1265,6 +1292,7 @@ void AssetBrowserPanel::TileLabel(const std::string &text) const {
 
 // Centres the next tile in the current grid cell.
 void AssetBrowserPanel::CenterTile() const {
+  CE_PROFILE_FUNCTION();
   const float avail = ImGui::GetContentRegionAvail().x;
   if (avail > TileWidth())
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((avail - TileWidth()) * 0.5f));
@@ -1272,6 +1300,7 @@ void AssetBrowserPanel::CenterTile() const {
 
 void AssetBrowserPanel::MoveAssetTarget(
     const std::filesystem::path &targetPath) {
+  CE_PROFILE_FUNCTION();
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload *payload =
             ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
@@ -1362,6 +1391,7 @@ void AssetBrowserPanel::MoveAssetTarget(
 std::filesystem::path AssetBrowserPanel::ResolveUniqueFilePath(
     const std::filesystem::path &targetPath,
     const std::filesystem::path &fileName) {
+  CE_PROFILE_FUNCTION();
   std::filesystem::path candidate = targetPath / fileName;
   if (!std::filesystem::exists(candidate)) {
     return candidate;
