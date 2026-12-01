@@ -1996,7 +1996,8 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
       const auto &light = e.GetComponent<DirectionalLightComponent>();
       if (light.Active && !directional) { // the first one
         directional = anyLight = true;
-        lights.Directional = DirectionalLight{glm::mat3(world) * glm::vec3(0.0f, 0.0f, -1.0f), light.Color, light.Intensity};
+        lights.Directional = DirectionalLight{glm::mat3(world) * glm::vec3(0.0f, 0.0f, -1.0f), light.Color, light.Intensity,
+                                              light.CastShadows, light.ShadowStrength};
         lights.Ambient = light.AmbientColor;
       }
     }

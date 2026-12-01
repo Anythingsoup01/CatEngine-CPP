@@ -49,6 +49,7 @@ private:
   void DrawRegularFile(const bool &isDirectory, const std::filesystem::path &fileName);
 
   void DrawAtlasRegions(const AssetHandle &handle);
+  void DrawTextureMaps(const AssetHandle &handle); // a texture's maps (TextureSet), as tiles after it
 
   void MoveAssetTarget(const std::filesystem::path &targetPath);
   std::filesystem::path ResolveUniqueFilePath(const std::filesystem::path &targetPath, const std::filesystem::path &fileName);
@@ -56,6 +57,12 @@ private:
   // "Create Script": asks for a class name, then writes <Name>.h/.cpp from
   // Resources/Templates/Script.{h,cpp}.template into the current folder.
   void DrawNewScriptPopup();
+  // "Create Texture": a blank PNG (name, size, colour) here, opened to paint (Texture Editor).
+  void DrawNewTexturePopup();
+  bool m_OpenNewTexturePopup = false;
+  std::string m_NewTextureName = "NewTexture";
+  int m_NewTextureSize[2] = {2, 2}; // indices into 128..4096
+  float m_NewTextureColor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
   bool CreateScript(const std::string &className, std::string &error);
 
 private:
@@ -69,7 +76,7 @@ private:
   std::string m_RenameRequestPath; // a just-created folder starts in rename mode
   std::string m_SearchFilter;
 
-  std::unordered_set<AssetHandle> m_ExpandedAtlases;
+  std::unordered_set<AssetHandle> m_ExpandedAtlases; // (and textures showing their maps)
 
   // Saved with the panel's state (EditorLayout.yaml). At kListViewSize the contents are a list.
   float m_ThumbnailSize = 75.0f;

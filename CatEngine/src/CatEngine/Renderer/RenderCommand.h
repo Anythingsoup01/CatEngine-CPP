@@ -9,11 +9,20 @@ class RenderCommand {
 public:
   static void Init();
 
+  struct Viewport {
+    uint32_t X, Y, Width, Height;
+  };
+  // The viewport last set (here, or by binding a framebuffer), to put back after a detour.
+  static Viewport GetViewport() { return s_Viewport; }
+  static void NoteViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { s_Viewport = {x, y, w, h}; }
+
   static void SetViewport(uint32_t width, uint32_t height) {
+    s_Viewport = {0, 0, width, height};
     s_RenderAPI->SetViewport(width, height);
   }
 
   static void SetViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    s_Viewport = {x, y, w, h};
     s_RenderAPI->SetViewport(x, y, w, h);
   }
 
@@ -52,6 +61,7 @@ public:
 
 private:
   static inline Scope<RenderAPI> s_RenderAPI = nullptr;
+  static inline Viewport s_Viewport = {0, 0, 0, 0};
 };
 
 } // namespace CatEngine

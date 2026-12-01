@@ -12,6 +12,7 @@ src/CatEngine/Renderer/Renderer.cpp
 src/CatEngine/Renderer/Renderer2D.cpp
 src/CatEngine/Renderer/Mesh.cpp
 src/CatEngine/Renderer/PolyMesh.cpp
+src/CatEngine/Renderer/ImageOps.cpp
 src/CatEngine/Renderer/Material.cpp
 src/CatEngine/Renderer/Renderer3D.cpp
 src/CatEngine/Renderer/ShaderGraph.cpp
@@ -42,11 +43,13 @@ src/CatEngine/Editor/Panels/SettingsPanel.cpp
 src/CatEngine/Editor/ImGui/EditorFonts.cpp
 src/CatEngine/Editor/EditorPreferences.cpp
 src/CatEngine/Editor/ThumbnailCache.cpp
+src/CatEngine/Editor/MaterialUI.cpp
 src/CatEngine/ImGui/ImGuiBackend.cpp
 src/CatEngine/ImGui/ImGuiBuild.cpp
 src/CatEngine/ImGui/ImGuiLayer.cpp
 src/CatEngine/AssetManager/AssetPostprocessor.cpp
 src/CatEngine/AssetManager/AssetImporter.cpp
+src/CatEngine/AssetManager/TextureSet.cpp
 src/CatEngine/AssetManager/Importers/AtlasImporter.cpp
 src/CatEngine/AssetManager/Importers/ShaderImporter.cpp
 src/CatEngine/AssetManager/Importers/MeshImporter.cpp

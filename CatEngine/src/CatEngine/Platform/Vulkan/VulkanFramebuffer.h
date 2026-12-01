@@ -21,6 +21,7 @@ public:
   uint32_t GetColorAttachmentRendererID(uint32_t index = 0) const override { return index; }
   uint64_t GetColorAttachmentImGuiID(uint32_t index = 0) const override;
   const FramebufferSpecification &GetSpecification() const override { return m_Specification; }
+  void BindColorAttachmentTexture(uint32_t index, uint32_t slot) override;
 
   // For the context
   std::vector<VulkanImage> &GetColorImages() { return m_Colors; }

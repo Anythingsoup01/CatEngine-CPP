@@ -2,6 +2,8 @@
 
 #include "OpenGLFramebuffer.h"
 
+#include "CatEngine/Renderer/RenderCommand.h"
+
 #include <glad/glad.h>
 
 namespace CatEngine {
@@ -197,9 +199,22 @@ void OpenGLFramebuffer::Bind() {
   CE_PROFILE_FUNCTION();
   glBindFramebuffer(GL_FRAMEBUFFER, m_RendererID);
   glViewport(0, 0, m_Specification.Width, m_Specification.Height);
+  s_Bound = this;
+  RenderCommand::NoteViewport(0, 0, m_Specification.Width, m_Specification.Height);
 }
 
-void OpenGLFramebuffer::Unbind() { CE_PROFILE_FUNCTION(); glBindFramebuffer(GL_FRAMEBUFFER, 0); }
+void OpenGLFramebuffer::Unbind() {
+  CE_PROFILE_FUNCTION();
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  if (s_Bound == this)
+    s_Bound = nullptr;
+}
+
+void OpenGLFramebuffer::BindColorAttachmentTexture(uint32_t index, uint32_t slot) {
+  CE_PROFILE_FUNCTION();
+  if (index < m_ColorAttachments.size())
+    glBindTextureUnit(slot, m_ColorAttachments[index]);
+}
 
 void OpenGLFramebuffer::Resize(uint32_t width, uint32_t height) {
   CE_PROFILE_FUNCTION();

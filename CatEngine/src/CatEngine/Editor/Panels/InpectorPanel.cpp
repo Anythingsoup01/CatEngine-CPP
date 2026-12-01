@@ -188,6 +188,17 @@ void InspectorPanel::SetSceneContext(const Ref<Scene> &context) {
 
 void InspectorPanel::OnImGuiRender(bool &isOpen) {
   CE_PROFILE_FUNCTION();
+  // A script, shader or mesh is being edited: out of the way (not closed: it's back, where it
+  // was, when that editor's tab isn't showing). An asset picked in the Assets panel meanwhile
+  // brings it back (for its Edit button), until the editor has the keyboard again.
+  if (EditorExtensions::IsEditingFocused()) {
+    if (s_ShowForAsset && EditorExtensions::IsKeyboardCaptured())
+      s_ShowForAsset = false;
+    if (!s_ShowForAsset)
+      return;
+  } else {
+    s_ShowForAsset = false;
+  }
   const bool visible = ImGui::Begin(m_WindowName.c_str(), m_Closable ? &isOpen : nullptr);
   if (!visible) {
     ImGui::End();
@@ -315,6 +326,7 @@ void InspectorPanel::ShowSelection() {
 
 void InspectorPanel::SetAssetSelectionContext(AssetHandle handle) {
   CE_PROFILE_FUNCTION();
+  s_ShowForAsset = handle != 0;
   // The asset is what's selected now: the Hierarchy lets go of its entities (it kept showing
   // them selected, with their gizmo, while the Inspector showed the asset).
   if (auto hierarchy = PanelManager::Get().GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel"))
@@ -738,6 +750,13 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
     return;
   }
 
+  // An asset with an editor: its details scroll on their own above a fixed Edit bar (pinning the
+  // button by moving the cursor made the window's scrollbar come and go).
+  const bool editable = EditorExtensions::CanOpenAsset(asset->GetType());
+  const float editHeight = ImGui::GetFrameHeight() * 1.4f;
+  if (editable)
+    ImGui::BeginChild("##AssetDetails", ImVec2(0.0f, -(editHeight + ImGui::GetStyle().ItemSpacing.y * 2.0f)));
+
   switch (asset->GetType()) {
     case AssetType::Scene: {
       DrawSceneAsset(asset, handle);
@@ -773,11 +792,6 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
         ImGui::TextWrapped("%s", shader->GetErrors().c_str());
         ImGui::PopStyleColor();
       }
-      if (const std::string *label = EditorExtensions::GetAssetOpenerLabel(AssetType::Shader)) {
-        ImGui::Spacing();
-        if (ImGui::Button(label->c_str(), ImVec2(-FLT_MIN, 0.0f)))
-          EditorExtensions::OpenAsset(handle);
-      }
       break;
     }
     case AssetType::Material: {
@@ -790,6 +804,19 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
     }
     default:
       break;
+  }
+
+  // Edit: the asset in its editor (Shader, Material, Mesh, Texture Editor...), at the bottom.
+  if (editable) {
+    ImGui::EndChild();
+    ImGui::Separator();
+    ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Selection);
+    if (ImGui::Button("Edit", ImVec2(-FLT_MIN, editHeight)))
+      EditorExtensions::OpenAsset(handle);
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+      if (const std::string *label = EditorExtensions::GetAssetOpenerLabel(asset->GetType()))
+        ImGui::SetTooltip("%s", label->c_str());
   }
 }
 

@@ -25,6 +25,7 @@ namespace CatEngine {
 
 		virtual uint64_t GetColorAttachmentImGuiID(uint32_t index = 0) const override { return GetColorAttachmentRendererID(index); }
 		virtual const FramebufferSpecification& GetSpecification() const override { return m_Specification; }
+		virtual void BindColorAttachmentTexture(uint32_t index, uint32_t slot) override;
 	private:
 		uint32_t m_RendererID = 0;
 		FramebufferSpecification m_Specification;

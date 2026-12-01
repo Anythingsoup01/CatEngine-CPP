@@ -2,6 +2,8 @@
 
 #include "VulkanFramebuffer.h"
 
+#include "CatEngine/Renderer/RenderCommand.h"
+
 #include "VulkanContext.h"
 
 #include <cstring>
@@ -128,11 +130,28 @@ void VulkanFramebuffer::Destroy() {
 void VulkanFramebuffer::Bind() {
   CE_PROFILE_FUNCTION();
   VulkanContext::Get().BindFramebuffer(this);
+  s_Bound = this;
+  RenderCommand::NoteViewport(0, 0, m_Specification.Width, m_Specification.Height);
+}
+
+void VulkanFramebuffer::BindColorAttachmentTexture(uint32_t index, uint32_t slot) {
+  CE_PROFILE_FUNCTION();
+  if (index >= m_Colors.size() || VulkanUtils::IsIntegerFormat(m_Colors[index].Format))
+    return;
+  VulkanContext &ctx = VulkanContext::Get();
+  VulkanImage &image = m_Colors[index];
+  if (image.Layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    ctx.RecordOutsideRendering([&](VkCommandBuffer cmd) {
+      VulkanUtils::Transition(cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    });
+  ctx.BindTexture(slot, image.View, ctx.GetDefaultSampler());
 }
 
 void VulkanFramebuffer::Unbind() {
   CE_PROFILE_FUNCTION();
   VulkanContext::Get().BindFramebuffer(nullptr);
+  if (s_Bound == this)
+    s_Bound = nullptr;
 }
 
 void VulkanFramebuffer::Resize(uint32_t width, uint32_t height) {

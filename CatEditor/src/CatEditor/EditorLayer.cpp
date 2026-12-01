@@ -1368,7 +1368,7 @@ void EditorLayer::UI_StatusBar() {
 
 void EditorLayer::UI_Toolbar() {
   CE_PROFILE_FUNCTION();
-  if (m_LoadedPrefab)
+  if (m_LoadedPrefab || EditorExtensions::IsEditingFocused()) // (editing a script, shader, mesh)
     return;
 
   ImGuiWindowClass tabWindowClass;

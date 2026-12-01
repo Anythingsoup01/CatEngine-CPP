@@ -1,6 +1,8 @@
 #pragma once
 
 
+#include "CatEngine/AssetManager/Asset.h"
+
 #include <glm/glm.hpp>
 #include <imgui.h>
 
@@ -87,6 +89,9 @@ public:
   // Draws a property label and leaves the cursor where the field goes, with the next item's
   // width set to fill the row. For custom rows that should line up with the built-in ones.
   static void PropertyLabel(const std::string &label, const char *tooltip = nullptr);
+  // A texture asset slot: its thumbnail (click to pick, or drop a texture from the Assets panel),
+  // its name, and Clear. True when it changed.
+  static bool TextureSlot(const char *label, const char *tooltip, AssetHandle &handle);
 
   // ---- Colours ----
   static bool ColorEdit4(const std::string &label, glm::vec4 &values);

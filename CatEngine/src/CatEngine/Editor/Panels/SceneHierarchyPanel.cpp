@@ -2,6 +2,8 @@
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "SceneHierarchyPanel.h"
 
+#include "CatEngine/Editor/EditorExtensions.h"
+
 #include "CatEngine/Renderer/Mesh.h"
 #include "CatEngine/Core/Application.h"
 
@@ -122,6 +124,8 @@ void SceneHierarchyPanel::SetSceneContext(const Ref<Scene> &scene) {
 
 void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
   CE_PROFILE_FUNCTION();
+  if (EditorExtensions::IsEditingFocused()) // a script, shader or mesh is being edited
+    return;
   ImGui::Begin("Hierarchy", &isOpen);
   if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)) {
     // Middle-click focuses. Not the wheel: FocusWindow closes open popups, so scrolling

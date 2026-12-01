@@ -18,12 +18,18 @@ namespace CatEngine {
 //   Renderer3D::EndScene();
 //
 // Every mesh writes its entity ID too, so viewport picking works on meshes.
+//
+// Shadows: the draws are kept until EndScene, which first renders their depth as the
+// directional light sees them (a shadow map fitted around everything drawn), then draws them
+// lit, darkening what the light can't reach (filtered, so the edges are soft).
 // ---------------------------------------------------------------------------------------------
 
 struct DirectionalLight {
   glm::vec3 Direction{0.0f, -1.0f, 0.0f}; // where it shines
   glm::vec3 Color{1.0f};
   float Intensity = 1.0f;
+  bool CastShadows = true;     // (lit meshes onto lit meshes: see Renderer3D)
+  float ShadowStrength = 1.0f; // 0 none .. 1 only ambient in shadow
 };
 
 struct PointLight {
@@ -60,6 +66,7 @@ struct SurfaceMaterial {
   Ref<Texture2D> OcclusionMap;
   float OcclusionStrength = 1.0f;
   Ref<Texture2D> EmissionMap;
+  bool CastsShadow = true; // (overlays and highlights don't)
 
   static SurfaceMaterial From(const Material &material);
   static SurfaceMaterial From(const MeshMaterial &imported);
@@ -89,6 +96,8 @@ public:
     uint32_t Triangles = 0;
   };
   static void ResetStats();
+  // The shadow map's size (texels a side; 0: shadows off everywhere).
+  static void SetShadowResolution(uint32_t size);
   static Statistics GetStats();
 };
 

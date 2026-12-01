@@ -1,6 +1,8 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "AssetBrowserPanel.h"
+#include "CatEngine/Renderer/ImageOps.h"
+#include "CatEngine/AssetManager/TextureSet.h"
 
 #include "AtlasEditorPanel.h"
 #include "CatEngine/Core/System.h"
@@ -206,6 +208,7 @@ void AssetBrowserPanel::OnImGuiRender(bool &isOpen) {
   }
 
   DrawNewScriptPopup();
+  DrawNewTexturePopup();
 
   ImGui::End();
 }
@@ -389,6 +392,13 @@ void AssetBrowserPanel::DrawContents() {
       const auto &path = directoryEntry.path();
       const std::string filenameString = path.filename().string();
 
+      // A texture's maps show inside it (its expand arrow), not on their own, unless searched for.
+      if (m_SearchFilter.empty() && path.extension() == ".cattextureasset") {
+        const AssetHandle handle = Project::GetActive()->GetAssetManager()->GetAssetHandle(
+            Hash::GenerateFNVHash(std::filesystem::absolute(path).generic_string()));
+        if (handle && TextureSet::BaseOf(handle))
+          continue;
+      }
       ImGui::PushID(filenameString.c_str());
       if (!ListView())
         CenterTile();
@@ -409,10 +419,13 @@ void AssetBrowserPanel::DrawContents() {
         itemHovered |= ImGui::IsItemHovered();
 
         if (!ListView() && m_ExpandedAtlases.contains(handle)) {
-          ImGui::NextColumn();          // leave the atlas's cell
-          DrawAtlasRegions(handle);     // each region ends with its own NextColumn()
+          ImGui::NextColumn();          // leave the atlas's (texture's) cell
+          if (Project::GetActive()->GetEditorAssetManager()->GetAssetType(handle) == AssetType::Texture2D)
+            DrawTextureMaps(handle);    // each map ends with its own NextColumn()
+          else
+            DrawAtlasRegions(handle);   // each region ends with its own NextColumn()
           ImGui::PopID();
-          continue;                     // the last region already advanced the column
+          continue;                     // the last one already advanced the column
         }
       } else {
         DrawRegularFile(directoryEntry.is_directory(), path.filename().generic_string());
@@ -510,6 +523,13 @@ void AssetBrowserPanel::DrawBackgroundContextMenu() {
     }
 
     ImGui::Separator();
+
+    if (ImGui::MenuItem("Create Texture...")) {
+      m_OpenNewTexturePopup = true;
+      m_NewTextureName = "NewTexture";
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("A blank PNG to paint (in the Texture Editor) or load an image into");
 
     if (ImGui::MenuItem("Create Texture Atlas")) {
       CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
@@ -684,6 +704,54 @@ void AssetBrowserPanel::DrawNewScriptPopup() {
   ImGui::EndPopup();
 }
 
+void AssetBrowserPanel::DrawNewTexturePopup() {
+  CE_PROFILE_FUNCTION();
+  if (m_OpenNewTexturePopup) {
+    ImGui::OpenPopup("New Texture");
+    m_OpenNewTexturePopup = false;
+  }
+  ImGui::SetNextWindowSize(ImVec2(340.0f, 0.0f), ImGuiCond_Appearing);
+  if (!ImGui::BeginPopupModal("New Texture", nullptr, ImGuiWindowFlags_NoResize))
+    return;
+  static const char *kSizes[] = {"128", "256", "512", "1024", "2048", "4096"};
+  ImGui::TextUnformatted("Name");
+  if (ImGui::IsWindowAppearing())
+    ImGui::SetKeyboardFocusHere();
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  const bool enter = ImGui::InputText("##TextureName", &m_NewTextureName, ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::Combo("##Width", &m_NewTextureSize[0], kSizes, 6);
+  ImGui::SameLine();
+  ImGui::TextUnformatted("x");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::Combo("##Height", &m_NewTextureSize[1], kSizes, 6);
+  ImGui::ColorEdit4("Colour", m_NewTextureColor, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+  ImGui::TextDisabled("Creates %s.png here", m_NewTextureName.c_str());
+  ImGui::Spacing();
+  const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+  if ((ImGui::Button("Create", ImVec2(width, 0.0f)) || enter) && !m_NewTextureName.empty()) {
+    std::filesystem::path path = m_CurrentDirectory / (m_NewTextureName + ".png");
+    for (int i = 1; std::filesystem::exists(path); ++i)
+      path = m_CurrentDirectory / (m_NewTextureName + "_" + std::to_string(i) + ".png");
+    auto byte = [](float v) { return (uint8_t)std::clamp((int)std::lround(v * 255.0f), 0, 255); };
+    const ImageOps::Image image = ImageOps::Image::Make(128u << m_NewTextureSize[0], 128u << m_NewTextureSize[1],
+                                                        {byte(m_NewTextureColor[0]), byte(m_NewTextureColor[1]),
+                                                         byte(m_NewTextureColor[2]), byte(m_NewTextureColor[3])});
+    if (ImageOps::SavePNG(path, image)) {
+      if (AssetHandle texture = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(path))
+        EditorExtensions::OpenAsset(texture); // (the Texture Editor, painting: it's blank)
+    } else {
+      CE_API_ERROR("Couldn't write '{}'", path.generic_string());
+    }
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", ImVec2(width, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+
 void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesystem::path &entryPath) {
   CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
@@ -737,7 +805,8 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
   ImGuiChildFlags flags = listView ? ImGuiChildFlags_AutoResizeY
                                    : ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AutoResizeX;
   if (ImGui::BeginChild(handle, ImVec2(0, 0), flags)) {
-    const bool hasRegions = !listView && atlas && atlas->GetRegionCount() > 0;
+    const bool hasMaps = !listView && asset->GetType() == AssetType::Texture2D && TextureSet::Find(handle).HasMaps();
+    const bool hasRegions = !listView && ((atlas && atlas->GetRegionCount() > 0) || hasMaps);
     const float expandW = hasRegions ? 22.0f : 0.0f;      // width of the expand strip
     const float iconSide = m_ThumbnailSize - expandW;     // atlas icon is a smaller square
     const ImVec2 iconSize = hasRegions ? ImVec2(iconSide, iconSide)
@@ -791,18 +860,13 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       dl->AddText(ImVec2(min.x + 8, min.y + 6), IM_COL32(255, 255, 255, 255), label.c_str());
     }
 
-    if (ImGui::IsItemHovered() &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-      Ref<InspectorPanel> inspector =
-          PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
-      inspector->SetAssetSelectionContext(handle);
-      if (asset->GetType() == AssetType::Scene ||
-          asset->GetType() == AssetType::Prefab) {
-        Application::Get().OpenSceneFromHandle(handle);
-      } else {
-        EditorExtensions::OpenAsset(handle); // whatever module edits this type
-      }
-    }
+    // A click shows it in the Inspector (whose Edit button opens its editor); a double-click
+    // opens a scene or prefab. A stray double-click never opens an editor.
+    if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left))
+      PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->SetAssetSelectionContext(handle);
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+        (asset->GetType() == AssetType::Scene || asset->GetType() == AssetType::Prefab))
+      Application::Get().OpenSceneFromHandle(handle);
 
     if (ImGui::BeginDragDropSource()) {
       UUID assetHandle = handle;
@@ -849,6 +913,20 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
           atlasCreated = true;
           ImGui::CloseCurrentPopup();
         }
+        if (ImGui::MenuItem("Create Material")) {
+          // <Texture>_Material wearing it, with its maps (TextureSet) in their slots, beside the
+          // texture (its asset, which is the tile: its image may be in another folder).
+          const auto dir = std::filesystem::absolute(Project::GetAssetDirectory() / metaData.FilePath).parent_path();
+          if (AssetHandle made = CreateNewMaterial(dir, metaData.AssetName + "_Material"))
+            if (Ref<Material> material = AssetManager::GetAsset<Material>(made)) {
+              TextureSet::ApplyTo(*material, handle, 0);
+              assetManager->MarkDirty(made);
+              assetManager->SaveAsset(made);
+            }
+          ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+          ImGui::SetTooltip("A material using this texture and its maps (made in the Texture Editor)");
       }
 
       if (asset->GetType() == AssetType::TextureAtlas) {
@@ -880,7 +958,8 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
         else      m_ExpandedAtlases.insert(handle);
       }
       if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(open ? "Hide regions" : "Show regions");
+        ImGui::SetTooltip(hasMaps ? (open ? "Hide its maps" : "Show its maps (normal, metallic / roughness...)")
+                                  : (open ? "Hide regions" : "Show regions"));
     }
 
     if (triggerRename) {
@@ -1038,7 +1117,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
       if (isDirectory)
         NavigateTo(fullPath);
       else
-        EditorExtensions::OpenFile(fullPath); // a module's editor (Sources), else the desktop's app
+        EditorExtensions::OpenFile(fullPath); // (not an asset: no Inspector) a module's editor, else the desktop's app
     }
 
     if (isDirectory) {
@@ -1203,6 +1282,20 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
 
   }
   ImGui::EndChild();
+}
+
+// A texture's maps, each a tile after it (as an atlas's regions).
+void AssetBrowserPanel::DrawTextureMaps(const AssetHandle &handle) {
+  CE_PROFILE_FUNCTION();
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  for (const auto &[name, map] : TextureSet::Find(handle).Maps()) {
+    ImGui::PushID((int)(uint64_t)map);
+    CenterTile();
+    const std::filesystem::path assetFile = std::filesystem::absolute(Project::GetAssetDirectory() / am->GetMetaData(map).FilePath);
+    DrawAsset(map, assetFile);
+    ImGui::PopID();
+    ImGui::NextColumn();
+  }
 }
 
 void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {

@@ -178,6 +178,8 @@ layout(std140, binding = 4) uniform Lighting {
   vec4 u_LightColor;
   ivec4 u_LightCounts;   // x: point lights
   PointLight u_PointLights[16];
+  mat4 u_ShadowMatrix;   // world -> the shadow map
+  vec4 u_ShadowParams;   // x 1 if there are shadows, y texel size, z strength, w depth bias
 };
 )";
   src += kSurfaceInput;
@@ -201,6 +203,28 @@ vec3 CE_ApplyNormalMap(vec3 N, vec3 p, vec2 uv) {
   mapped.xy *= u_NormalStrength;
   vec3 result = mat3(T * invmax, B * invmax, N) * mapped;
   return dot(result, result) > 1e-12 ? normalize(result) : N;
+}
+
+// How much of the directional light reaches p (1 lit .. 0 shadowed): the shadow map (unit 5,
+// depth packed in RGB8), 3 x 3 samples blended so edges are soft.
+float CE_DirectionalShadow(vec3 p, vec3 N, vec3 L) {
+  if (u_ShadowParams.x < 0.5)
+    return 1.0;
+  float NdotL = clamp(dot(N, L), 0.0, 1.0);
+  vec4 clip = u_ShadowMatrix * vec4(p, 1.0);
+  vec3 coord = clip.xyz / clip.w * 0.5 + 0.5;
+  if (coord.x <= 0.0 || coord.x >= 1.0 || coord.y <= 0.0 || coord.y >= 1.0 || coord.z >= 1.0)
+    return 1.0;
+  // A little nearer the light (more where it grazes the surface): no self-shadowing acne.
+  float bias = u_ShadowParams.w * (1.0 + 3.0 * (1.0 - NdotL));
+  float lit = 0.0;
+  for (int y = -1; y <= 1; ++y)
+    for (int x = -1; x <= 1; ++x) {
+      vec4 encoded = texture(u_Textures[5], coord.xy + vec2(x, y) * u_ShadowParams.y);
+      float depth = dot(encoded.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+      lit += coord.z - bias <= depth ? 1.0 : 0.0;
+    }
+  return mix(1.0, lit / 9.0, u_ShadowParams.z);
 }
 
 vec4 Surface(SurfaceInput IN);
@@ -254,7 +278,8 @@ vec3 CE_Shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 spe
   vec3 environment = mix(ground, sky, smoothstep(-0.25, 0.35, R.y));
   color += environment * specularColor * occlusion;
   if (u_LightDirection.w > 0.5)
-    color += CE_Shade(N, V, normalize(-u_LightDirection.xyz), u_LightColor.rgb, diffuseColor, specularColor, shininess);
+    color += CE_Shade(N, V, normalize(-u_LightDirection.xyz), u_LightColor.rgb, diffuseColor, specularColor, shininess) *
+             CE_DirectionalShadow(v_WorldPosition, normalize(v_Normal), normalize(-u_LightDirection.xyz));
   for (int i = 0; i < u_LightCounts.x && i < 16; ++i) {
     vec3 toLight = u_PointLights[i].PositionRange.xyz - v_WorldPosition;
     float distance = length(toLight);

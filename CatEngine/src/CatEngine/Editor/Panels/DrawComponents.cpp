@@ -1821,6 +1821,12 @@ bool DrawDirectionalLightComponent(Entity selection) {
     edited |= ImGuiDraw::ColorEdit3("Ambient", component.AmbientColor);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
       ImGui::SetTooltip("Light everything gets, whichever way it faces");
+    edited |= ImGuiDraw::CheckBox("Cast Shadows", component.CastShadows);
+    if (component.CastShadows) {
+      edited |= ImGuiDraw::Vec1("Shadow Strength", component.ShadowStrength, 0.01f, 0.0f, 1.0f);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("How dark shadows are: 1 leaves only the ambient light, 0 none");
+    }
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Directional Light");

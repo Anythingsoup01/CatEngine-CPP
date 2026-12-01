@@ -62,7 +62,16 @@ public:
 
   virtual const FramebufferSpecification &GetSpecification() const = 0;
 
+  // A colour attachment as a texture in `slot` (what it last rendered; a shadow map, say).
+  virtual void BindColorAttachmentTexture(uint32_t index, uint32_t slot) = 0;
+
+  // The framebuffer drawing goes to now (null: the window).
+  static Framebuffer *GetBound() { return s_Bound; }
+
   static Ref<Framebuffer> Create(const FramebufferSpecification &spec);
+
+protected:
+  static inline Framebuffer *s_Bound = nullptr; // (set by the platforms' Bind / Unbind)
 };
 
 } // namespace CatEngine

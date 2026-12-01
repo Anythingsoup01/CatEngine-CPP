@@ -433,6 +433,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "Color" << YAML::Value << light.Color;
     out << YAML::Key << "Intensity" << YAML::Value << light.Intensity;
     out << YAML::Key << "AmbientColor" << YAML::Value << light.AmbientColor;
+    out << YAML::Key << "CastShadows" << YAML::Value << light.CastShadows;
+    out << YAML::Key << "ShadowStrength" << YAML::Value << light.ShadowStrength;
     out << YAML::Key << "PrefabDirty" << YAML::Value << light.PrefabDirty;
     if (s_ClearEditFlags) light.EditDirty = false;
     out << YAML::EndMap;
@@ -1109,6 +1111,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     light.Color = node["Color"].as<glm::vec3>(glm::vec3(1.0f));
     light.Intensity = node["Intensity"].as<float>(1.0f);
     light.AmbientColor = node["AmbientColor"].as<glm::vec3>(light.AmbientColor);
+    light.CastShadows = node["CastShadows"].as<bool>(true);
+    light.ShadowStrength = node["ShadowStrength"].as<float>(1.0f);
     light.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
 

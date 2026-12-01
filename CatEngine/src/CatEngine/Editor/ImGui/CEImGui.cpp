@@ -1,5 +1,9 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "CEImGui.h"
+#include <charconv>
+#include "CatEngine/Project/Project.h"
+#include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/Renderer/Texture.h"
 
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -419,5 +423,83 @@ bool ImGuiDraw::CloseButton(const char *id, float size) {
   dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), col, 1.6f);
   return clicked;
 }
+
+bool ImGuiDraw::TextureSlot(const char *label, const char *tooltip, AssetHandle &handle) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  bool changed = false;
+  ImGui::PushID(label);
+  ImGuiDraw::PropertyLabel(label, tooltip);
+  const bool valid = handle && am->IsAssetHandleValid(handle) && am->GetAssetType(handle) == AssetType::Texture2D;
+  Ref<Texture2D> texture = valid ? AssetManager::GetAsset<Texture2D>(handle) : nullptr;
+  const float side = ImGui::GetFrameHeight() * 1.6f;
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1.0f, 1.0f));
+  bool open;
+  if (texture)
+    open = ImGui::ImageButton("##Thumb", (ImTextureID)(uint64_t)texture->GetImGuiTextureID(), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0));
+  else
+    open = ImGui::Button("##Thumb", ImVec2(side + 2.0f, side + 2.0f));
+  ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
+  if (open)
+    ImGui::OpenPopup("##PickMap");
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Click to pick a texture, or drop one from the Assets panel");
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(p->Data);
+      size_t len = (size_t)p->DataSize;
+      if (len > 0 && raw[len - 1] == '\0')
+        --len;
+      uint64_t parsed = 0;
+      if (std::from_chars(raw, raw + len, parsed).ec == std::errc() && am->IsAssetHandleValid(parsed) &&
+          am->GetAssetType(parsed) == AssetType::Texture2D) {
+        handle = parsed;
+        changed = true;
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  ImGui::AlignTextToFramePadding();
+  if (valid)
+    ImGui::TextUnformatted(am->GetMetaData(handle).AssetName.c_str());
+  else
+    ImGui::TextDisabled(handle ? "Missing" : "None");
+  if (handle) {
+    if (ImGui::SmallButton("Clear")) {
+      handle = 0;
+      changed = true;
+    }
+  }
+  ImGui::EndGroup();
+
+  if (ImGui::BeginPopup("##PickMap")) {
+    if (ImGui::Selectable("None", handle == 0)) {
+      handle = 0;
+      changed = true;
+    }
+    std::vector<std::pair<std::string, AssetHandle>> textures;
+    for (const auto &[h, meta] : am->GetAssetRegistry())
+      if (meta.Type == AssetType::Texture2D)
+        textures.emplace_back(meta.AssetName, h);
+    std::sort(textures.begin(), textures.end());
+    if (!textures.empty())
+      ImGui::Separator();
+    for (const auto &[name, h] : textures) {
+      ImGui::PushID((int)(uint64_t)h);
+      if (ImGui::Selectable(name.c_str(), handle == h)) {
+        handle = h;
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
 
 } // namespace CatEngine

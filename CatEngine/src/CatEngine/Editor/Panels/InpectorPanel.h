@@ -82,5 +82,7 @@ private:
   bool m_DebugView = false; // private script fields and engine internals
 
   static inline std::vector<InspectorPanel *> s_Inspectors;
+
+  static inline bool s_ShowForAsset = false; // (shown over an editor: an asset was just picked)
 };
 }

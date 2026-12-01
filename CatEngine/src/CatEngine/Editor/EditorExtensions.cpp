@@ -21,6 +21,7 @@ struct Registry {
   std::vector<EditorExtensions::FileOpener> FileOpeners;
   std::vector<EditorExtensions::SettingsPage> SettingsPages;
   std::vector<std::function<bool()>> KeyboardCaptures;
+  std::vector<std::function<bool()>> EditingFocus;
   std::string Owner; // the module registering right now (for messages)
 };
 
@@ -112,6 +113,17 @@ bool EditorExtensions::IsKeyboardCaptured() {
   return false;
 }
 
+void EditorExtensions::RegisterEditingFocus(std::function<bool()> focused) {
+  Get().EditingFocus.push_back(std::move(focused));
+}
+
+bool EditorExtensions::IsEditingFocused() {
+  for (const auto &focused : Get().EditingFocus)
+    if (focused())
+      return true;
+  return false;
+}
+
 void EditorExtensions::SetCurrentOwner(const std::string &module) { Get().Owner = module; }
 
 void EditorExtensions::Clear() {
@@ -121,6 +133,7 @@ void EditorExtensions::Clear() {
   r.FileOpeners.clear();
   r.SettingsPages.clear();
   r.KeyboardCaptures.clear();
+  r.EditingFocus.clear();
 }
 
 } // namespace CatEngine

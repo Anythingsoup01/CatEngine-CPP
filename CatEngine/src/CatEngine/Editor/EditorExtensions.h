@@ -11,11 +11,13 @@ namespace CatEngine {
 // ---------------------------------------------------------------------------------------------
 // EditorExtensions: where modules hook into the editor, so the core never names a module.
 //
-//   Asset openers   "double-click a Shader asset" -> the Shader Editor
+//   Asset openers   "Edit a Shader asset"         -> the Shader Editor (the Inspector's Edit button)
 //   File openers    "double-click a .cpp"         -> the Sources panel (else the desktop's app)
 //   Settings pages  extra pages in Edit > Settings (the Code Editor's, the language servers')
 //   Keyboard        "a text editor has the keyboard": the editor's own shortcuts (Ctrl+S
 //                   saving the scene) step aside
+//   Editing focus   "a script / shader / mesh is being edited": the scene's panels (the
+//                   Inspector, the Hierarchy, the play toolbar) step aside
 //
 // Register from EngineModule::OnLoad. Everything is cleared when the modules unload.
 // ---------------------------------------------------------------------------------------------
@@ -56,6 +58,13 @@ public:
   // True while the module's text editing has the keyboard.
   static void RegisterKeyboardCapture(std::function<bool()> captured);
   static bool IsKeyboardCaptured();
+
+  // ---- Editing focus ----
+  // True while the module's editor is the one being worked in (its tab is showing): the
+  // Inspector, Hierarchy and play toolbar aren't drawn then (not closed), and their space goes
+  // to the rest of the layout until they return.
+  static void RegisterEditingFocus(std::function<bool()> focused);
+  static bool IsEditingFocused();
 
   // ---- Bookkeeping (ModuleManager) ----
   static void SetCurrentOwner(const std::string &module);

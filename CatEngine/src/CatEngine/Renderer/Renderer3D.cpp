@@ -2,9 +2,12 @@
 
 #include "Renderer3D.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
 #include "CatEngine/Renderer/RenderCommand.h"
+#include "CatEngine/Renderer/Framebuffer.h"
 #include "CatEngine/Renderer/Renderer2D.h"
 #include "CatEngine/Renderer/Shader.h"
 #include "CatEngine/Renderer/UniformBuffer.h"
@@ -49,8 +52,56 @@ struct LightingData {
   glm::vec4 LightColor;
   glm::ivec4 LightCounts;
   PointLightData PointLights[LightEnvironment::kMaxPointLights];
+  glm::mat4 ShadowMatrix;  // world -> the shadow map's clip space
+  glm::vec4 ShadowParams;  // x 1 if there are shadows, y texel size (uv), z strength, w depth bias
 };
-static_assert(sizeof(LightingData) == 80 + 32 * LightEnvironment::kMaxPointLights);
+static_assert(sizeof(LightingData) == 80 + 32 * LightEnvironment::kMaxPointLights + 80);
+
+// The shadow pass: depth as the light sees it, packed into RGBA8 (so any backend can render and
+// sample it like a colour target).
+const char *kShadowVertex = R"(#version 450 core
+layout(location = 0) in vec3 a_Position;
+layout(location = 1) in vec3 a_Normal;
+layout(location = 2) in vec2 a_TexCoord;
+layout(std140, binding = 0) uniform Camera { mat4 u_ViewProjection; };
+layout(std140, binding = 3) uniform Object {
+  mat4 u_Model;
+  mat4 u_NormalMatrix;
+  vec4 u_Color;
+  vec4 u_Emission;
+  vec4 u_TilingOffset;
+  int u_EntityID;
+  float u_Roughness;
+  float u_Metallic;
+  float u_NormalStrength;
+  vec4 u_MapParams;
+};
+layout(location = 0) out float v_Depth;
+void main() {
+  gl_Position = u_ViewProjection * (u_Model * vec4(a_Position, 1.0));
+  v_Depth = gl_Position.z * 0.5 + 0.5; // (orthographic: w is 1)
+}
+)";
+const char *kShadowFragment = R"(#version 450 core
+layout(location = 0) in float v_Depth;
+layout(location = 0) out vec4 o_Color;
+void main() {
+  // 24 bits over RGB; alpha stays 1 (blending is on, and would mix it with what's there).
+  float d = clamp(v_Depth, 0.0, 1.0);
+  vec3 enc = fract(vec3(1.0, 255.0, 65025.0) * d);
+  enc -= enc.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
+  o_Color = vec4(enc, 1.0);
+}
+)";
+
+// A draw kept until EndScene (for the shadow pass first).
+struct QueuedDraw {
+  glm::mat4 Transform, Normal;
+  Ref<Mesh> Geometry;
+  uint32_t SubMesh;
+  SurfaceMaterial Surface;
+  int EntityID;
+};
 
 struct Renderer3DData {
   Ref<Shader> MeshShader;
@@ -61,6 +112,17 @@ struct Renderer3DData {
   Ref<UniformBuffer> ObjectBuffer;  // binding 3
   Ref<UniformBuffer> LightingBuffer; // binding 4
   bool InScene = false;
+
+  // This scene's draws and lights (drawn at EndScene).
+  std::vector<QueuedDraw> Queue;
+  CameraData Camera{};
+  LightingData Lighting{};
+  bool Shadows = false;
+  float ShadowStrength = 1.0f;
+  // The shadow map (texture unit 5).
+  Ref<Shader> ShadowShader;
+  Ref<Framebuffer> ShadowMap;
+  uint32_t ShadowResolution = 2048;
   Renderer3D::Statistics Stats;
 };
 
@@ -100,6 +162,20 @@ void Renderer3D::Init() {
   s_Data->GlobalsBuffer = UniformBuffer::Create(sizeof(GlobalsData), 1);
   s_Data->ObjectBuffer = UniformBuffer::Create(sizeof(ObjectData), 3);
   s_Data->LightingBuffer = UniformBuffer::Create(sizeof(LightingData), 4);
+
+  s_Data->ShadowShader = Shader::CreateFromSource("ShadowShader", kShadowVertex, kShadowFragment);
+  if (!s_Data->ShadowShader || !s_Data->ShadowShader->IsValid()) {
+    CE_API_ERROR("The shadow shader didn't compile (shadows are off):\n{}",
+                 s_Data->ShadowShader ? s_Data->ShadowShader->GetCompileLog() : std::string("(no shader)"));
+    s_Data->ShadowShader = nullptr;
+  }
+}
+
+void Renderer3D::SetShadowResolution(uint32_t size) {
+  if (!s_Data || s_Data->ShadowResolution == size)
+    return;
+  s_Data->ShadowResolution = size;
+  s_Data->ShadowMap = nullptr; // remade at the next scene with shadows
 }
 
 void Renderer3D::Shutdown() {
@@ -116,12 +192,14 @@ void Renderer3D::BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &ca
     return;
   s_Data->InScene = true;
 
-  CameraData camera{viewProjection};
-  s_Data->CameraBuffer->SetData(&camera, sizeof(camera));
+  s_Data->Queue.clear();
+  s_Data->Camera = CameraData{viewProjection};
+  s_Data->CameraBuffer->SetData(&s_Data->Camera, sizeof(CameraData));
   GlobalsData globals{Renderer2D::GetTime(), {}};
   s_Data->GlobalsBuffer->SetData(&globals, sizeof(globals));
 
-  LightingData lighting{};
+  LightingData &lighting = s_Data->Lighting;
+  lighting = {};
   lighting.CameraPosition = glm::vec4(cameraPosition, 1.0f);
   lighting.Ambient = glm::vec4(lights.Ambient, 1.0f);
   if (lights.Directional) {
@@ -129,17 +207,15 @@ void Renderer3D::BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &ca
     lighting.LightDirection = glm::vec4(len > 1e-6f ? lights.Directional->Direction / len : glm::vec3(0, -1, 0), 1.0f);
     lighting.LightColor = glm::vec4(lights.Directional->Color * lights.Directional->Intensity, 1.0f);
   }
+  s_Data->Shadows = lights.Directional && lights.Directional->CastShadows && lights.Directional->ShadowStrength > 0.0f &&
+                    lights.Directional->Intensity > 0.0f && s_Data->ShadowShader && s_Data->ShadowResolution > 0;
+  s_Data->ShadowStrength = lights.Directional ? glm::clamp(lights.Directional->ShadowStrength, 0.0f, 1.0f) : 0.0f;
   const uint32_t points = std::min<uint32_t>((uint32_t)lights.PointLights.size(), LightEnvironment::kMaxPointLights);
   lighting.LightCounts.x = (int)points;
   for (uint32_t i = 0; i < points; ++i) {
     const PointLight &p = lights.PointLights[i];
     lighting.PointLights[i] = {glm::vec4(p.Position, p.Range), glm::vec4(p.Color * p.Intensity, 1.0f)};
   }
-  s_Data->LightingBuffer->SetData(&lighting, sizeof(lighting));
-
-  RenderCommand::ClearDepth();
-  RenderCommand::SetDepthTest(true);
-  RenderCommand::SetDepthWrite(true);
 }
 
 SurfaceMaterial SurfaceMaterial::From(const Material &material) {
@@ -188,6 +264,11 @@ SurfaceMaterial SurfaceMaterial::From(const MeshMaterial &imported) {
 
 namespace {
 
+void Queue(const glm::mat4 &transform, const glm::mat4 &normal, const Ref<Mesh> &mesh, uint32_t index,
+           const SurfaceMaterial &surface, int entityID) {
+  s_Data->Queue.push_back({transform, normal, mesh, index, surface, entityID});
+}
+
 void DrawSubMesh(const glm::mat4 &transform, const glm::mat4 &normal, Mesh &mesh, uint32_t index,
                  const SurfaceMaterial &surface, int entityID) {
   const Ref<VertexArray> &array = mesh.GetVertexArray(index);
@@ -212,6 +293,7 @@ void DrawSubMesh(const glm::mat4 &transform, const glm::mat4 &normal, Mesh &mesh
   (surface.MetallicRoughnessMap ? surface.MetallicRoughnessMap : s_Data->WhiteTexture)->Bind(2);
   (surface.OcclusionMap ? surface.OcclusionMap : s_Data->WhiteTexture)->Bind(3);
   (surface.EmissionMap ? surface.EmissionMap : s_Data->WhiteTexture)->Bind(4);
+  // (5: the shadow map, bound for the whole pass)
   const Ref<Shader> &program = surface.Program && surface.Program->IsValid() ? surface.Program : s_Data->MeshShader;
   program->Bind();
   array->Bind();
@@ -238,7 +320,7 @@ void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, con
     const SurfaceMaterial surface = i < materials.size() && materials[i]
                                         ? SurfaceMaterial::From(*materials[i])
                                         : SurfaceMaterial::From(mesh->GetMaterials()[submeshes[i].MaterialIndex]);
-    DrawSubMesh(transform, normal, *mesh, i, surface, entityID);
+    Queue(transform, normal, mesh, i, surface, entityID);
   }
 }
 
@@ -248,7 +330,7 @@ void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, con
     return;
   const glm::mat4 normal = glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform))));
   for (uint32_t i = 0; i < (uint32_t)mesh->GetSubMeshes().size(); ++i)
-    DrawSubMesh(transform, normal, *mesh, i, surface, entityID);
+    Queue(transform, normal, mesh, i, surface, entityID);
 }
 
 void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const std::vector<SurfaceMaterial> &surfaces,
@@ -259,16 +341,122 @@ void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, con
   const glm::mat4 normal = glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform))));
   const auto &submeshes = mesh->GetSubMeshes();
   for (uint32_t i = 0; i < (uint32_t)submeshes.size(); ++i)
-    DrawSubMesh(transform, normal, *mesh, i,
+    Queue(transform, normal, mesh, i,
                 i < surfaces.size() ? surfaces[i] : SurfaceMaterial::From(mesh->GetMaterials()[submeshes[i].MaterialIndex]),
                 entityID);
 }
+
+namespace {
+
+// The light's view of everything drawn: an orthographic box around their bounds, facing along
+// the light. Fills ShadowMatrix (world -> shadow clip). False if there's nothing to shadow.
+bool FitShadow(const glm::vec3 &direction, glm::mat4 &matrix, float &depthRange) {
+  glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
+  for (const QueuedDraw &d : s_Data->Queue) {
+    const glm::vec3 a = d.Geometry->GetBoundsMin(), b = d.Geometry->GetBoundsMax();
+    for (int c = 0; c < 8; ++c) {
+      const glm::vec3 p = glm::vec3(d.Transform * glm::vec4(c & 1 ? b.x : a.x, c & 2 ? b.y : a.y, c & 4 ? b.z : a.z, 1.0f));
+      lo = glm::min(lo, p);
+      hi = glm::max(hi, p);
+    }
+  }
+  if (lo.x > hi.x)
+    return false;
+  const glm::vec3 center = (lo + hi) * 0.5f;
+  const float radius = std::max(glm::length(hi - lo) * 0.5f, 0.01f);
+  const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
+  const glm::mat4 view = glm::lookAt(center - direction * radius * 2.0f, center, up);
+  // The box in light space, snapped to whole texels (so moving the camera doesn't shimmer them).
+  glm::vec3 llo(std::numeric_limits<float>::max()), lhi(-std::numeric_limits<float>::max());
+  for (int c = 0; c < 8; ++c) {
+    const glm::vec3 p = glm::vec3(view * glm::vec4(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 1.0f));
+    llo = glm::min(llo, p);
+    lhi = glm::max(lhi, p);
+  }
+  const float size = std::max(lhi.x - llo.x, lhi.y - llo.y) * 1.02f + 1e-3f;
+  const float texel = size / (float)s_Data->ShadowResolution;
+  glm::vec2 mid = glm::floor(glm::vec2(llo.x + lhi.x, llo.y + lhi.y) * 0.5f / texel) * texel;
+  const glm::mat4 projection = glm::ortho(mid.x - size * 0.5f, mid.x + size * 0.5f, mid.y - size * 0.5f,
+                                          mid.y + size * 0.5f, -lhi.z - 0.01f, -llo.z + 0.01f);
+  matrix = projection * view;
+  depthRange = (lhi.z - llo.z) + 0.02f;
+  s_Data->Lighting.ShadowParams.y = 1.0f / (float)s_Data->ShadowResolution;
+  s_Data->Lighting.ShadowParams.w = texel * 1.5f / depthRange; // about a texel and a half, in depth
+  return true;
+}
+
+void ShadowPass() {
+  CE_PROFILE_FUNCTION();
+  glm::mat4 matrix;
+  float depthRange = 1.0f;
+  if (!FitShadow(glm::vec3(s_Data->Lighting.LightDirection), matrix, depthRange))
+    return;
+  const uint32_t size = s_Data->ShadowResolution;
+  if (!s_Data->ShadowMap || s_Data->ShadowMap->GetSpecification().Width != size) {
+    FramebufferSpecification spec;
+    spec.Width = spec.Height = size;
+    spec.Attachments = {FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::Depth};
+    s_Data->ShadowMap = Framebuffer::Create(spec);
+  }
+  // Wherever the scene was drawing, it carries on there after.
+  Framebuffer *target = Framebuffer::GetBound();
+  const RenderCommand::Viewport viewport = RenderCommand::GetViewport();
+  s_Data->WhiteTexture->Bind(5); // (the map isn't sampled while it's drawn into)
+
+  s_Data->ShadowMap->Bind();
+  RenderCommand::Clear(glm::vec4(1.0f)); // farthest
+  RenderCommand::ClearDepth();
+  RenderCommand::SetDepthTest(true);
+  RenderCommand::SetDepthWrite(true);
+  CameraData light{matrix};
+  s_Data->CameraBuffer->SetData(&light, sizeof(light));
+  s_Data->ShadowShader->Bind();
+  for (const QueuedDraw &d : s_Data->Queue) {
+    // Unlit surfaces (custom Unlit Mesh shaders) neither cast nor receive.
+    const Ref<VertexArray> &array = d.Geometry->GetVertexArray(d.SubMesh);
+    if (!array || !d.Surface.CastsShadow)
+      continue;
+    ObjectData object{};
+    object.Model = d.Transform;
+    s_Data->ObjectBuffer->SetData(&object, sizeof(object));
+    array->Bind();
+    RenderCommand::DrawIndexed(array, d.Geometry->GetSubMeshes()[d.SubMesh].IndexCount);
+  }
+
+  if (target)
+    target->Bind();
+  else
+    s_Data->ShadowMap->Unbind();
+  RenderCommand::SetViewport(viewport.X, viewport.Y, viewport.Width, viewport.Height);
+  s_Data->CameraBuffer->SetData(&s_Data->Camera, sizeof(CameraData));
+  s_Data->ShadowMap->BindColorAttachmentTexture(0, 5);
+  s_Data->Lighting.ShadowMatrix = matrix;
+  s_Data->Lighting.ShadowParams.x = 1.0f;
+  s_Data->Lighting.ShadowParams.z = s_Data->ShadowStrength;
+}
+
+} // namespace
 
 void Renderer3D::EndScene() {
   CE_PROFILE_FUNCTION();
   if (!s_Data || !s_Data->InScene)
     return;
   s_Data->InScene = false;
+
+  s_Data->Lighting.ShadowParams = glm::vec4(0.0f);
+  if (s_Data->Shadows && !s_Data->Queue.empty())
+    ShadowPass();
+  else
+    s_Data->WhiteTexture->Bind(5);
+  s_Data->LightingBuffer->SetData(&s_Data->Lighting, sizeof(LightingData));
+
+  RenderCommand::ClearDepth();
+  RenderCommand::SetDepthTest(true);
+  RenderCommand::SetDepthWrite(true);
+  for (const QueuedDraw &d : s_Data->Queue)
+    DrawSubMesh(d.Transform, d.Normal, *d.Geometry, d.SubMesh, d.Surface, d.EntityID);
+  s_Data->Queue.clear();
+  s_Data->WhiteTexture->Bind(5); // (so the map is free to be drawn into next time)
   // Back to what the 2D pass expects: no depth test (sprites draw in order, over the meshes).
   RenderCommand::SetDepthTest(false);
 }
