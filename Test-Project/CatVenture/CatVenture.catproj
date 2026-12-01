@@ -13,6 +13,7 @@ Project:
     Height: 720
     Fullscreen: false
     VSync: true
+    BuildDirectory: /home/anyth/Doge/Dev/CatEngine/Test-Project/Build
   Scenes:
     StartScene: 10602331986987189321
     PlayFromStartScene: true
@@ -48,7 +49,7 @@ Project:
   SceneCameras:
     - AssetHandle: 10602331986987189321
       FocalPoint: [0.0527744293, -0.0144209862, 0.506271362]
-      Distance: 17.968729
+      Distance: 10.7516212
       Pitch: 0.38169983
       Yaw: -1.59628344
       View3D: true

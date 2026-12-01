@@ -12,8 +12,6 @@ using namespace CatEngine;
 // the camera faces (Left Shift sprints). The body itself never turns: physics owns its rotation,
 // and a capsule looks the same from every side.
 
-Required(Camera);
-
 class PlayerController : public Object {
 public:
   Required(Rigidbody3D, CapsuleCollider3D);

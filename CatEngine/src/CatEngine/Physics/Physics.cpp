@@ -24,6 +24,28 @@ using CatPhysics::Dimension;
 namespace {
 
 CatPhysics::Vec3 ToCP(const glm::vec3 &v) { return {v.x, v.y, v.z}; }
+
+// An angle (difference) brought into [-pi, pi).
+float WrapAngle(float a) { return a - glm::two_pi<float>() * std::floor((a + glm::pi<float>()) / glm::two_pi<float>()); }
+
+// A rotation as Euler angles, written as close as possible to how the transform already has it.
+// One rotation has two Euler triples (yaw past 90 degrees comes back from glm::eulerAngles as
+// (180, 180 - yaw, 180)), and each angle has its turns: picking another than the transform's own
+// makes a script that sets one angle (rotation.y = yaw) suddenly turn the object somewhere else,
+// and flip which way it turns.
+glm::vec3 EulerNear(const glm::quat &rotation, const glm::vec3 &current) {
+  // Not turned (physics didn't rotate it: fixed rotation, at rest): kept exactly as written.
+  if (std::abs(glm::dot(glm::normalize(glm::quat(current)), glm::normalize(rotation))) > 1.0f - 1e-6f)
+    return current;
+  const glm::vec3 e = glm::eulerAngles(rotation);
+  const glm::vec3 other(e.x + glm::pi<float>(), glm::pi<float>() - e.y, e.z + glm::pi<float>());
+  auto nearest = [&](const glm::vec3 &a) {
+    return current + glm::vec3(WrapAngle(a.x - current.x), WrapAngle(a.y - current.y), WrapAngle(a.z - current.z));
+  };
+  const glm::vec3 a = nearest(e), b = nearest(other);
+  const glm::vec3 da = a - current, db = b - current;
+  return glm::dot(da, da) <= glm::dot(db, db) ? a : b;
+}
 glm::vec3 FromCP(const CatPhysics::Vec3 &v) { return {v.x, v.y, v.z}; }
 CatPhysics::Quat ToCP(const glm::quat &q) { return {q.x, q.y, q.z, q.w}; }
 glm::quat FromCP(const CatPhysics::Quat &q) { return glm::quat(q.w, q.x, q.y, q.z); }
@@ -472,11 +494,11 @@ void Physics::WriteBack(Space &space) {
         Math::DecomposeTransform(glm::inverse(parent.GetWorldTransform()) * world, t, r, s);
         transform.LocalPosition.x = t.x;
         transform.LocalPosition.y = t.y;
-        transform.LocalRotation.z = r.z;
+        transform.LocalRotation.z += WrapAngle(r.z - transform.LocalRotation.z); // (no jump at +-180)
       } else {
         transform.LocalPosition.x = position.x;
         transform.LocalPosition.y = position.y;
-        transform.LocalRotation.z = angle;
+        transform.LocalRotation.z += WrapAngle(angle - transform.LocalRotation.z);
       }
     } else {
       if (parent) {
@@ -484,10 +506,10 @@ void Physics::WriteBack(Space &space) {
         glm::vec3 t, r, s;
         Math::DecomposeTransform(glm::inverse(parent.GetWorldTransform()) * world, t, r, s);
         transform.LocalPosition = t;
-        transform.LocalRotation = r;
+        transform.LocalRotation = EulerNear(glm::quat(r), transform.LocalRotation);
       } else {
         transform.LocalPosition = position;
-        transform.LocalRotation = glm::eulerAngles(rotation);
+        transform.LocalRotation = EulerNear(rotation, transform.LocalRotation);
       }
     }
     space.Written[id] = {transform.LocalPosition, transform.LocalRotation};
