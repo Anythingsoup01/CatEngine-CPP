@@ -33,6 +33,8 @@ private:
   void DrawGraphicsPage();
   void DrawPhysicsPage();
   void DrawLayersPage();
+  void DrawScenesPage();
+  void DrawPlayerPage();
   void DrawModulesPage();
   void DrawFontsPage();
   // One font row; returns true when the choice changed.

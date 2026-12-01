@@ -2,6 +2,8 @@
 
 #include "SettingsPanel.h"
 
+#include "CatEngine/Scene/SceneManager.h"
+
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Editor/EditorPreferences.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
@@ -91,6 +93,8 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
       {"Graphics", Section::Project, [this] { DrawGraphicsPage(); }, true, ""},
       {"Physics", Section::Project, [this] { DrawPhysicsPage(); }, true, "The 2D and 3D physics engines, gravity and the fixed step"},
       {"Layers", Section::Project, [this] { DrawLayersPage(); }, true, "Interaction layers (what collides) and render layers (what cameras draw)"},
+      {"Scenes", Section::Project, [this] { DrawScenesPage(); }, true, "The scene the game starts in, and the scenes in the build, in order"},
+      {"Player", Section::Project, [this] { DrawPlayerPage(); }, true, "The game's own window: its title, size, fullscreen"},
       {"Fonts", Section::Editor, [this] { DrawFontsPage(); }, false, ""},
   };
   for (const auto &extra : EditorExtensions::GetSettingsPages())
@@ -326,6 +330,171 @@ void SettingsPanel::DrawPhysicsPage() {
                 Physics::Get().GetBackend(CatPhysics::Dimension::Three).empty() ? "-" : Physics::Get().GetBackend(CatPhysics::Dimension::Three).c_str());
     ImGui::TextDisabled("A different engine chosen here applies from the next Play.");
   }
+}
+
+void SettingsPanel::DrawPlayerPage() {
+  CE_PROFILE_FUNCTION();
+  ProjectConfig &config = Project::GetConfig();
+  PlayerSettings &player = config.Player;
+  bool changed = false;
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("The game outside the editor: Play > Run in Player (Ctrl+B), or CatRuntime %s.catproj.",
+                      config.Name.c_str());
+  ImGui::PopTextWrapPos();
+
+  SectionTitle("Window");
+  changed |= ImGuiDraw::TextEdit("Title", player.Title);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Empty: the project's name");
+  changed |= ImGuiDraw::CheckBox("Fullscreen", player.Fullscreen);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("The whole primary monitor, at its own resolution");
+  ImGui::BeginDisabled(player.Fullscreen);
+  int size[2] = {(int)player.Width, (int)player.Height};
+  if (ImGuiDraw::Int1("Width", size[0], 1, 160, 16384)) {
+    player.Width = (uint32_t)size[0];
+    changed = true;
+  }
+  if (ImGuiDraw::Int1("Height", size[1], 1, 120, 16384)) {
+    player.Height = (uint32_t)size[1];
+    changed = true;
+  }
+  ImGui::EndDisabled();
+  changed |= ImGuiDraw::CheckBox("VSync", player.VSync);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Frames wait for the display (no tearing, no wasted frames)");
+  if (changed)
+    Project::SaveActive();
+}
+
+void SettingsPanel::DrawScenesPage() {
+  CE_PROFILE_FUNCTION();
+  SceneSettings &settings = Project::GetConfig().Scenes;
+  bool changed = false;
+  const std::vector<SceneManager::SceneInfo> all = SceneManager::GetAllScenes();
+  auto nameOf = [&](AssetHandle handle) {
+    for (const auto &scene : all)
+      if (scene.Handle == handle)
+        return scene.Name;
+    return std::string("(missing)");
+  };
+  // Build entries whose scene was deleted go.
+  {
+    const size_t before = settings.Build.size();
+    std::erase_if(settings.Build, [&](AssetHandle h) {
+      return std::none_of(all.begin(), all.end(), [&](const auto &s) { return s.Handle == h; });
+    });
+    changed |= settings.Build.size() != before;
+  }
+
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("Scripts change scene with SceneManager::LoadScene(\"Name\") or by build index "
+                      "(LoadScene(1)); the change happens at the end of the frame.");
+  ImGui::PopTextWrapPos();
+
+  // ---- Start scene ----
+  SectionTitle("Start Scene");
+  {
+    std::vector<std::string> names = {"(the first in Build)"};
+    int choice = 0;
+    for (size_t i = 0; i < all.size(); ++i) {
+      names.push_back(all[i].Name);
+      if (all[i].Handle == settings.StartScene)
+        choice = (int)i + 1;
+    }
+    std::string current = names[choice];
+    if (ImGuiDraw::Combo("Start Scene", current, names)) {
+      auto it = std::find(names.begin(), names.end(), current);
+      const int index = (int)(it - names.begin());
+      settings.StartScene = index <= 0 ? AssetHandle(0) : all[index - 1].Handle;
+      changed = true;
+    }
+    const AssetHandle start = SceneManager::GetStartScene();
+    ImGui::TextDisabled("The game starts in: %s", start ? nameOf(start).c_str() : "(no scene yet: pick one or add one to Build)");
+    if (ImGuiDraw::CheckBox("Play From Start Scene", settings.PlayFromStartScene))
+      changed = true;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Play starts in the start scene (as the game would), not the scene open in the editor");
+  }
+
+  // ---- Scenes in Build ----
+  SectionTitle("Scenes in Build");
+  if (settings.Build.empty())
+    ImGui::TextDisabled("None yet: add scenes below. A game loads these by index, in this order.");
+  int moveFrom = -1, moveTo = -1, remove = -1;
+  for (int i = 0; i < (int)settings.Build.size(); ++i) {
+    ImGui::PushID(i);
+    const AssetHandle handle = settings.Build[i];
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%2d", i);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(nameOf(handle).c_str());
+    if (handle == SceneManager::GetStartScene()) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("(start)");
+    }
+    const float buttons = ImGui::GetFrameHeight() * 3.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+    ImGui::SameLine(std::max(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - buttons, ImGui::GetCursorPosX()));
+    const ImVec2 square(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
+    ImGui::BeginDisabled(i == 0);
+    if (ImGui::ArrowButton("##Up", ImGuiDir_Up))
+      moveFrom = i, moveTo = i - 1;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(i + 1 == (int)settings.Build.size());
+    if (ImGui::ArrowButton("##Down", ImGuiDir_Down))
+      moveFrom = i, moveTo = i + 1;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("x", square))
+      remove = i;
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Take it out of the build (the scene itself stays)");
+    ImGui::PopID();
+  }
+  if (moveFrom >= 0) {
+    std::swap(settings.Build[moveFrom], settings.Build[moveTo]);
+    changed = true;
+  }
+  if (remove >= 0) {
+    settings.Build.erase(settings.Build.begin() + remove);
+    changed = true;
+  }
+
+  // ---- Every scene ----
+  SectionTitle("All Scenes");
+  if (all.empty())
+    ImGui::TextDisabled("This project has no scenes yet.");
+  for (const auto &scene : all) {
+    ImGui::PushID((const void *)(uintptr_t)(uint64_t)scene.Handle);
+    bool inBuild = scene.BuildIndex >= 0;
+    if (ImGui::Checkbox("##InBuild", &inBuild)) {
+      if (inBuild)
+        settings.Build.push_back(scene.Handle);
+      else
+        std::erase(settings.Build, scene.Handle);
+      changed = true;
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip(inBuild ? "In the build: take it out" : "Add it to the build (at the end)");
+    ImGui::SameLine();
+    ImGui::TextUnformatted(scene.Name.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", scene.Path.generic_string().c_str());
+    ImGui::PopID();
+  }
+  if (!all.empty()) {
+    ImGui::Spacing();
+    if (ImGui::Button("Add All")) {
+      for (const auto &scene : all)
+        if (scene.BuildIndex < 0)
+          settings.Build.push_back(scene.Handle);
+      changed = true;
+    }
+  }
+
+  if (changed)
+    Project::SaveActive();
 }
 
 void SettingsPanel::DrawGraphicsPage() {

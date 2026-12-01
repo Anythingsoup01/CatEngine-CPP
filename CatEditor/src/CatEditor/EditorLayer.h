@@ -151,6 +151,11 @@ private:
   // While playing: where a script's cursor lock holds the cursor (the game view's centre), and
   // the editor's way out of it (Escape; a click on the game view takes it again).
   void UpdateCursorLock();
+  // Playing: a copy of a scene to run, starting it, and changing to another (SceneManager).
+  Ref<Scene> MakeRuntimeScene(AssetHandle scene);
+  void StartRuntimeScene(const Ref<Scene> &runtime, AssetHandle handle);
+  void ChangeRuntimeScene(AssetHandle scene);
+  void RunInPlayer(); // the game in CatRuntime, its own window
   bool m_CursorLockEscaped = false;
   int m_GizmoDrawnFrame = -1; // the ImGui frame the transform gizmo was last drawn in // Escape let go of a script's lock (until the game view is clicked)
   void OpenNewInspector();                    // Window > New Inspector

@@ -21,7 +21,7 @@ Ref<TextureAtlas> AtlasImporter::ConstImportAtlas(AssetHandle handle, const Asse
   Ref<TextureAtlas> atlas = CreateRef<TextureAtlas>();
   if (!AtlasSerializer::Deserialize(path, atlas)) {
     // Returning null (not an empty atlas) so a bad read can never be saved over the real file.
-    if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
+    if (auto console = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
       console->WriteError("Failed to load texture atlas '" + metaData.AssetName + "' from '" +
                           metaData.SourceFilePath.generic_string() + "'");
     return nullptr;

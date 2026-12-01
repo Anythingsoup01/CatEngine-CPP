@@ -1,7 +1,10 @@
 #include "EditorLayer.h"
 
 #include "CatEngine/Scripting/ScriptRequirements.h"
+#include "CatEngine/Scene/SceneManager.h"
 #include <Capybara/Core/Capybara.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "CatEngine/Renderer/Mesh.h"
 #include <glm/gtc/quaternion.hpp>
@@ -167,6 +170,9 @@ void EditorLayer::OnUpdate(Time deltaTime) {
         break;
       }
     }
+    // A scene change a script asked for this frame, now that its update is over.
+    if (m_SceneState == SceneState::Play || m_SceneState == SceneState::Pause)
+      SceneManager::ProcessPending();
   } else if (!m_ProjectPromptShown) {
     // Once at start-up. Cancelling leaves the welcome screen (UI_WelcomeScreen), instead of
     // re-opening the dialog every frame and drawing panels for a project that doesn't exist.
@@ -1575,6 +1581,11 @@ void EditorLayer::UI_MenuBar() {
       m_IsScenePaused = !m_IsScenePaused;
       OnScenePause(m_IsScenePaused);
     }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Run in Player", "Ctrl+B", false, editing))
+      RunInPlayer();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Save, then play the game in its own window (CatRuntime), from the start scene");
     ImGui::EndMenu();
   }
 
@@ -1693,6 +1704,7 @@ void EditorLayer::SetEditorScene(AssetHandle handle, const Ref<Scene> &scene,
   ScriptEngine::GetMutable().SetSceneContext(m_EditorScene);
   m_CurrentScene = m_EditorScene;
   m_CurrentSceneHandle = handle;
+  SceneManager::SetActiveScene(handle);
 
   // Edits happen on this copy, so it is what the asset manager must save and check for dirt.
   Project::GetActive()->GetEditorAssetManager()->SetWorkingCopy(handle, m_EditorScene);
@@ -3017,24 +3029,110 @@ void EditorLayer::OnScenePlay() {
 
   EndUIDrag();
 
+  // The scene played: the open one, or the project's start scene (Settings > Scenes).
+  AssetHandle played = m_CurrentSceneHandle;
+  if (!m_LoadedPrefab && Project::GetConfig().Scenes.PlayFromStartScene)
+    if (const AssetHandle start = SceneManager::GetStartScene())
+      played = start;
+  Ref<Scene> runtime = MakeRuntimeScene(played);
+  if (!runtime)
+    return;
+
   m_SceneState = SceneState::Play;
+  StartRuntimeScene(runtime, played);
+  // Scripts change scene through the SceneManager: made at the end of a frame (ProcessPending).
+  SceneManager::SetLoader([this](AssetHandle scene) { ChangeRuntimeScene(scene); });
+}
 
-  m_RuntimeScene = CreateRef<Scene>();
+// The game in its own window, as a player would see it: the open scene and the project saved
+// first (the player reads them from disk), then CatRuntime started on the project, on its own.
+void EditorLayer::RunInPlayer() {
+  CE_PROFILE_FUNCTION();
+  if (m_SceneState != SceneState::Edit || m_CurrentProjectPath.empty())
+    return;
+  if (!m_LoadedPrefab)
+    SaveScene();
+  SaveProject();
 
-  m_EditorScene->CopyTo(m_RuntimeScene);
+  std::error_code ec;
+  const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  std::filesystem::path player = exe.parent_path().parent_path() / "CatRuntime" / "CatRuntime"; // (build/CatRuntime)
+  if (ec || !std::filesystem::exists(player, ec))
+    player = exe.parent_path() / "CatRuntime"; // (installed side by side)
+  if (!std::filesystem::exists(player, ec)) {
+    CE_API_ERROR("Run in Player: CatRuntime isn't built (cmake --build build --target CatRuntime)");
+    if (auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel"))
+      console->WriteError("Run in Player: CatRuntime isn't built (cmake --build build --target CatRuntime)");
+    return;
+  }
+  const std::string program = player.string(), project = std::filesystem::absolute(m_CurrentProjectPath).string();
+  // Twice forked: the game is the child's child, so it never lingers as the editor's zombie
+  // (and the editor's own child handling, the script compiler's, is left alone).
+  const pid_t child = fork();
+  if (child == 0) {
+    if (fork() == 0) {
+      setsid();
+      execl(program.c_str(), program.c_str(), project.c_str(), (char *)nullptr);
+      _exit(127);
+    }
+    _exit(0);
+  }
+  if (child > 0)
+    waitpid(child, nullptr, 0);
+  CE_API_INFO("Run in Player: {}", project);
+}
 
+// A fresh copy of a scene to play: the open scene as it is now (unsaved edits too), any other
+// from its saved asset.
+Ref<Scene> EditorLayer::MakeRuntimeScene(AssetHandle scene) {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> runtime = CreateRef<Scene>();
+  if (scene == m_CurrentSceneHandle || !scene) {
+    m_EditorScene->CopyTo(runtime);
+    return runtime;
+  }
+  Ref<Scene> saved = AssetManager::GetAsset<Scene>(scene);
+  if (!saved) {
+    CE_API_ERROR("Couldn't load scene {} to play", (uint64_t)scene);
+    return nullptr;
+  }
+  saved->CopyTo(runtime);
+  return runtime;
+}
+
+// The game now runs `runtime`: every view and the script engine look at it, and it starts
+// (physics, then its scripts).
+void EditorLayer::StartRuntimeScene(const Ref<Scene> &runtime, AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
+  m_RuntimeScene = runtime;
   m_PanelManager->SetSceneContext(m_RuntimeScene);
-
   m_SceneViewportPanel.SetContext(m_RuntimeScene);
   m_SceneCameraPanel.SetContext(m_RuntimeScene);
   ScriptEngine::GetMutable().SetSceneContext(m_RuntimeScene);
 
   m_RuntimeScene->OnRuntimeStart();
-
   if (m_IsScenePaused)
     m_RuntimeScene->OnPauseStart();
 
   m_CurrentScene = m_RuntimeScene;
+  SceneManager::SetActiveScene(handle);
+}
+
+// While playing: the scene a script asked for, in place of the running one. The one being left
+// stops first (its scripts' OnDestroy, its physics world goes), then the new one starts fresh.
+void EditorLayer::ChangeRuntimeScene(AssetHandle scene) {
+  CE_PROFILE_FUNCTION();
+  if (m_SceneState != SceneState::Play && m_SceneState != SceneState::Pause)
+    return;
+  Ref<Scene> next = MakeRuntimeScene(scene);
+  if (!next)
+    return;
+  // What was selected belonged to the scene being left.
+  if (auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel"))
+    hierarchy->SetSelection({}, 0);
+  m_RuntimeScene->OnRuntimeStop();
+  StartRuntimeScene(next, scene);
+  CE_API_INFO("Scene: {}", SceneManager::GetSceneName(scene));
 }
 
 void EditorLayer::OnScenePause(bool isPaused) {
@@ -3060,6 +3158,10 @@ void EditorLayer::OnSceneStop() {
   CE_PROFILE_FUNCTION();
   Input::ResetCursor(); // (a script's lock ends with the game)
   m_CursorLockEscaped = false;
+
+  SceneManager::SetLoader(nullptr);
+  SceneManager::CancelPending();
+  SceneManager::SetActiveScene(m_CurrentSceneHandle);
 
   m_SceneState = SceneState::Edit;
   m_RuntimeScene->OnRuntimeStop();
@@ -3327,6 +3429,11 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   case KeyCode::F5: {
     if (control)
       m_SceneState == SceneState::Edit ? OnScenePlay() : OnSceneStop();
+    break;
+  }
+  case KeyCode::B: {
+    if (control && !shift && m_SceneState == SceneState::Edit && !ImGui::GetIO().WantTextInput)
+      RunInPlayer();
     break;
   }
   case KeyCode::F7: {

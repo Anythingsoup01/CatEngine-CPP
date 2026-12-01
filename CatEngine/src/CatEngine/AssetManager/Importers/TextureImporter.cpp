@@ -62,8 +62,9 @@ Ref<Texture2D> TextureImporter::ImportIconTexture(const TextureSpecification &sp
     data.Data = stbi_load(filePath.c_str(), &width, &height, &channels, 0);
   }
   if (!data.Data) {
-    auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-    console->WriteError("Failed to load texture '" + metaData.AssetName + " 'from path '" + metaData.SourceFilePath.generic_string() + "'");
+    CE_API_ERROR("Failed to load texture '{}' from '{}'", metaData.AssetName, metaData.SourceFilePath.generic_string());
+    if (auto console = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
+      console->WriteError("Failed to load texture '" + metaData.AssetName + " 'from path '" + metaData.SourceFilePath.generic_string() + "'");
     uint32_t whiteData = 0xFFFFFFFF;
     data = Buffer(&whiteData, sizeof(uint32_t));
     width = 1;

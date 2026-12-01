@@ -12,6 +12,22 @@
 #include "CatEngine/Renderer/RenderAPI.h"
 
 namespace CatEngine {
+// The game's scenes (Settings > Scenes): the one it starts in, and the ordered list a game
+// loads by index (SceneManager::LoadScene(1)). Any scene can still be loaded by name.
+struct SceneSettings {
+  AssetHandle StartScene = 0;          // 0: the first in Build
+  std::vector<AssetHandle> Build;       // "Scenes in Build", in order
+  bool PlayFromStartScene = false;      // the editor's Play starts there, not in the open scene
+};
+
+// The game's own window, when it runs outside the editor (Settings > Player).
+struct PlayerSettings {
+  std::string Title;          // the window's title ("": the project's name)
+  uint32_t Width = 1280, Height = 720;
+  bool Fullscreen = false;    // the whole primary monitor, at its resolution
+  bool VSync = true;
+};
+
 // How the project draws (Settings > Graphics).
 struct GraphicsSettings {
   uint32_t AntiAliasing = 4;       // samples a pixel in the viewports (1: off; 2, 4, 8)
@@ -36,6 +52,8 @@ struct ProjectConfig {
   // the window is created, so a change applies on the next launch (or "Restart Now").
   RenderAPI::API Renderer = RenderAPI::API::Vulkan;
   GraphicsSettings Graphics;
+  SceneSettings Scenes;
+  PlayerSettings Player;
   // Which physics engines run 2D and 3D, gravity, the fixed step (Settings > Physics).
   PhysicsSettings Physics;
   // Interaction layers (names, the collision matrix) and render layers (Settings > Layers).

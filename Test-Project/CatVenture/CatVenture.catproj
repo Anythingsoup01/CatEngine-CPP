@@ -7,6 +7,16 @@ Project:
   ShowAllGizmos: false
   ShowAllColliders: false
   Renderer: Vulkan
+  Player:
+    Title: ""
+    Width: 1280
+    Height: 720
+    Fullscreen: false
+    VSync: true
+  Scenes:
+    StartScene: 10602331986987189321
+    PlayFromStartScene: true
+    Build: [10602331986987189321, 7495987576117382183, 9717400093319128037]
   Graphics:
     AntiAliasing: 4
     ShadowDistance: 60
@@ -37,10 +47,10 @@ Project:
     LanguageServers: true
   SceneCameras:
     - AssetHandle: 10602331986987189321
-      FocalPoint: [0, 0, 0]
+      FocalPoint: [0.0527744293, -0.0144209862, 0.506271362]
       Distance: 17.968729
-      Pitch: 0.395699978
-      Yaw: -1.6347847
+      Pitch: 0.38169983
+      Yaw: -1.59628344
       View3D: true
     - AssetHandle: 7495987576117382183
       FocalPoint: [-3.71999907, 0.283822447, 0]

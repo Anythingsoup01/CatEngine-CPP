@@ -27,6 +27,7 @@ src/CatEngine/Scripting/ScriptGlue.cpp
 src/CatEngine/Scripting/ScriptGlueUI.cpp
 src/CatEngine/Scripting/ScriptEngine.cpp
 src/CatEngine/Scripting/ScriptRequirements.cpp
+src/CatEngine/Scripting/ScriptConsole.cpp
 src/CatEngine/Scripting/EditorScripting.cpp
 src/CatEngine/Editor/PanelManager.cpp
 src/CatEngine/Editor/EditorHistory.cpp
@@ -94,6 +95,7 @@ src/CatEngine/Math/Math.cpp
 src/CatEngine/Project/Project.cpp
 src/CatEngine/Project/ProjectSerializer.cpp
 src/CatEngine/Scene/Scene.cpp
+src/CatEngine/Scene/SceneManager.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
 src/CatEngine/Scene/SceneSnapshot.cpp
 src/CatEngine/Scene/UI/EventSystem.cpp

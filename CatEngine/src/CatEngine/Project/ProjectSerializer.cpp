@@ -35,6 +35,21 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "ShowAllGizmos" << YAML::Value << config.ShowAllGizmos;
   out << YAML::Key << "ShowAllColliders" << YAML::Value << config.ShowAllColliders;
   out << YAML::Key << "Renderer" << YAML::Value << RenderAPI::GetName(config.Renderer);
+  out << YAML::Key << "Player" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "Title" << YAML::Value << config.Player.Title;
+  out << YAML::Key << "Width" << YAML::Value << config.Player.Width;
+  out << YAML::Key << "Height" << YAML::Value << config.Player.Height;
+  out << YAML::Key << "Fullscreen" << YAML::Value << config.Player.Fullscreen;
+  out << YAML::Key << "VSync" << YAML::Value << config.Player.VSync;
+  out << YAML::EndMap;
+  out << YAML::Key << "Scenes" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "StartScene" << YAML::Value << config.Scenes.StartScene;
+  out << YAML::Key << "PlayFromStartScene" << YAML::Value << config.Scenes.PlayFromStartScene;
+  out << YAML::Key << "Build" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+  for (AssetHandle handle : config.Scenes.Build)
+    out << handle;
+  out << YAML::EndSeq;
+  out << YAML::EndMap;
   out << YAML::Key << "Graphics" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "AntiAliasing" << YAML::Value << config.Graphics.AntiAliasing;
   out << YAML::Key << "ShadowDistance" << YAML::Value << config.Graphics.ShadowDistance;
@@ -176,6 +191,23 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
     ps.SubSteps2D = std::clamp(physics["SubSteps2D"].as<int>(defaults.SubSteps2D), 1, 32);
     ps.SubSteps3D = std::clamp(physics["SubSteps3D"].as<int>(defaults.SubSteps3D), 1, 32);
   }
+  config.Player = {};
+  if (auto player = projectNode["Player"]) {
+    PlayerSettings &p = config.Player;
+    p.Title = player["Title"].as<std::string>("");
+    p.Width = std::clamp(player["Width"].as<uint32_t>(p.Width), 160u, 16384u);
+    p.Height = std::clamp(player["Height"].as<uint32_t>(p.Height), 120u, 16384u);
+    p.Fullscreen = player["Fullscreen"].as<bool>(false);
+    p.VSync = player["VSync"].as<bool>(true);
+  }
+  config.Scenes = {};
+  if (auto scenes = projectNode["Scenes"]) {
+    config.Scenes.StartScene = scenes["StartScene"].as<AssetHandle>(AssetHandle(0));
+    config.Scenes.PlayFromStartScene = scenes["PlayFromStartScene"].as<bool>(false);
+    if (auto build = scenes["Build"]; build && build.IsSequence())
+      for (auto handle : build)
+        config.Scenes.Build.push_back(handle.as<AssetHandle>());
+  }
   if (auto graphics = projectNode["Graphics"]) {
     const GraphicsSettings defaults;
     GraphicsSettings &gs = config.Graphics;
@@ -230,6 +262,26 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   }
 
   return true;
+}
+
+bool ProjectSerializer::ReadPlayer(const std::filesystem::path &filePath, std::string &name, PlayerSettings &player) {
+  CE_PROFILE_FUNCTION();
+  try {
+    const YAML::Node project = YAML::LoadFile(filePath.string())["Project"];
+    if (!project)
+      return false;
+    name = project["Name"].as<std::string>(name);
+    if (auto p = project["Player"]) {
+      player.Title = p["Title"].as<std::string>("");
+      player.Width = std::clamp(p["Width"].as<uint32_t>(player.Width), 160u, 16384u);
+      player.Height = std::clamp(p["Height"].as<uint32_t>(player.Height), 120u, 16384u);
+      player.Fullscreen = p["Fullscreen"].as<bool>(false);
+      player.VSync = p["VSync"].as<bool>(true);
+    }
+    return true;
+  } catch (const std::exception &) {
+    return false;
+  }
 }
 
 std::optional<RenderAPI::API> ProjectSerializer::ReadRenderer(const std::filesystem::path &filePath) {

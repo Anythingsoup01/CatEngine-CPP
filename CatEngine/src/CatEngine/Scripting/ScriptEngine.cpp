@@ -11,6 +11,7 @@
 #include "CatEngine/Core/LoadingScreen.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
+#include "CatEngine/Scripting/ScriptConsole.h"
 #include "CatEngine/Project/Project.h"
 
 #include <Capybara/Core/Capybara.h>
@@ -201,9 +202,15 @@ void FlushDiagnostics(bool finished, bool succeeded) {
     return;
 
   Application::Get().SubmitToMainThread([diagnostics, errors, finished, succeeded]() {
-    auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-    if (!console)
+    PanelManager *panels = PanelManager::TryGet(); // (the runtime has none: the log gets them)
+    auto console = panels ? panels->GetPanel<ConsolePanel>("ConsolePanel") : nullptr;
+    if (!console) {
+      for (const auto &d : diagnostics)
+        ScriptConsole::Write(d.Level == Capybara::CompileDiagnostic::Severity::Error ? ScriptConsole::Level::Error
+                                                                                    : ScriptConsole::Level::Warning,
+                             FormatDiagnostic(d));
       return;
+    }
     for (const auto &d : diagnostics) {
       if (d.Level == Capybara::CompileDiagnostic::Severity::Error)
         console->WriteError(FormatDiagnostic(d));
@@ -756,10 +763,7 @@ void ScriptEngine::OnUpdateEntity(Entity e, float ts) {
       continue;
     auto &instances = s_ScriptData->EntityInstances;
     if (instances.find(entityUUID) == instances.end()) {
-      PanelManager::Get()
-          .GetPanel<ConsolePanel>("ConsolePanel")
-          ->WriteCritical("Failed to find script instance " +
-                          std::to_string(entityUUID));
+      ScriptConsole::Write(ScriptConsole::Level::Critical, "Failed to find script instance " + std::to_string(entityUUID));
       CE_API_ERROR("Could not find script instance {}", (uint64_t)entityUUID);
       continue;
     }
@@ -781,10 +785,7 @@ void ScriptEngine::OnFixedUpdateEntity(Entity e, float ts) {
       continue;
     auto &instances = s_ScriptData->EntityInstances;
     if (instances.find(entityUUID) == instances.end()) {
-      PanelManager::Get()
-          .GetPanel<ConsolePanel>("ConsolePanel")
-          ->WriteCritical("Failed to find script instance " +
-                          std::to_string(entityUUID));
+      ScriptConsole::Write(ScriptConsole::Level::Critical, "Failed to find script instance " + std::to_string(entityUUID));
       CE_API_ERROR("Could not find script instance {}", (uint64_t)entityUUID);
       continue;
     }

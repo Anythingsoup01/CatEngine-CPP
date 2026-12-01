@@ -39,8 +39,19 @@ void Window::Init(const WindowProps &props) {
   glfwDefaultWindowHints();
   if (RenderAPI::Get() == RenderAPI::API::Vulkan)
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-  m_Window = glfwCreateWindow((int)props.Width, (int)props.Height,
-                              m_Data.Title.c_str(), nullptr, nullptr);
+  GLFWmonitor *monitor = nullptr;
+  int width = (int)props.Width, height = (int)props.Height;
+  if (props.Fullscreen) {
+    if ((monitor = glfwGetPrimaryMonitor()))
+      if (const GLFWvidmode *mode = glfwGetVideoMode(monitor)) {
+        width = mode->width;
+        height = mode->height;
+        glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+      }
+    m_Data.Width = (unsigned)width;
+    m_Data.Height = (unsigned)height;
+  }
+  m_Window = glfwCreateWindow(width, height, m_Data.Title.c_str(), monitor, nullptr);
 
   // We will simply create our graphics context without a window handle assigned
   // to it

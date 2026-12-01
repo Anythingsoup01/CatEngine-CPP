@@ -19,6 +19,10 @@ add_subdirectory(CatModules)
 add_subdirectory(CatEditor)
 add_dependencies(CatEditor CatModules CatPhysics) # building the editor builds the modules and physics engines
 
+# The game player: a project played without the editor (CatRuntime Project.catproj).
+add_subdirectory(CatRuntime)
+add_dependencies(CatRuntime CatPhysics CatScriptCore)
+
 add_subdirectory(CatScriptCore)
 
 add_subdirectory(vendor/Glad)

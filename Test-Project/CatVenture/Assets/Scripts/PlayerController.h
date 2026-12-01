@@ -12,7 +12,7 @@ using namespace CatEngine;
 // the camera faces (Left Shift sprints). The body itself never turns: physics owns its rotation,
 // and a capsule looks the same from every side.
 
-Required(PlayerHealth);
+Required(Camera);
 
 class PlayerController : public Object {
 public:

@@ -22,7 +22,7 @@ Ref<Font> FontImporter::ConstImportFont(AssetHandle handle, const Asset::MetaDat
   // Null on failure, so a bad bake never replaces a font that loaded fine (see Reimport).
   Ref<Font> font = Font::Create(path, Font::SettingsFromMeta(metaData));
   if (!font) {
-    if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
+    if (auto console = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
       console->WriteError("Failed to bake font '" + metaData.AssetName + "' from '" +
                           metaData.SourceFilePath.generic_string() + "'");
     return nullptr;

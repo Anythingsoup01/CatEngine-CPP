@@ -29,6 +29,7 @@
 #include "CatScriptCore/Scene/Component/UIComponents.h"
 
 #include "CatScriptCore/Scene/Commands.h"
+#include "CatScriptCore/Scene/SceneManager.h"
 #include "CatScriptCore/Scene/Editor/Console.h"
 
 #include "CatScriptCore/Input/Input.h"

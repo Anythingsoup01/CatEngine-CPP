@@ -1861,8 +1861,8 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(prefabID);
   if (!prefab) {
     CE_API_WARN("Failed to load prefab with asset handle: {0}", (uint64_t)prefabID);
-    auto consolePanel = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-    consolePanel->WriteWarning("Failed to load prefab with asset handle: " + std::to_string(prefabID));
+    if (auto consolePanel = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
+      consolePanel->WriteWarning("Failed to load prefab with asset handle: " + std::to_string(prefabID));
     return {};
   }
 
@@ -1873,8 +1873,9 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   // 2. Validate prefab root entities
   const auto &prefabRoots = prefabScene->GetRootEntities();
   if (prefabRoots.empty()) {
-    auto consolePanel = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-    consolePanel->WriteWarning("Prefab: " + std::to_string(prefabID) + " has no root entity!");
+    CE_API_WARN("Prefab {} has no root entity", (uint64_t)prefabID);
+    if (auto consolePanel = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
+      consolePanel->WriteWarning("Prefab: " + std::to_string(prefabID) + " has no root entity!");
     return {};
   }
 

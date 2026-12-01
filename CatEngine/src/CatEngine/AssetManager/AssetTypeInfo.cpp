@@ -37,8 +37,8 @@ bool AssetTypes::Register(AssetTypeInfo info) {
   CE_PROFILE_FUNCTION();
   auto fail = [&](const std::string &why) {
     CE_API_ERROR("AssetTypes::Register('{0}'): {1}", info.Name, why);
-    auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-    console->WriteError("AssetTypes::Register('" + info.Name + "'): " + why);
+    if (auto console = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
+      console->WriteError("AssetTypes::Register('" + info.Name + "'): " + why);
     return false;
   };
 

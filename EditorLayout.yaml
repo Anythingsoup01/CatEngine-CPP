@@ -37,14 +37,14 @@ Panels:
   - ID: SettingsPanel
     IsOpen: false
     State:
-      PageName: Layers
+      PageName: Scene View
   - ID: SourcesPanel
     IsOpen: true
     State:
       Tabs:
         - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
         - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
-      LastUsed: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
+      LastUsed: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
       Files:
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
           Line: 5
@@ -53,8 +53,8 @@ Panels:
           Line: 40
           Column: 0
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
-          Line: 14
-          Column: 23
+          Line: 0
+          Column: 0
   - ID: MeshEditorPanel
     IsOpen: false
     State:

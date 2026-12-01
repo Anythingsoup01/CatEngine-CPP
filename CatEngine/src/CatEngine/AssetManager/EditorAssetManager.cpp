@@ -36,7 +36,7 @@ void RemoveIfExists(const std::filesystem::path &p) {
 void ConsoleError(const std::string &message) {
   CE_PROFILE_FUNCTION();
   CE_API_ERROR("{}", message);
-  if (auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel"))
+  if (auto console = PanelManager::FindPanel<ConsolePanel>("ConsolePanel"))
     console->WriteError(message);
 }
 

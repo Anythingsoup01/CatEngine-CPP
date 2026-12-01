@@ -25,6 +25,10 @@ public:
 
 struct ApplicationSpecification {
   std::string Name = "CatEngine";
+  // The window (the editor's default; a game's from its project's Player settings).
+  uint32_t WindowWidth = 1280, WindowHeight = 720;
+  bool Fullscreen = false;
+  bool VSync = false;
   std::string WorkingDirectory;
   ApplicationCommandLineArgs CommandlineArgs;
 };

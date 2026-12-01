@@ -1,6 +1,9 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "ScriptGlue.h"
+
+#include "CatEngine/Scene/SceneManager.h"
+#include "CatEngine/Scripting/ScriptConsole.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
 
@@ -158,6 +161,31 @@ static uint64_t Object_FindObjectByName(const char *name) {
   Entity entity = scene->FindEntityByName(name);
   return entity ? (uint64_t)entity.GetUUID() : 0;
 }
+
+#pragma region SceneManager
+
+// (The names it hands back live until the next call: copied by the script core straight away.)
+static std::string s_SceneNameResult;
+
+static bool SceneManager_LoadSceneByName(const char *name) {
+  CE_PROFILE_FUNCTION();
+  return name && SceneManager::LoadScene(std::string(name));
+}
+static bool SceneManager_LoadSceneByIndex(int32_t index) { return SceneManager::LoadSceneAt(index); }
+static bool SceneManager_ReloadScene() { return SceneManager::ReloadScene(); }
+static bool SceneManager_IsLoading() { return SceneManager::IsLoading(); }
+static const char *SceneManager_GetActiveSceneName() {
+  s_SceneNameResult = SceneManager::GetActiveSceneName();
+  return s_SceneNameResult.c_str();
+}
+static int32_t SceneManager_GetActiveSceneIndex() { return SceneManager::GetActiveSceneBuildIndex(); }
+static int32_t SceneManager_GetSceneCount() { return (int32_t)SceneManager::GetBuildScenes().size(); }
+static const char *SceneManager_GetSceneName(int32_t index) {
+  s_SceneNameResult = SceneManager::GetSceneName(SceneManager::GetSceneAt(index));
+  return s_SceneNameResult.c_str();
+}
+
+#pragma endregion
 
 #pragma region Hierarchy
 
@@ -1016,28 +1044,11 @@ static void CircleRenderer_SetFade(UUID entityID, float *fade) {
 
 #pragma region Editor Commands
 
+// 1 trace, 2 log, 3 warning, 4 error, 5 critical: to the Console panel, or the log without one.
 static void Editor_ConsoleLog(int logLevel, const char *message) {
   CE_PROFILE_FUNCTION();
-  auto console = PanelManager::Get().GetPanel<ConsolePanel>("ConsolePanel");
-  switch (logLevel) {
-    case 1: // Trace (Green)
-      console->WriteTrace(message);
-      break;
-    case 2: // Log (White)
-      console->WriteLog(message);
-      break;
-    case 3: // Warning (Yellow)
-      console->WriteWarning(message);
-      break;
-    case 4: // Error (Red)
-      console->WriteError(message);
-      break;
-    case 5: // Critical (Dark Red text with Red background)
-      console->WriteCritical(message);
-      break;
-    default:
-      console->WriteLog(message);
-  }
+  const auto level = logLevel >= 1 && logLevel <= 5 ? (ScriptConsole::Level)logLevel : ScriptConsole::Level::Log;
+  ScriptConsole::Write(level, message ? message : "");
 }
 
 #pragma endregion
@@ -1136,6 +1147,14 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Object_HasScript);
   CE_ADD_INTERNAL_CALL(Object_GetScript);
   CE_ADD_INTERNAL_CALL(Object_FindObjectByName);
+  CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByName);
+  CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByIndex);
+  CE_ADD_INTERNAL_CALL(SceneManager_ReloadScene);
+  CE_ADD_INTERNAL_CALL(SceneManager_IsLoading);
+  CE_ADD_INTERNAL_CALL(SceneManager_GetActiveSceneName);
+  CE_ADD_INTERNAL_CALL(SceneManager_GetActiveSceneIndex);
+  CE_ADD_INTERNAL_CALL(SceneManager_GetSceneCount);
+  CE_ADD_INTERNAL_CALL(SceneManager_GetSceneName);
   CE_ADD_INTERNAL_CALL(Object_GetParent);
   CE_ADD_INTERNAL_CALL(Object_GetChildCount);
   CE_ADD_INTERNAL_CALL(Object_GetChild);

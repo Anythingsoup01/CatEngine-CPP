@@ -114,6 +114,29 @@ Entities:
       LocalRotation: [0, 0, 0]
       LocalScale: [1, 1, 1]
       PrefabDirty: false
+    CameraComponent:
+      Camera:
+        ProjectionType: 1
+        PerspectiveFOV: 0.785398185
+        PerspectiveNear: 0.00999999978
+        PerspectiveFar: 10000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      Active: true
+      AspectMode: 0
+      AspectRatio: [16, 9]
+      Resolution: [1920, 1080]
+      IntegerScaling: false
+      StretchFill: true
+      ViewportRect: [0, 0, 1, 1]
+      OrthoSizeMode: 0
+      PixelsPerUnit: 100
+      ClearMode: 0
+      BackgroundColor: [0.100000001, 0.100000001, 0.100000001, 1]
+      CullingMask: 4294967295
+      PrefabDirty: false
     Rigidbody3DComponent:
       Active: true
       BodyType: 2
@@ -137,6 +160,12 @@ Entities:
       - ScriptComponent:
           ScriptID: 1101011320
           ClassName: PlayerController
+          PrefabDirty: false
+          Fields:
+            []
+      - ScriptComponent:
+          ScriptID: 3391991794
+          ClassName: PlayerHealth
           PrefabDirty: false
           Fields:
             []

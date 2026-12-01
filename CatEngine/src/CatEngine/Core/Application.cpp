@@ -34,8 +34,10 @@ Application::Application(const ApplicationSpecification &spec)
 
   m_CatEngineFilesPath = std::filesystem::current_path();
 
-  m_Window.Init(WindowProps(spec.Name, 1280, 720));
-  m_Window.SetVSync(false);
+  WindowProps window(spec.Name, spec.WindowWidth, spec.WindowHeight);
+  window.Fullscreen = spec.Fullscreen;
+  m_Window.Init(window);
+  m_Window.SetVSync(spec.VSync);
   m_Window.SetEventCallback(BIND_EVENT_FN(Application::OnEvent));
 
   Renderer::Init();

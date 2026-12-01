@@ -37,6 +37,10 @@ public:
 
   static PanelManager &Get() { return *s_Instance; }
   static PanelManager *TryGet() { return s_Instance; } // null before the editor creates it
+  // A panel by id, or null: also without an editor (the runtime has no panels).
+  template <typename TPanel> static Ref<TPanel> FindPanel(const std::string &id) {
+    return s_Instance ? s_Instance->GetPanel<TPanel>(id) : nullptr;
+  }
 
   template <typename TPanel>
   Ref<TPanel> AddPanel(const PanelData &panelData) {

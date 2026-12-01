@@ -10,6 +10,7 @@ struct WindowProps {
   std::string Title;
   uint32_t Width;
   uint32_t Height;
+  bool Fullscreen = false; // the primary monitor, at its own resolution (Width/Height ignored)
 
   WindowProps(const std::string title = "CatEngine", uint32_t width = 1600, uint32_t height = 900)
       : Title(title), Width(width), Height(height) {}
