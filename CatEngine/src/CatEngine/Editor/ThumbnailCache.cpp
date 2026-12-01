@@ -5,6 +5,8 @@
 #include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Framebuffer.h"
+#include "CatEngine/Renderer/Material.h"
+#include "CatEngine/Renderer/Renderer3D.h"
 #include "CatEngine/Renderer/RenderCommand.h"
 #include "CatEngine/Scene/Entity.h"
 
@@ -115,6 +117,55 @@ bool RenderPrefab(AssetHandle handle) {
   return true;
 }
 
+// Meshes: from 45 degrees above and turned 45 degrees to the right, the whole mesh in view,
+// with its own materials.
+bool RenderMesh(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
+  Ref<Mesh> mesh = MeshLibrary::Get(handle);
+  if (!mesh || mesh->GetTriangleCount() == 0)
+    return false;
+  const glm::vec3 lo = mesh->GetBoundsMin(), hi = mesh->GetBoundsMax(), center = (lo + hi) * 0.5f;
+  const float yaw = glm::radians(45.0f), pitch = glm::radians(45.0f), fov = glm::radians(30.0f);
+  const glm::vec3 toEye = glm::vec3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
+  const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0, 1, 0), toEye)), up = glm::cross(toEye, right);
+  // Back far enough that every corner of the bounds is inside the view (with a margin).
+  const float t = std::tan(fov * 0.5f) * 0.88f;
+  float distance = 0.01f;
+  for (int c = 0; c < 8; ++c) {
+    const glm::vec3 p = glm::vec3(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z) - center;
+    distance = std::max(distance, glm::dot(p, toEye) + std::max(std::abs(glm::dot(p, right)), std::abs(glm::dot(p, up))) / t);
+  }
+  const glm::vec3 eye = center + toEye * distance;
+  const float radius = glm::length(hi - lo) * 0.5f + 1e-3f;
+  const glm::mat4 view = glm::lookAt(eye, center, glm::vec3(0, 1, 0));
+  const glm::mat4 projection = glm::perspective(fov, 1.0f, std::max(distance - radius * 2.0f, distance * 0.01f), distance + radius * 2.0f);
+  LightEnvironment lights = LightEnvironment::Default();
+  lights.Directional->Direction = glm::normalize(-toEye - right * 0.6f + glm::vec3(0.0f, -0.4f, 0.0f));
+  Renderer3D::BeginScene(projection * view, eye, lights);
+  Renderer3D::DrawMesh(glm::mat4(1.0f), mesh);
+  Renderer3D::EndScene();
+  return true;
+}
+
+// Materials: a sphere wearing it.
+bool RenderMaterial(AssetHandle handle) {
+  CE_PROFILE_FUNCTION();
+  Ref<Material> material = AssetManager::GetAsset<Material>(handle);
+  Ref<Mesh> sphere = MeshLibrary::Get(MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Sphere));
+  if (!material || !sphere)
+    return false;
+  const glm::vec3 eye(0.0f, 0.25f, 2.45f);
+  const glm::mat4 view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0, 1, 0));
+  const glm::mat4 projection = glm::perspective(glm::radians(30.0f), 1.0f, 0.1f, 10.0f);
+  LightEnvironment lights = LightEnvironment::Default();
+  lights.Directional->Direction = glm::normalize(glm::vec3(0.6f, -0.7f, -0.8f));
+  lights.PointLights.push_back({glm::vec3(-1.6f, 1.2f, -1.4f), glm::vec3(0.55f, 0.65f, 0.9f), 3.0f, 6.0f}); // a rim
+  Renderer3D::BeginScene(projection * view, eye, lights);
+  Renderer3D::DrawMesh(glm::mat4(1.0f), sphere, SurfaceMaterial::From(*material));
+  Renderer3D::EndScene();
+  return true;
+}
+
 } // namespace
 
 void ThumbnailCache::RegisterRenderer(AssetType type, RenderFn fn) { CE_PROFILE_FUNCTION(); s_Renderers[type] = std::move(fn); }
@@ -123,8 +174,11 @@ Ref<Texture2D> ThumbnailCache::Get(AssetHandle handle) {
   CE_PROFILE_FUNCTION();
   if (!Project::GetActive() || !handle)
     return nullptr;
-  if (s_Renderers.empty())
-    RegisterRenderer(AssetType::Prefab, RenderPrefab); // built-ins
+  if (s_Renderers.empty()) { // built-ins
+    RegisterRenderer(AssetType::Prefab, RenderPrefab);
+    RegisterRenderer(AssetType::Mesh, RenderMesh);
+    RegisterRenderer(AssetType::Material, RenderMaterial);
+  }
 
   Entry &entry = s_Entries[handle];
   // Look at the source file at most twice a second per asset.

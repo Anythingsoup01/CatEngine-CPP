@@ -703,8 +703,8 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       icon = root;
   }
 
-  // Prefabs show a rendered preview (the file icon until it's ready).
-  if (asset->GetType() == AssetType::Prefab)
+  // Prefabs, meshes and materials show a rendered preview (the file icon until it's ready).
+  if (asset->GetType() == AssetType::Prefab || asset->GetType() == AssetType::Mesh || asset->GetType() == AssetType::Material)
     if (Ref<Texture2D> preview = ThumbnailCache::Get(handle))
       icon = preview;
 

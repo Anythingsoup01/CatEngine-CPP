@@ -247,6 +247,12 @@ vec3 CE_Shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 spe
   vec3 specularColor = mix(vec3(0.04), base.rgb, metallic) * (1.0 - 0.6 * roughness);
 
   vec3 color = u_Ambient.rgb * base.rgb * occlusion + emission;
+  // Reflections of a simple sky and ground (from the ambient colour): what lets metals show
+  // their colour where no light catches them. Non-metals reflect only a little (4%).
+  vec3 R = reflect(-V, N);
+  vec3 sky = u_Ambient.rgb * 2.6 + vec3(0.10), ground = u_Ambient.rgb * 0.55;
+  vec3 environment = mix(ground, sky, smoothstep(-0.25, 0.35, R.y));
+  color += environment * specularColor * occlusion;
   if (u_LightDirection.w > 0.5)
     color += CE_Shade(N, V, normalize(-u_LightDirection.xyz), u_LightColor.rgb, diffuseColor, specularColor, shininess);
   for (int i = 0; i < u_LightCounts.x && i < 16; ++i) {

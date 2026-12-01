@@ -152,20 +152,14 @@ PolyMesh PolyMesh::FromMesh(const Mesh &mesh) {
   return poly;
 }
 
-void PolyMesh::Build(std::vector<MeshVertex> &vertices, std::vector<uint32_t> &indices,
-                     std::vector<SubMesh> &submeshes) const {
+std::vector<glm::vec3> PolyMesh::CornerNormals() const {
   CE_PROFILE_FUNCTION();
-  vertices.clear();
-  indices.clear();
-  submeshes.clear();
-
-  // Each face's normal, and the faces around each vertex.
+  // Each face's normal and area, and the faces around each vertex.
   std::vector<glm::vec3> faceNormals(Faces.size());
   std::vector<float> faceAreas(Faces.size());
   std::vector<std::vector<uint32_t>> vertexFaces(Positions.size());
   for (uint32_t f = 0; f < Faces.size(); ++f) {
     faceNormals[f] = FaceNormal(Faces[f]);
-    // (Newell's vector's length is twice the area: recomputed un-normalised for the weight.)
     glm::vec3 n(0.0f);
     const auto &c = Faces[f].Corners;
     for (size_t i = 0; i < c.size(); ++i)
@@ -176,6 +170,30 @@ void PolyMesh::Build(std::vector<MeshVertex> &vertices, std::vector<uint32_t> &i
         vertexFaces[corner.Vertex].push_back(f);
   }
   const float smoothCos = std::cos(glm::radians(std::clamp(SmoothAngle, 0.0f, 180.0f)));
+  std::vector<glm::vec3> out;
+  for (uint32_t f = 0; f < Faces.size(); ++f)
+    for (const PolyCorner &corner : Faces[f].Corners) {
+      // Smooth across neighbours facing within the angle (area-weighted), else flat.
+      glm::vec3 normal(0.0f);
+      for (uint32_t other : vertexFaces[corner.Vertex])
+        if (glm::dot(faceNormals[other], faceNormals[f]) >= smoothCos)
+          normal += faceNormals[other] * std::max(faceAreas[other], 1e-12f);
+      const float len = glm::length(normal);
+      out.push_back(len > 1e-20f ? normal / len : faceNormals[f]);
+    }
+  return out;
+}
+
+void PolyMesh::Build(std::vector<MeshVertex> &vertices, std::vector<uint32_t> &indices,
+                     std::vector<SubMesh> &submeshes) const {
+  CE_PROFILE_FUNCTION();
+  vertices.clear();
+  indices.clear();
+  submeshes.clear();
+  const std::vector<glm::vec3> normals = CornerNormals();
+  std::vector<size_t> firstCorner(Faces.size() + 1, 0);
+  for (size_t f = 0; f < Faces.size(); ++f)
+    firstCorner[f + 1] = firstCorner[f] + Faces[f].Corners.size();
 
   // Faces grouped by material, one submesh each.
   const uint32_t slots = std::max<uint32_t>(1, (uint32_t)Materials.size());
@@ -189,15 +207,8 @@ void PolyMesh::Build(std::vector<MeshVertex> &vertices, std::vector<uint32_t> &i
       if (std::min(face.Material, slots - 1) != m || face.Corners.size() < 3)
         continue;
       const uint32_t base = (uint32_t)vertices.size();
-      for (const PolyCorner &corner : face.Corners) {
-        // Smooth across neighbours facing within the angle (area-weighted), else flat.
-        glm::vec3 normal(0.0f);
-        for (uint32_t other : vertexFaces[corner.Vertex])
-          if (glm::dot(faceNormals[other], faceNormals[f]) >= smoothCos)
-            normal += faceNormals[other] * std::max(faceAreas[other], 1e-12f);
-        const float len = glm::length(normal);
-        vertices.push_back({Positions[corner.Vertex], len > 1e-20f ? normal / len : faceNormals[f], corner.UV});
-      }
+      for (size_t k = 0; k < face.Corners.size(); ++k)
+        vertices.push_back({Positions[face.Corners[k].Vertex], normals[firstCorner[f] + k], face.Corners[k].UV});
       // A fan from the first corner (faces are kept convex by the editing tools).
       for (uint32_t i = 1; i + 1 < face.Corners.size(); ++i)
         indices.insert(indices.end(), {base, base + i, base + i + 1});
@@ -242,6 +253,12 @@ std::vector<int64_t> PolyMesh::RemoveUnused() {
       c.Vertex = (uint32_t)remap[c.Vertex];
     }
   Positions = std::move(kept);
+  // Seams follow their vertices (or go with them).
+  std::set<std::pair<uint32_t, uint32_t>> seams;
+  for (const auto &[a, b] : Seams)
+    if (a < remap.size() && b < remap.size() && remap[a] >= 0 && remap[b] >= 0 && remap[a] != remap[b])
+      seams.insert(EdgeKey((uint32_t)remap[a], (uint32_t)remap[b]));
+  Seams = std::move(seams);
   return remap;
 }
 
@@ -289,6 +306,10 @@ bool PolyMesh::Save(const std::filesystem::path &path) const {
       out << c.Vertex << c.UV.x << c.UV.y;
     out << YAML::EndSeq;
   }
+  out << YAML::EndSeq;
+  out << YAML::Key << "Seams" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+  for (const auto &[a, b] : Seams)
+    out << a << b;
   out << YAML::EndSeq;
   out << YAML::EndMap << YAML::EndMap;
 
@@ -348,6 +369,12 @@ bool PolyMesh::Load(const std::filesystem::path &path, PolyMesh &out) {
       if (face.Corners.size() >= 3)
         mesh.Faces.push_back(std::move(face));
     }
+    if (const YAML::Node seams = node["Seams"])
+      for (size_t i = 0; i + 1 < seams.size(); i += 2) {
+        const uint32_t a = seams[i].as<uint32_t>(), b = seams[i + 1].as<uint32_t>();
+        if (a < mesh.Positions.size() && b < mesh.Positions.size() && a != b)
+          mesh.Seams.insert(EdgeKey(a, b));
+      }
     out = std::move(mesh);
   } catch (const YAML::Exception &e) {
     CE_API_ERROR("'{}' is malformed: {}", path.generic_string(), e.what());

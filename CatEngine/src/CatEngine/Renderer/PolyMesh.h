@@ -3,6 +3,7 @@
 #include "CatEngine/Renderer/Mesh.h"
 
 #include <glm/glm.hpp>
+#include <set>
 
 namespace CatEngine {
 
@@ -35,6 +36,9 @@ struct PolyMesh {
   std::vector<PolyFace> Faces;
   std::vector<MeshMaterial> Materials{MeshMaterial{"Default"}};
   float SmoothAngle = 30.0f; // degrees: edges flatter than this are shaded smooth
+  // UV seams: edges (vertex pairs, smaller first) that UV unwrapping cuts along.
+  std::set<std::pair<uint32_t, uint32_t>> Seams;
+  static std::pair<uint32_t, uint32_t> EdgeKey(uint32_t a, uint32_t b) { return a < b ? std::pair{a, b} : std::pair{b, a}; }
 
   static PolyMesh FromMesh(const Mesh &mesh);
   Ref<Mesh> ToMesh() const;
@@ -42,12 +46,14 @@ struct PolyMesh {
   void Build(std::vector<MeshVertex> &vertices, std::vector<uint32_t> &indices, std::vector<SubMesh> &submeshes) const;
 
   glm::vec3 FaceNormal(const PolyFace &face) const; // unit length (Newell's method)
+  // Every face corner's shading normal, face by face (smooth within SmoothAngle, else flat).
+  std::vector<glm::vec3> CornerNormals() const;
   glm::vec3 FaceCenter(const PolyFace &face) const;
   // Vertices no face uses are dropped, and faces with fewer than 3 distinct corners. Returns
   // where each old vertex went (-1: dropped).
   std::vector<int64_t> RemoveUnused();
 
-  // .catmesh (YAML): positions, faces with their UVs, material slots (name, colour, surface).
+  // .catmesh (YAML): positions, faces with their UVs, seams, material slots (name, colour, surface).
   bool Save(const std::filesystem::path &path) const;
   static bool Load(const std::filesystem::path &path, PolyMesh &out);
 };

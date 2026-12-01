@@ -25,21 +25,21 @@ Project:
     HighlightCurrentLine: true
     LanguageServers: true
   SceneCameras:
-    - AssetHandle: 10602331986987189321
-      FocalPoint: [0, 0, 0]
-      Distance: 10.0250626
-      Pitch: 0.240865529
-      Yaw: -0.424706012
-      View3D: true
-    - AssetHandle: 7495987576117382183
-      FocalPoint: [-3.71999907, 0.283822447, 0]
-      Distance: 8.75290012
-      Pitch: 0
-      Yaw: 0
-      View3D: false
     - AssetHandle: 439787924185645325
       FocalPoint: [0.265562296, 4.22628498, 0]
       Distance: 54.7111282
       Pitch: 0
       Yaw: 0
       View3D: false
+    - AssetHandle: 7495987576117382183
+      FocalPoint: [-3.71999907, 0.283822447, 0]
+      Distance: 8.75290012
+      Pitch: 0
+      Yaw: 0
+      View3D: false
+    - AssetHandle: 10602331986987189321
+      FocalPoint: [0, 0, 0]
+      Distance: 10.0250626
+      Pitch: 0.240865529
+      Yaw: -0.424706012
+      View3D: true
