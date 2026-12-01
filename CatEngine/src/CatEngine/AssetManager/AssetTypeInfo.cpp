@@ -5,6 +5,7 @@
 #include "Assets/TextureAtlas/AtlasSerializer.h"
 #include "Importers/AtlasImporter.h"
 #include "Importers/FontImporter.h"
+#include "Importers/MeshImporter.h"
 #include "Importers/PrefabImporter.h"
 #include "Importers/SceneImporter.h"
 #include "Importers/ShaderImporter.h"
@@ -220,6 +221,19 @@ void AssetTypes::RegisterBuiltins() {
     t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
       return ShaderSerializer::Serialize(absPath, *std::static_pointer_cast<ShaderAsset>(asset));
     };
+    Register(std::move(t));
+  }
+
+  // Mesh Information (model files: the user's, never written)
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::Mesh;
+    t.Name = "Mesh";
+    t.AssetExtension = ".catmeshasset";
+    t.SourceExtensions = {".gltf", ".glb", ".obj", ".blend"};
+    t.EditorOwnsSource = false;
+    t.Import = MeshImporter::ImportMesh;
+    t.ConstImport = MeshImporter::ConstImportMesh;
     Register(std::move(t));
   }
 

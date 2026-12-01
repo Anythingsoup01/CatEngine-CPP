@@ -103,6 +103,7 @@ public:
   void SetViewport(int x, int y, uint32_t width, uint32_t height);
   void Clear(const glm::vec4 &color, const VkRect2D *rect = nullptr);
   void ClearColorAttachment(VulkanFramebuffer *framebuffer, uint32_t index, int value);
+  void ClearDepth(); // the bound target's depth, to 1 (nothing if it has none)
   void BindShader(VulkanShader *shader) { m_Shader = shader; }
   void BindVertexArray(VulkanVertexArray *vertexArray) { m_VertexArray = vertexArray; }
   void BindTexture(uint32_t slot, VkImageView view, VkSampler sampler);

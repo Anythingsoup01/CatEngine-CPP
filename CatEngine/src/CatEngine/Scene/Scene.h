@@ -56,6 +56,8 @@ public:
   Entity InstantiatePrefab(const UUID &prefabID, const UUID &parentID = 0);
 
   void DrawEntityRecursive(Entity e, const glm::mat4 &parentWorldMatrix);
+  // The scene's meshes, lit by its lights (nothing if it has no meshes).
+  void Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPosition);
 
   void OnPauseStart();
   void OnPauseStop();

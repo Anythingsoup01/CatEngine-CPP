@@ -256,6 +256,9 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
         m_EntitySelection.HasComponent<CameraComponent>() ||
         m_EntitySelection.HasComponent<SpriteRendererComponent>() ||
         m_EntitySelection.HasComponent<CircleRendererComponent>() ||
+        m_EntitySelection.HasComponent<MeshRendererComponent>() ||
+        m_EntitySelection.HasComponent<DirectionalLightComponent>() ||
+        m_EntitySelection.HasComponent<PointLightComponent>() ||
         m_EntitySelection.HasComponent<Rigidbody2DComponent>() ||
         m_EntitySelection.HasComponent<BoxCollider2DComponent>() ||
         m_EntitySelection.HasComponent<CircleCollider2DComponent>();
@@ -1497,7 +1500,8 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
       entries.push_back({name, category, [this] { AddComponentWithDependencies<T>(m_EntitySelection); }});
   };
   if (!isUI) {
-    const bool noRenderer = !e.HasComponent<SpriteRendererComponent>() && !e.HasComponent<CircleRendererComponent>();
+    const bool noRenderer = !e.HasComponent<SpriteRendererComponent>() && !e.HasComponent<CircleRendererComponent>() &&
+                            !e.HasComponent<MeshRendererComponent>();
     const bool noCollider = !e.HasComponent<BoxCollider2DComponent>() && !e.HasComponent<CircleCollider2DComponent>();
     component(std::type_identity<CameraComponent>{}, "Camera", "General");
     component(std::type_identity<SpriteRendererComponent>{}, "Sprite Renderer", "2D", noRenderer);
@@ -1505,6 +1509,9 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     component(std::type_identity<Rigidbody2DComponent>{}, "Rigidbody 2D", "2D");
     component(std::type_identity<BoxCollider2DComponent>{}, "Box Collider 2D", "2D", noCollider);
     component(std::type_identity<CircleCollider2DComponent>{}, "Circle Collider 2D", "2D", noCollider);
+    component(std::type_identity<MeshRendererComponent>{}, "Mesh Renderer", "3D", noRenderer);
+    component(std::type_identity<DirectionalLightComponent>{}, "Directional Light", "3D");
+    component(std::type_identity<PointLightComponent>{}, "Point Light", "3D");
   }
   if (!hasWorld2D) {
     component(std::type_identity<CanvasComponent>{}, "Canvas", "UI");

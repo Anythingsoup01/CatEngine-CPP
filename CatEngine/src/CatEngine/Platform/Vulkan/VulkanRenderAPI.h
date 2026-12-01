@@ -16,6 +16,7 @@ public:
   void DrawLines(const Ref<VertexArray> &vertexArray, const uint32_t vertexCount) override;
   void SetLineThickness(float thickness) override;
   void SetDepthTest(bool enabled) override;
+  void ClearDepth() override;
   void SetDepthWrite(bool enabled) override;
 };
 

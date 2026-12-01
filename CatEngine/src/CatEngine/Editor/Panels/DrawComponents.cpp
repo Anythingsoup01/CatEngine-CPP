@@ -2,6 +2,7 @@
 
 #include "DrawComponents.h"
 #include "CatEngine/Editor/EditorExtensions.h"
+#include "CatEngine/Renderer/Mesh.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
@@ -457,6 +458,9 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"EventSystem", DrawEventListenerComponent, HasComponentOf<EventSystemComponent>},
       {"SpriteRenderer", DrawSpriteRendererComponent, HasComponentOf<SpriteRendererComponent>},
       {"CircleRenderer", DrawCircleRendererComponent, HasComponentOf<CircleRendererComponent>},
+      {"MeshRenderer", DrawMeshRendererComponent, HasComponentOf<MeshRendererComponent>},
+      {"DirectionalLight", DrawDirectionalLightComponent, HasComponentOf<DirectionalLightComponent>},
+      {"PointLight", DrawPointLightComponent, HasComponentOf<PointLightComponent>},
       {"Camera", DrawCameraComponent, HasComponentOf<CameraComponent>},
       {"Rigidbody2D", DrawRigidbody2DComponent, HasComponentOf<Rigidbody2DComponent>},
       {"BoxCollider2D", DrawBoxCollider2DComponent, HasComponentOf<BoxCollider2DComponent>},
@@ -1668,6 +1672,170 @@ bool DrawSpriteRendererComponent(Entity selection) {
   }
 
   return FinishComponent(selection, component, edited, header, "Sprite Renderer");
+}
+
+// An asset field: a button showing the asset's name that opens a list to pick from (the
+// `builtins` first, then the project's assets of `type`), takes a drop from the Assets panel,
+// and clears with the x beside it.
+static bool DrawAssetSlot(const char *label, const char *tooltip, AssetHandle &handle, AssetType type,
+                          const std::vector<std::pair<std::string, AssetHandle>> &builtins, const char *noneLabel) {
+  CE_PROFILE_FUNCTION();
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  bool changed = false;
+  std::string name = noneLabel;
+  if (handle) {
+    name = "Missing";
+    for (const auto &[builtinName, builtin] : builtins)
+      if (builtin == handle)
+        name = builtinName;
+    if (am->IsAssetHandleValid(handle) && am->GetAssetType(handle) == type)
+      name = am->GetMetaData(handle).AssetName;
+  }
+
+  ImGui::PushID(label);
+  ImGuiDraw::PropertyLabel(label, tooltip);
+  const float clearW = handle ? ImGui::GetFrameHeight() + 4.0f : 0.0f;
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
+  if (ImGui::Button((name + "##Slot").c_str(), ImVec2(std::max(80.0f, ImGui::GetContentRegionAvail().x - clearW), 0.0f)))
+    ImGui::OpenPopup("##Pick");
+  ImGui::PopStyleColor(3);
+  if (handle && EditorExtensions::CanOpenAsset(type) && ImGui::IsItemHovered() &&
+      ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    EditorExtensions::OpenAsset(handle);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Click to pick, or drop one from the Assets panel");
+
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      const char *raw = static_cast<const char *>(p->Data);
+      size_t len = (size_t)p->DataSize;
+      if (len > 0 && raw[len - 1] == '\0')
+        --len;
+      uint64_t parsed = 0;
+      if (std::from_chars(raw, raw + len, parsed).ec == std::errc() && am->IsAssetHandleValid(parsed) &&
+          am->GetAssetType(parsed) == type) {
+        handle = parsed;
+        changed = true;
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+  if (handle) {
+    ImGui::SameLine(0.0f, 4.0f);
+    if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0.0f))) {
+      handle = 0;
+      changed = true;
+    }
+  }
+
+  if (ImGui::BeginPopup("##Pick")) {
+    if (ImGui::Selectable(noneLabel, handle == 0)) {
+      handle = 0;
+      changed = true;
+    }
+    for (const auto &[builtinName, builtin] : builtins)
+      if (ImGui::Selectable(builtinName.c_str(), handle == builtin)) {
+        handle = builtin;
+        changed = true;
+      }
+    std::vector<std::pair<std::string, AssetHandle>> assets;
+    for (const auto &[h, meta] : am->GetAssetRegistry())
+      if (meta.Type == type)
+        assets.emplace_back(meta.AssetName, h);
+    std::sort(assets.begin(), assets.end());
+    if (!assets.empty())
+      ImGui::Separator();
+    for (const auto &[assetName, h] : assets) {
+      ImGui::PushID((int)(uint64_t)h);
+      if (ImGui::Selectable(assetName.c_str(), handle == h)) {
+        handle = h;
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+bool DrawMeshRendererComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<MeshRendererComponent>())
+    return false;
+  auto &component = selection.GetComponent<MeshRendererComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "MeshRenderer", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    std::vector<std::pair<std::string, AssetHandle>> primitives;
+    for (int p = 1; p < (int)MeshPrimitive::Count; ++p)
+      primitives.emplace_back(MeshLibrary::GetPrimitiveName((MeshPrimitive)p),
+                              MeshLibrary::GetPrimitiveHandle((MeshPrimitive)p));
+    edited |= DrawAssetSlot("Mesh", "A built-in shape, or a model imported into the project (.glb, .gltf, .obj, .blend)",
+                            component.Mesh, AssetType::Mesh, primitives, "None");
+    if (Ref<Mesh> mesh = MeshLibrary::Get(component.Mesh)) {
+      ImGuiDraw::PropertyLabel("");
+      ImGui::TextDisabled("%u triangles, %zu submesh%s", mesh->GetTriangleCount(), mesh->GetSubMeshes().size(),
+                          mesh->GetSubMeshes().size() == 1 ? "" : "es");
+    }
+    edited |= ImGuiDraw::ColorEdit4("Color", component.Color);
+    edited |= DrawAssetSlot("Texture", "Replaces the mesh's own base colour texture", component.Texture,
+                            AssetType::Texture2D, {}, "The mesh's own");
+    edited |= ImGuiDraw::Vec1("Tiling", component.TilingFactor, 0.05f, 0.0f, 100.0f);
+    edited |= ImGuiDraw::CheckBox("Override Surface", component.OverrideSurface);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Use the roughness and metallic below, not the mesh material's");
+    ImGui::BeginDisabled(!component.OverrideSurface);
+    edited |= ImGuiDraw::Vec1("Roughness", component.Roughness, 0.01f, 0.0f, 1.0f);
+    edited |= ImGuiDraw::Vec1("Metallic", component.Metallic, 0.01f, 0.0f, 1.0f);
+    ImGui::EndDisabled();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Mesh Renderer");
+}
+
+bool DrawDirectionalLightComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<DirectionalLightComponent>())
+    return false;
+  auto &component = selection.GetComponent<DirectionalLightComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "DirectionalLight", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("Shines along the object's forward (-Z) direction: rotate it to aim.");
+    ImGui::PopTextWrapPos();
+    edited |= ImGuiDraw::ColorEdit3("Color", component.Color);
+    edited |= ImGuiDraw::Vec1("Intensity", component.Intensity, 0.01f, 0.0f, 100.0f);
+    edited |= ImGuiDraw::ColorEdit3("Ambient", component.AmbientColor);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Light everything gets, whichever way it faces");
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Directional Light");
+}
+
+bool DrawPointLightComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<PointLightComponent>())
+    return false;
+  auto &component = selection.GetComponent<PointLightComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "PointLight", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::ColorEdit3("Color", component.Color);
+    edited |= ImGuiDraw::Vec1("Intensity", component.Intensity, 0.05f, 0.0f, 1000.0f);
+    edited |= ImGuiDraw::Vec1("Range", component.Range, 0.05f, 0.01f, 1000.0f);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("How far it reaches: it fades to nothing there");
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Point Light");
 }
 
 bool DrawCircleRendererComponent(Entity selection) {

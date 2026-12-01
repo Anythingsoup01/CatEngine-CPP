@@ -232,9 +232,20 @@ void EditorLayer::OnImGuiDraw() {
 void EditorLayer::OnOverlayRender() {
   CE_PROFILE_FUNCTION();
   // Overlays (grid, outlines, handles) go over the scene and UI regardless of depth.
+  // In 3D the grid is hidden behind meshes (tested against their depth, without writing its own);
+  // everything after it draws on top.
+  if (m_ViewMode == ViewMode::Mode3D) {
+    RenderCommand::SetDepthTest(true);
+    RenderCommand::SetDepthWrite(false);
+    Renderer2D::BeginScene(m_EditorCamera);
+    DrawEditorGrid();
+    Renderer2D::EndScene();
+    RenderCommand::SetDepthWrite(true);
+  }
   RenderCommand::SetDepthTest(false);
   Renderer2D::BeginScene(m_EditorCamera);
-  DrawEditorGrid(); // first, so the outlines below sit on top of it
+  if (m_ViewMode != ViewMode::Mode3D)
+    DrawEditorGrid(); // first, so the outlines below sit on top of it
   DrawScriptGizmos();
   {
     Entity selectedEntity = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")->GetSelectedEntity();
@@ -2025,7 +2036,10 @@ void EditorLayer::DrawEditorGrid() {
   const bool flat = m_ViewMode == ViewMode::Mode2D;
   const glm::vec3 f = m_EditorCamera.GetFocalPoint();
   const glm::vec2 centre = flat ? glm::vec2(f.x, f.y) : glm::vec2(f.x, f.z); // in the plane's (u, v)
-  auto P = [&](float u, float v) { return flat ? glm::vec3(u, v, 0.0f) : glm::vec3(u, 0.0f, v); };
+  // In 3D the grid is depth-tested against the meshes: a hair below y = 0, so a floor lying exactly
+  // on it hides it cleanly (level with it, the two would flicker).
+  const float sink = flat ? 0.0f : -0.002f * std::max(m_EditorCamera.GetDistance(), 1.0f);
+  auto P = [&](float u, float v) { return flat ? glm::vec3(u, v, 0.0f) : glm::vec3(u, sink, v); };
 
   // How much of the plane is in view, roughly, at the focal distance.
   const float distance = std::max(m_EditorCamera.GetDistance(), 0.01f);

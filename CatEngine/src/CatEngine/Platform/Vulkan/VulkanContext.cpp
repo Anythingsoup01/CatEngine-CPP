@@ -866,6 +866,20 @@ void VulkanContext::Clear(const glm::vec4 &color, const VkRect2D *rect) {
   vkCmdClearAttachments(m_Cmd, (uint32_t)clears.size(), clears.data(), 1, &clearRect);
 }
 
+void VulkanContext::ClearDepth() {
+  EnsureRendering();
+  VulkanFramebuffer *target = m_RenderingTarget;
+  VulkanImage *depth = target ? target->GetDepthImage() : nullptr;
+  if (!depth)
+    return;
+  VkClearAttachment c{VK_IMAGE_ASPECT_DEPTH_BIT, 0, {}};
+  if (depth->Format != VK_FORMAT_D32_SFLOAT)
+    c.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+  c.clearValue.depthStencil = {1.0f, 0};
+  VkClearRect rect{{{0, 0}, target->GetExtent()}, 0, 1};
+  vkCmdClearAttachments(m_Cmd, 1, &c, 1, &rect);
+}
+
 void VulkanContext::ClearColorAttachment(VulkanFramebuffer *framebuffer, uint32_t index, int value) {
   auto &images = framebuffer->GetColorImages();
   if (index >= images.size())

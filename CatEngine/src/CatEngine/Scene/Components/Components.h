@@ -3,6 +3,8 @@
 #include "2D/CircleRenderer.h"
 #include "2D/SpriteRenderer.h"
 
+#include "3D/Lights.h"
+#include "3D/MeshRenderer.h"
 #include "3D/TransformComponent.h"
 
 #include "Asset/PrefabLink.h"
@@ -36,6 +38,7 @@ template <typename... Component> struct ComponentGroup {};
 using AllComponents = ComponentGroup<
     TagComponent, LayerComponent, ObjectStateComponent, TransformComponent,
     CameraComponent, SpriteRendererComponent, CircleRendererComponent,
+    MeshRendererComponent, DirectionalLightComponent, PointLightComponent,
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
     ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, CanvasComponent, CanvasGroupComponent,

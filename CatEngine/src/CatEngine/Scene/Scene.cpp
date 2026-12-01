@@ -15,6 +15,7 @@
 #include "CatEngine/Prefab/PrefabManager.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Renderer2D.h"
+#include "CatEngine/Renderer/Renderer3D.h"
 #include "CatEngine/Renderer/RenderCommand.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
 #include "UI/UIEventInvoker.h"
@@ -132,6 +133,9 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     CameraComponent,
     SpriteRendererComponent,
     CircleRendererComponent,
+    MeshRendererComponent,
+    DirectionalLightComponent,
+    PointLightComponent,
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
@@ -211,6 +215,7 @@ void Scene::OnUpdateEditor(Time ts, EditorCamera &camera) {
 
   UpdateTransforms();
 
+  Render3D(camera.GetViewProjection(), camera.GetPosition());
   Renderer2D::BeginScene(camera);
   const auto &rootEntities = GetRootEntities();
   for (auto entityID : rootEntities) {
@@ -267,6 +272,7 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
 
     m_GameViewProjection = mainCamera->Camera.GetProjection() * glm::inverse(cameraTransform);
     m_GameViewSize = glm::vec2(view.Size);
+    Render3D(m_GameViewProjection, glm::vec3(cameraTransform[3]));
     Renderer2D::BeginScene(mainCamera->Camera.GetProjection(), cameraTransform);
     const auto &rootEntities = GetRootEntities();
     for (auto entityID : rootEntities) {
@@ -370,6 +376,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
 
     m_GameViewProjection = mainCamera->Camera.GetProjection() * glm::inverse(cameraTransform);
     m_GameViewSize = glm::vec2(view.Size);
+    Render3D(m_GameViewProjection, glm::vec3(cameraTransform[3]));
     Renderer2D::BeginScene(mainCamera->Camera.GetProjection(), cameraTransform);
     const auto &rootEntities = GetRootEntities();
     for (auto entityID : rootEntities) {
@@ -461,6 +468,7 @@ void Scene::OnUpdateSimulation(Time time, EditorCamera &camera) {
     // Physics 2D
     Physics2D::Get().Update(time);
   }
+  Render3D(camera.GetViewProjection(), camera.GetPosition());
   Renderer2D::BeginScene(camera);
   const auto &rootEntities = GetRootEntities();
   for (auto entityID : rootEntities) {
@@ -1082,7 +1090,12 @@ bool Scene::ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &ou
         add(glm::vec3(canvasToWorld * glm::vec4(c, 0.0f, 1.0f)));
     } else if (!rect && e.HasComponent<TransformComponent>()) {
       const glm::mat4 world = e.GetWorldTransform();
-      if (e.HasComponent<SpriteRendererComponent>() || e.HasComponent<CircleRendererComponent>() ||
+      Ref<Mesh> mesh = e.HasComponent<MeshRendererComponent>() ? MeshLibrary::Get(e.GetComponent<MeshRendererComponent>().Mesh) : nullptr;
+      if (mesh) {
+        const glm::vec3 lo = mesh->GetBoundsMin(), hi = mesh->GetBoundsMax();
+        for (int corner = 0; corner < 8; ++corner)
+          add(glm::vec3(world * glm::vec4(corner & 1 ? hi.x : lo.x, corner & 2 ? hi.y : lo.y, corner & 4 ? hi.z : lo.z, 1.0f)));
+      } else if (e.HasComponent<SpriteRendererComponent>() || e.HasComponent<CircleRendererComponent>() ||
           e.HasComponent<BoxCollider2DComponent>() || e.HasComponent<CircleCollider2DComponent>()) {
         for (glm::vec2 c : {glm::vec2(-0.5f, -0.5f), glm::vec2(0.5f, -0.5f), glm::vec2(0.5f, 0.5f), glm::vec2(-0.5f, 0.5f)})
           add(glm::vec3(world * glm::vec4(c, 0.0f, 1.0f)));
@@ -1108,6 +1121,7 @@ void Scene::PreparePreview() {
 void Scene::RenderPreview(const glm::mat4 &projection, const glm::mat4 &cameraTransform) {
   CE_PROFILE_FUNCTION();
   PreparePreview();
+  Render3D(projection * glm::inverse(cameraTransform), glm::vec3(cameraTransform[3]));
   Renderer2D::BeginScene(projection, cameraTransform);
   for (auto entityID : GetRootEntities())
     if (Entity root = GetEntityByUUID(entityID))
@@ -1866,6 +1880,9 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     CameraComponent,
     SpriteRendererComponent,
     CircleRendererComponent,
+    MeshRendererComponent,
+    DirectionalLightComponent,
+    PointLightComponent,
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
@@ -1896,6 +1913,9 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         CameraComponent,
         SpriteRendererComponent,
         CircleRendererComponent,
+        MeshRendererComponent,
+        DirectionalLightComponent,
+        PointLightComponent,
         Rigidbody2DComponent,
         BoxCollider2DComponent,
         CircleCollider2DComponent,
@@ -1945,6 +1965,75 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   UIEvents::RemapTargets(newEntity, remap);
 
   return newEntity;
+}
+
+// The meshes and lights of the active entities (parents' transforms applied), drawn lit before
+// the 2D pass. Nothing at all happens in a scene without meshes.
+void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPosition) {
+  CE_PROFILE_FUNCTION();
+  {
+    auto meshes = m_Registry.view<MeshRendererComponent>();
+    if (meshes.begin() == meshes.end())
+      return;
+  }
+
+  struct Item {
+    glm::mat4 World;
+    Entity E;
+  };
+  std::vector<Item> items;
+  LightEnvironment lights;
+  bool anyLight = false, directional = false;
+  std::function<void(Entity, const glm::mat4 &)> visit = [&](Entity e, const glm::mat4 &parent) {
+    if (!e || !e.GetComponent<ObjectStateComponent>().Active)
+      return;
+    const glm::mat4 world = parent * e.GetComponent<TransformComponent>().GetLocalTransform();
+    if (e.HasComponent<MeshRendererComponent>() && e.GetComponent<MeshRendererComponent>().Active)
+      items.push_back({world, e});
+    if (e.HasComponent<DirectionalLightComponent>()) {
+      const auto &light = e.GetComponent<DirectionalLightComponent>();
+      if (light.Active && !directional) { // the first one
+        directional = anyLight = true;
+        lights.Directional = DirectionalLight{glm::mat3(world) * glm::vec3(0.0f, 0.0f, -1.0f), light.Color, light.Intensity};
+        lights.Ambient = light.AmbientColor;
+      }
+    }
+    if (e.HasComponent<PointLightComponent>()) {
+      const auto &light = e.GetComponent<PointLightComponent>();
+      if (light.Active && lights.PointLights.size() < LightEnvironment::kMaxPointLights) {
+        anyLight = true;
+        lights.PointLights.push_back({glm::vec3(world[3]), light.Color, light.Intensity, light.Range});
+      }
+    }
+    for (UUID child : e.GetComponent<RelationshipComponent>().Children)
+      visit(GetEntityByUUID(child), world);
+  };
+  for (UUID root : GetRootEntities())
+    visit(GetEntityByUUID(root), glm::mat4(1.0f));
+  if (items.empty())
+    return;
+  if (!anyLight)
+    lights = LightEnvironment::Default(); // a scene without lights is still visible
+
+  Renderer3D::BeginScene(viewProjection, cameraPosition, lights);
+  for (Item &item : items) {
+    const auto &mrc = item.E.GetComponent<MeshRendererComponent>();
+    Ref<Mesh> mesh = MeshLibrary::Get(mrc.Mesh);
+    if (!mesh)
+      continue;
+    MeshMaterialOverride material;
+    material.Color = mrc.Color;
+    material.Tiling = mrc.TilingFactor;
+    if (mrc.Texture && AssetManager::IsAssetHandleValid(mrc.Texture) &&
+        AssetManager::GetAssetType(mrc.Texture) == AssetType::Texture2D)
+      material.Texture = AssetManager::GetAsset<Texture2D>(mrc.Texture);
+    if (mrc.OverrideSurface) {
+      material.Roughness = mrc.Roughness;
+      material.Metallic = mrc.Metallic;
+    }
+    Renderer3D::DrawMesh(item.World, mesh, material, (int)item.E.GetEntityID());
+  }
+  Renderer3D::EndScene();
 }
 
 void Scene::DrawEntityRecursive(Entity entity, const glm::mat4 &parentWorldMatrix) {
@@ -2146,6 +2235,9 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       CameraComponent,
       SpriteRendererComponent,
       CircleRendererComponent,
+      MeshRendererComponent,
+      DirectionalLightComponent,
+      PointLightComponent,
       Rigidbody2DComponent,
       BoxCollider2DComponent,
       CircleCollider2DComponent,
@@ -2169,6 +2261,9 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       CameraComponent,
       SpriteRendererComponent,
       CircleRendererComponent,
+      MeshRendererComponent,
+      DirectionalLightComponent,
+      PointLightComponent,
       Rigidbody2DComponent,
       BoxCollider2DComponent,
       CircleCollider2DComponent,
@@ -2217,6 +2312,9 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<CameraComponent>();
   removeIfMissingOnPrefab.template operator()<SpriteRendererComponent>();
   removeIfMissingOnPrefab.template operator()<CircleRendererComponent>();
+  removeIfMissingOnPrefab.template operator()<MeshRendererComponent>();
+  removeIfMissingOnPrefab.template operator()<DirectionalLightComponent>();
+  removeIfMissingOnPrefab.template operator()<PointLightComponent>();
   removeIfMissingOnPrefab.template operator()<Rigidbody2DComponent>();
   removeIfMissingOnPrefab.template operator()<BoxCollider2DComponent>();
   removeIfMissingOnPrefab.template operator()<CircleCollider2DComponent>();
@@ -2389,6 +2487,15 @@ void Scene::OnComponentAdded<TransformComponent>(Entity entity, TransformCompone
 
 template <>
 void Scene::OnComponentAdded<CircleRendererComponent>(Entity entity, CircleRendererComponent &component) { CE_PROFILE_FUNCTION(); }
+
+template <>
+void Scene::OnComponentAdded<MeshRendererComponent>(Entity entity, MeshRendererComponent &component) { CE_PROFILE_FUNCTION(); }
+
+template <>
+void Scene::OnComponentAdded<DirectionalLightComponent>(Entity entity, DirectionalLightComponent &component) { CE_PROFILE_FUNCTION(); }
+
+template <>
+void Scene::OnComponentAdded<PointLightComponent>(Entity entity, PointLightComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<SpriteRendererComponent>(Entity entity, SpriteRendererComponent &component) { CE_PROFILE_FUNCTION(); }

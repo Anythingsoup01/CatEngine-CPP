@@ -2,6 +2,7 @@
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "SceneHierarchyPanel.h"
 
+#include "CatEngine/Renderer/Mesh.h"
 #include "CatEngine/Core/Application.h"
 
 #include "CatEngine/Editor/IconManager.h"
@@ -676,6 +677,26 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
         e.AddComponent<Rigidbody2DComponent>();
         e.AddComponent<CircleCollider2DComponent>();
       });
+    ImGui::EndMenu();
+  }
+
+  if (ImGui::BeginMenu("3D")) {
+    for (int p = 1; p < (int)MeshPrimitive::Count; ++p) {
+      const char *name = MeshLibrary::GetPrimitiveName((MeshPrimitive)p);
+      if (ImGui::MenuItem(name))
+        make(name, [p](Entity e) {
+          e.AddComponent<MeshRendererComponent>(MeshLibrary::GetPrimitiveHandle((MeshPrimitive)p));
+        });
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Directional Light"))
+      make("Directional Light", [](Entity e) {
+        e.AddComponent<DirectionalLightComponent>();
+        // Down and across, so lit faces and their sides differ.
+        e.GetComponent<TransformComponent>().LocalRotation = glm::radians(glm::vec3(-50.0f, -30.0f, 0.0f));
+      });
+    if (ImGui::MenuItem("Point Light"))
+      make("Point Light", [](Entity e) { e.AddComponent<PointLightComponent>(); });
     ImGui::EndMenu();
   }
 

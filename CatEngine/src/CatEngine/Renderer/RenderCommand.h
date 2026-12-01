@@ -34,6 +34,7 @@ public:
     s_RenderAPI->DrawLines(vertexArray, vertexCount);
   }
 
+  static inline void ClearDepth() { s_RenderAPI->ClearDepth(); }
   static inline void Clear(const glm::vec4 &clearColor) {
     s_RenderAPI->Clear(clearColor);
   }

@@ -18,6 +18,8 @@ public:
   virtual void SetViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) = 0;
   virtual void Clear(const glm::vec4 &clearColor) = 0;
   virtual void ClearRegion(int x, int y, int w, int h, const glm::vec4 &clearColor) = 0;
+  // Just the depth (to the far plane), all of the bound target: a 3D pass starting.
+  virtual void ClearDepth() = 0;
 
   virtual void DrawIndexed(const Ref<VertexArray> &vertexArray) = 0;
   virtual void DrawIndexed(const Ref<VertexArray> &vertexArray,

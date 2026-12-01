@@ -30,8 +30,10 @@ std::string Lower(std::string s) {
 // RGBA8 pixels (any format stb_image reads) as a texture. Flipped like every engine texture
 // (row 0 at the bottom), so UVs are V-up.
 Ref<Texture2D> MakeTexture(stbi_uc *pixels, int width, int height) {
-  if (!pixels)
+  if (!pixels || width <= 0 || height <= 0) {
+    stbi_image_free(pixels);
     return nullptr;
+  }
   TextureSpecification spec;
   spec.Width = (uint32_t)width;
   spec.Height = (uint32_t)height;
@@ -49,13 +51,15 @@ Ref<Texture2D> MakeTexture(stbi_uc *pixels, int width, int height) {
 Ref<Texture2D> LoadTextureFile(const std::filesystem::path &path) {
   int w = 0, h = 0, channels = 0;
   stbi_set_flip_vertically_on_load(1);
-  return MakeTexture(stbi_load(path.string().c_str(), &w, &h, &channels, 4), w, h);
+  stbi_uc *pixels = stbi_load(path.string().c_str(), &w, &h, &channels, 4); // (before w and h are read)
+  return MakeTexture(pixels, w, h);
 }
 
 Ref<Texture2D> LoadTextureMemory(const uint8_t *bytes, size_t size) {
   int w = 0, h = 0, channels = 0;
   stbi_set_flip_vertically_on_load(1);
-  return MakeTexture(stbi_load_from_memory(bytes, (int)size, &w, &h, &channels, 4), w, h);
+  stbi_uc *pixels = stbi_load_from_memory(bytes, (int)size, &w, &h, &channels, 4); // (before w and h are read)
+  return MakeTexture(pixels, w, h);
 }
 
 // ---- glTF ------------------------------------------------------------------------------------

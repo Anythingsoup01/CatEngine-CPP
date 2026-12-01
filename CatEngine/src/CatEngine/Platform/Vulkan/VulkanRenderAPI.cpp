@@ -59,6 +59,11 @@ void VulkanRenderAPI::SetDepthTest(bool enabled) {
   VulkanContext::Get().SetDepthTest(enabled);
 }
 
+void VulkanRenderAPI::ClearDepth() {
+  CE_PROFILE_FUNCTION();
+  VulkanContext::Get().ClearDepth();
+}
+
 void VulkanRenderAPI::SetDepthWrite(bool enabled) {
   CE_PROFILE_FUNCTION();
   VulkanContext::Get().SetDepthWrite(enabled);

@@ -4,6 +4,7 @@
 
 #include "RenderCommand.h"
 #include "Renderer2D.h"
+#include "Renderer3D.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -13,10 +14,12 @@ void Renderer::Init() {
   CE_PROFILE_FUNCTION();
   RenderCommand::Init();
   Renderer2D::Init();
+  Renderer3D::Init();
 }
 
 void Renderer::Shutdown() {
   CE_PROFILE_FUNCTION();
+  Renderer3D::Shutdown();
   Renderer2D::Shutdown();
 }
 

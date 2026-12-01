@@ -58,7 +58,23 @@ void OpenGLRenderAPI::SetViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h
 void OpenGLRenderAPI::Clear(const glm::vec4 &clearColor) {
   CE_PROFILE_FUNCTION();
   glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
-  glClear(GL_COLOR_BUFFER_BIT);
+  // Depth too (as on Vulkan). OpenGL only clears depth while it may be written.
+  GLboolean depthWrite = GL_TRUE;
+  glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+  glDepthMask(GL_TRUE);
+  glClearDepth(1.0);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glDepthMask(depthWrite);
+}
+
+void OpenGLRenderAPI::ClearDepth() {
+  CE_PROFILE_FUNCTION();
+  GLboolean depthWrite = GL_TRUE;
+  glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+  glDepthMask(GL_TRUE);
+  glClearDepth(1.0);
+  glClear(GL_DEPTH_BUFFER_BIT);
+  glDepthMask(depthWrite);
 }
 
 void OpenGLRenderAPI::ClearRegion(int x, int y, int w, int h, const glm::vec4 &clearColor) {

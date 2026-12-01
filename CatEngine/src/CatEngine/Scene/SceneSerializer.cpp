@@ -412,6 +412,46 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::EndMap; // CircleRendererComponent
   }
 
+  if (entity.HasComponent<MeshRendererComponent>()) {
+    auto &mrc = entity.GetComponent<MeshRendererComponent>();
+    out << YAML::Key << "MeshRendererComponent" << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << mrc.Active;
+    out << YAML::Key << "Mesh" << YAML::Value << mrc.Mesh;
+    out << YAML::Key << "Color" << YAML::Value << mrc.Color;
+    out << YAML::Key << "Texture" << YAML::Value << mrc.Texture;
+    out << YAML::Key << "TilingFactor" << YAML::Value << mrc.TilingFactor;
+    out << YAML::Key << "OverrideSurface" << YAML::Value << mrc.OverrideSurface;
+    out << YAML::Key << "Roughness" << YAML::Value << mrc.Roughness;
+    out << YAML::Key << "Metallic" << YAML::Value << mrc.Metallic;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << mrc.PrefabDirty;
+    if (s_ClearEditFlags) mrc.EditDirty = false;
+    out << YAML::EndMap;
+  }
+
+  if (entity.HasComponent<DirectionalLightComponent>()) {
+    auto &light = entity.GetComponent<DirectionalLightComponent>();
+    out << YAML::Key << "DirectionalLightComponent" << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << light.Active;
+    out << YAML::Key << "Color" << YAML::Value << light.Color;
+    out << YAML::Key << "Intensity" << YAML::Value << light.Intensity;
+    out << YAML::Key << "AmbientColor" << YAML::Value << light.AmbientColor;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << light.PrefabDirty;
+    if (s_ClearEditFlags) light.EditDirty = false;
+    out << YAML::EndMap;
+  }
+
+  if (entity.HasComponent<PointLightComponent>()) {
+    auto &light = entity.GetComponent<PointLightComponent>();
+    out << YAML::Key << "PointLightComponent" << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << light.Active;
+    out << YAML::Key << "Color" << YAML::Value << light.Color;
+    out << YAML::Key << "Intensity" << YAML::Value << light.Intensity;
+    out << YAML::Key << "Range" << YAML::Value << light.Range;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << light.PrefabDirty;
+    if (s_ClearEditFlags) light.EditDirty = false;
+    out << YAML::EndMap;
+  }
+
   if (entity.HasComponent<CameraComponent>()) {
     out << YAML::Key << "CameraComponent";
     out << YAML::BeginMap; // CameraComponent
@@ -1052,6 +1092,37 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     crc.Thickness = circleRendererComponent["Thickness"].as<float>();
     crc.Fade = circleRendererComponent["Fade"].as<float>();
     crc.PrefabDirty = circleRendererComponent["PrefabDirty"].as<bool>(false);
+  }
+
+  if (auto node = entity["MeshRendererComponent"]) {
+    auto &mrc = deserializedEntity.GetOrAddComponent<MeshRendererComponent>();
+    mrc.Active = node["Active"].as<bool>(true);
+    mrc.Mesh = node["Mesh"].as<UUID>(UUID(0));
+    mrc.Color = node["Color"].as<glm::vec4>(glm::vec4(1.0f));
+    mrc.Texture = node["Texture"].as<UUID>(UUID(0));
+    mrc.TilingFactor = node["TilingFactor"].as<float>(1.0f);
+    mrc.OverrideSurface = node["OverrideSurface"].as<bool>(false);
+    mrc.Roughness = node["Roughness"].as<float>(0.6f);
+    mrc.Metallic = node["Metallic"].as<float>(0.0f);
+    mrc.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+
+  if (auto node = entity["DirectionalLightComponent"]) {
+    auto &light = deserializedEntity.GetOrAddComponent<DirectionalLightComponent>();
+    light.Active = node["Active"].as<bool>(true);
+    light.Color = node["Color"].as<glm::vec3>(glm::vec3(1.0f));
+    light.Intensity = node["Intensity"].as<float>(1.0f);
+    light.AmbientColor = node["AmbientColor"].as<glm::vec3>(light.AmbientColor);
+    light.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+
+  if (auto node = entity["PointLightComponent"]) {
+    auto &light = deserializedEntity.GetOrAddComponent<PointLightComponent>();
+    light.Active = node["Active"].as<bool>(true);
+    light.Color = node["Color"].as<glm::vec3>(glm::vec3(1.0f));
+    light.Intensity = node["Intensity"].as<float>(8.0f);
+    light.Range = node["Range"].as<float>(10.0f);
+    light.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
 
   auto cameraComponent = entity["CameraComponent"];
