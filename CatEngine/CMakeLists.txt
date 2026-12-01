@@ -96,6 +96,7 @@ src/CatEngine/Project/Project.cpp
 src/CatEngine/Project/ProjectSerializer.cpp
 src/CatEngine/Scene/Scene.cpp
 src/CatEngine/Scene/SceneManager.cpp
+src/CatEngine/Build/GameBuilder.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
 src/CatEngine/Scene/SceneSnapshot.cpp
 src/CatEngine/Scene/UI/EventSystem.cpp

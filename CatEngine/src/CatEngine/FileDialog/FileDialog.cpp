@@ -53,4 +53,16 @@ std::string FileDialog::SaveFile(const std::initializer_list<FilterElements> &fi
   }
 }
 
+std::string FileDialog::PickFolder(const std::string &start) {
+  CE_PROFILE_FUNCTION();
+  NFD::Guard nfdGuard;
+  NFD::UniquePath outPath;
+  const nfdresult_t result = NFD::PickFolder(outPath, start.empty() ? nullptr : start.c_str());
+  if (result == NFD_OKAY)
+    return (const char *)outPath.get();
+  if (result != NFD_CANCEL)
+    CE_API_ERROR("Couldn't pick a folder: {}", NFD::GetError() ? NFD::GetError() : "unknown error");
+  return "";
+}
+
 } // namespace CatEngine

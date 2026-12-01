@@ -101,6 +101,8 @@ void ScriptEngine::Init() {
 
 size_t ScriptEngine::PlanLoadWork() {
   CE_PROFILE_FUNCTION();
+  if (IsPrebuilt())
+    return 0; // (nothing to compile)
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(Application::Get().GetMainPath() / "build/CatScriptCore/libCatScriptCore.so",
                                          Application::Get().GetMainPath() / "CatScriptCore/src");
@@ -974,6 +976,14 @@ void ScriptEngine::CapyInit() {
   EditorScripting::OnScriptsUnloading();
   Physics::Get().OnScriptsUnloading(); // (engines scripts registered go with them)
 
+  // A shipped game: its scripts were built with it. Loaded as they are: no compiler, no sources.
+  if (IsPrebuilt()) {
+    Capybara::Capybara::SetExternalLibrary(s_PrebuiltCore, s_PrebuiltHeaders);
+    if (!s_PrebuiltScripts.empty() && !Capybara::Capybara::LoadPrebuilt(s_PrebuiltScripts))
+      CE_API_ERROR("Couldn't load the game's scripts ({})", s_PrebuiltScripts.string());
+    return;
+  }
+
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
   Capybara::Capybara::SetExternalLibrary(
       Application::Get().GetMainPath() /
@@ -1018,7 +1028,8 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
 
   // Signatures and the set of engine types can change with any rebuild.
   m_CallableMethodCache.clear();
-  m_EngineTypeNames = CollectEngineTypeNames(Application::Get().GetMainPath() / "CatScriptCore/src");
+  m_EngineTypeNames =
+      CollectEngineTypeNames(IsPrebuilt() ? s_PrebuiltHeaders : Application::Get().GetMainPath() / "CatScriptCore/src");
 
   for (auto &[className, classObj] : capyClasses) {
     if (classObj->Visibility == Capybara::MemberVisibility::Private ||

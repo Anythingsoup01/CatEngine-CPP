@@ -5,8 +5,12 @@
 #include "CatEngine/Project/ProjectSerializer.h"
 #include "CatEngine/Renderer/RenderAPI.h"
 
+#include "CatEngine/Scripting/ScriptEngine.h"
+
 #include "CatRuntime/RuntimeLayer.h"
 
+#include <fstream>
+#include <map>
 #include <unistd.h>
 
 namespace CatEngine {
@@ -30,11 +34,51 @@ std::filesystem::path FindProject(const ApplicationCommandLineArgs &args) {
   return {};
 }
 
+// A shipped game (CatEngine's Build): CatGame.yaml beside the player, or a folder up from bin/.
+// Its `key: value` lines say where the project, the built scripts and the script core are.
+bool FindShippedGame(std::filesystem::path &root, std::map<std::string, std::string> &manifest) {
+  std::error_code ec;
+  const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  for (const std::filesystem::path &dir : {exe.parent_path().parent_path(), exe.parent_path()}) {
+    std::ifstream in(dir / "CatGame.yaml");
+    if (!in)
+      continue;
+    for (std::string line; std::getline(in, line);) {
+      if (line.empty() || line[0] == '#')
+        continue;
+      const size_t colon = line.find(':');
+      if (colon == std::string::npos)
+        continue;
+      std::string key = line.substr(0, colon), value = line.substr(colon + 1);
+      value.erase(0, value.find_first_not_of(" \t"));
+      if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+        value = value.substr(1, value.size() - 2);
+      manifest[key] = value;
+    }
+    root = dir;
+    return manifest.contains("Project");
+  }
+  return false;
+}
+
 } // namespace
 
 Application *CreateApplication(const ApplicationCommandLineArgs &args) {
   CE_PROFILE_FUNCTION();
-  const std::filesystem::path project = FindProject(args);
+  std::filesystem::path project;
+  std::filesystem::path shippedRoot;
+  std::map<std::string, std::string> manifest;
+  if (FindShippedGame(shippedRoot, manifest)) {
+    // Everything is relative to the game's folder (the engine's Resources too), wherever it
+    // was started from. Its scripts are already built: no compiler or sources.
+    std::filesystem::current_path(shippedRoot);
+    project = shippedRoot / manifest["Project"];
+    ScriptEngine::UsePrebuilt(shippedRoot / manifest["ScriptCore"],
+                              manifest.contains("Scripts") ? shippedRoot / manifest["Scripts"] : std::filesystem::path(),
+                              shippedRoot / manifest["ScriptCoreHeaders"]);
+  } else {
+    project = FindProject(args);
+  }
 
   ApplicationSpecification spec;
   spec.Name = "CatEngine";

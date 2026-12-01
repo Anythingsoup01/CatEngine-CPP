@@ -307,6 +307,17 @@ public:
   static ScriptEngine &GetMutable() { return *s_Instance; }
   static bool Exists() { return s_Instance != nullptr; } // (tools and tests run without one)
 
+  // A shipped game: scripts already built. Init loads `scripts` (linked against `scriptCore`)
+  // as they are, with no compiler, sources or file watcher; `scriptCoreHeaders` is where the
+  // script core's own type names are read from (so they aren't taken for scripts).
+  static void UsePrebuilt(const std::filesystem::path &scriptCore, const std::filesystem::path &scripts,
+                          const std::filesystem::path &scriptCoreHeaders) {
+    s_PrebuiltCore = scriptCore;
+    s_PrebuiltScripts = scripts;
+    s_PrebuiltHeaders = scriptCoreHeaders;
+  }
+  static bool IsPrebuilt() { return !s_PrebuiltCore.empty(); } // (scripts may be empty: a game without any)
+
   // ---- Edit mode (the editor's script API: OnInspectorGUI, gizmos, OnEditorUpdate...) ----
   // An object of an entity's script while editing, with the inspector's current values pushed in.
   // Null if the class isn't loaded. Dropped when scripts reload or the scene changes.
@@ -338,6 +349,7 @@ private:
 
 private:
   static inline ScriptEngine *s_Instance;
+  static inline std::filesystem::path s_PrebuiltCore, s_PrebuiltScripts, s_PrebuiltHeaders; // (UsePrebuilt)
 
   std::unordered_set<std::string> m_EngineTypeNames;
   std::unordered_map<std::string, std::vector<UICallableMethod>> m_CallableMethodCache; // per class, until reload

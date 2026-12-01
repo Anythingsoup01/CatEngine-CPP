@@ -2,6 +2,8 @@
 
 #include "CatEngine/Scripting/ScriptRequirements.h"
 #include "CatEngine/Scene/SceneManager.h"
+#include "CatEngine/Build/GameBuilder.h"
+#include "CatEngine/FileDialog/FileDialog.h"
 #include <Capybara/Core/Capybara.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -1508,6 +1510,13 @@ void EditorLayer::UI_MenuBar() {
       SaveSceneAs();
       SaveProject();
     }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Build Game...", "Ctrl+Shift+B", false, project && editing))
+      BuildGame(/*pickFolder*/ true, /*run*/ false);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("The game in a folder of its own, to run without the editor (or on another machine)");
+    if (ImGui::MenuItem("Build And Run", nullptr, false, project && editing))
+      BuildGame(/*pickFolder*/ Project::GetConfig().Player.BuildDirectory.empty(), /*run*/ true);
     ImGui::Separator();
     if (ImGui::MenuItem("Exit"))
       // Asks about unsaved changes first, like switching scenes does.
@@ -3044,6 +3053,52 @@ void EditorLayer::OnScenePlay() {
   SceneManager::SetLoader([this](AssetHandle scene) { ChangeRuntimeScene(scene); });
 }
 
+// The game as a folder of its own (GameBuilder), into the folder picked (remembered for next
+// time); `run`: then started from there, as a player would.
+void EditorLayer::BuildGame(bool pickFolder, bool run) {
+  CE_PROFILE_FUNCTION();
+  if (m_SceneState != SceneState::Edit || m_CurrentProjectPath.empty())
+    return;
+  std::string &directory = Project::GetConfig().Player.BuildDirectory;
+  if (pickFolder || directory.empty()) {
+    const std::string start = directory.empty() ? Project::GetProjectDirectory().string() : directory;
+    const std::string picked = FileDialog::PickFolder(start);
+    if (picked.empty())
+      return;
+    directory = picked;
+  }
+  if (!m_LoadedPrefab)
+    SaveScene();
+  SaveProject();
+
+  auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel");
+  const GameBuilder::Result result = GameBuilder::Build(directory);
+  if (!result.Succeeded) {
+    if (console)
+      console->WriteError("Build failed: " + result.Error);
+    return;
+  }
+  if (console) {
+    for (const std::string &step : result.Steps)
+      console->WriteLog("Build: " + step);
+    console->WriteLog("Built " + result.Folder.string() + " (run ./" + result.Folder.filename().string() + " there)");
+  }
+  if (!run)
+    return;
+  const std::string launcher = (result.Folder / result.Folder.filename()).string();
+  const pid_t child = fork(); // (twice: the game isn't left as the editor's zombie)
+  if (child == 0) {
+    if (fork() == 0) {
+      setsid();
+      execl(launcher.c_str(), launcher.c_str(), (char *)nullptr);
+      _exit(127);
+    }
+    _exit(0);
+  }
+  if (child > 0)
+    waitpid(child, nullptr, 0);
+}
+
 // The game in its own window, as a player would see it: the open scene and the project saved
 // first (the player reads them from disk), then CatRuntime started on the project, on its own.
 void EditorLayer::RunInPlayer() {
@@ -3432,8 +3487,8 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
     break;
   }
   case KeyCode::B: {
-    if (control && !shift && m_SceneState == SceneState::Edit && !ImGui::GetIO().WantTextInput)
-      RunInPlayer();
+    if (control && m_SceneState == SceneState::Edit && !ImGui::GetIO().WantTextInput)
+      shift ? BuildGame(/*pickFolder*/ true, /*run*/ false) : RunInPlayer();
     break;
   }
   case KeyCode::F7: {

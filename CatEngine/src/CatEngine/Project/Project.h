@@ -26,6 +26,7 @@ struct PlayerSettings {
   uint32_t Width = 1280, Height = 720;
   bool Fullscreen = false;    // the whole primary monitor, at its resolution
   bool VSync = true;
+  std::string BuildDirectory; // where File > Build Game last put it ("": asks)
 };
 
 // How the project draws (Settings > Graphics).
