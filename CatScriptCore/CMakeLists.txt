@@ -1,4 +1,7 @@
 add_library(CatScriptCore SHARED)
+# Its calls to its own functions stay in it: it's loaded into the engine, whose namespace it
+# shares (an inline CatEngine::Camera constructor must not bind to the engine's Camera).
+target_link_options(CatScriptCore PRIVATE -Wl,-Bsymbolic)
 
 set_property(TARGET CatScriptCore PROPERTY CXX_STANDARD 20)
 target_sources(CatScriptCore PRIVATE

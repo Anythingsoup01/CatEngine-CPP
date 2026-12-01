@@ -10,6 +10,8 @@ namespace CatEngine {
 
 // An object's tag: reads and writes go through the engine.
 struct Tag {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Tag(const uint64_t &entityID) : m_EntityID(entityID) {}
 
@@ -23,7 +25,7 @@ public:
   }
 
 private:
-  uint64_t m_EntityID;
+  uint64_t m_EntityID = 0;
 };
 
 } // namespace CatEngine

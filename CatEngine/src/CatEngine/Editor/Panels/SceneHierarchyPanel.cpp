@@ -701,6 +701,11 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
       });
     if (ImGui::MenuItem("Point Light"))
       make("Point Light", [](Entity e) { e.AddComponent<PointLightComponent>(); });
+    if (ImGui::MenuItem("Spot Light"))
+      make("Spot Light", [](Entity e) {
+        e.AddComponent<SpotLightComponent>();
+        e.GetComponent<TransformComponent>().LocalRotation = glm::radians(glm::vec3(-90.0f, 0.0f, 0.0f)); // (down)
+      });
     ImGui::EndMenu();
   }
 

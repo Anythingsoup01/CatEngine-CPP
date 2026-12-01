@@ -59,6 +59,40 @@ public:
   static float GetMouseXOffset();
   static float GetMouseYOffset();
 
+  // ---- Cursor lock ----
+  // A locked cursor is held at the lock centre (the game view's centre; the window's by
+  // default) and hidden unless made visible; the mouse still reports how it moves (GetMouseDelta).
+  static void SetCursorLocked(bool locked) { s_CursorLocked = locked; }
+  static bool IsCursorLocked() { return s_CursorLocked; } // (asked for: it may be suspended)
+  static void SetCursorVisible(bool visible) { s_CursorVisible = visible; }
+  static bool IsCursorVisible() { return s_CursorVisible; }
+  // The editor holds a script's lock and hiding off while the user is out of the game (another
+  // panel selected, Escape), and resumes them.
+  static void SuspendCursorLock(bool suspended) { s_LockSuspended = suspended; }
+  static bool IsCursorLockSuspended() { return s_LockSuspended; }
+  static bool IsCursorLockActive() { return s_CursorLocked && !s_LockSuspended; }
+  // The cursor is the engine's to show (not normal: locked, or hidden by a script).
+  static bool IsCursorOverridden() { return IsCursorLockActive() || (!s_CursorVisible && !s_LockSuspended); }
+  // Where a locked cursor is held, in window pixels (set every frame by whoever shows the game;
+  // nothing set: the window's centre).
+  static void SetCursorLockCenter(float x, float y) {
+    s_LockCenterX = x;
+    s_LockCenterY = y;
+    s_HasLockCenter = true;
+  }
+  static std::pair<float, float> GetCursorLockCenter();
+  // Unlocked and visible (play stopped).
+  static void ResetCursor() {
+    s_CursorLocked = false;
+    s_CursorVisible = true;
+    s_LockSuspended = false;
+  }
+  // Once a frame, before the layers update: applies the cursor's mode to the window and
+  // measures how far the mouse moved.
+  static void UpdateCursor();
+  // How far the mouse moved during the last frame, in pixels (locked too).
+  static std::pair<float, float> GetMouseDelta() { return {s_DeltaX, s_DeltaY}; }
+
   static void ResetMouseOffset() {
     m_MouseOffsetX = 0;
     m_MouseOffsetY = 0;
@@ -70,5 +104,12 @@ protected:
 private:
   static inline std::unordered_map<uint32_t, bool> s_ComboState;
   static inline float m_MouseOffsetX = 0, m_MouseOffsetY = 0;
+  static inline bool s_CursorLocked = false, s_CursorVisible = true, s_LockSuspended = false;
+  static inline bool s_HasLockCenter = false;
+  static inline float s_LockCenterX = 0, s_LockCenterY = 0;
+  static inline int s_AppliedMode = 0; // the GLFW cursor mode set last (0: none yet)
+  static inline bool s_HasLastPosition = false;
+  static inline double s_LastX = 0, s_LastY = 0;
+  static inline float s_DeltaX = 0, s_DeltaY = 0;
 };
 } // namespace CatEngine

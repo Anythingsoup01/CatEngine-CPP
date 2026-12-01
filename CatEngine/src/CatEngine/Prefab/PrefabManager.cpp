@@ -54,7 +54,7 @@ using PrefabComponents = ComponentGroup<
     CircleRendererComponent,
     MeshRendererComponent,
     DirectionalLightComponent,
-    PointLightComponent,
+    PointLightComponent, SpotLightComponent,
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
@@ -333,6 +333,7 @@ void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, s
   AddIfDirty<MeshRendererComponent>(entity, outDirty, "Mesh Renderer");
   AddIfDirty<DirectionalLightComponent>(entity, outDirty, "Directional Light");
   AddIfDirty<PointLightComponent>(entity, outDirty, "Point Light");
+  AddIfDirty<SpotLightComponent>(entity, outDirty, "Spot Light");
   AddIfDirty<CameraComponent>(entity, outDirty, "Camera");
   AddIfDirty<Rigidbody2DComponent>(entity, outDirty, "Rigidbody 2D");
   AddIfDirty<BoxCollider2DComponent>(entity, outDirty, "Box Collider 2D");

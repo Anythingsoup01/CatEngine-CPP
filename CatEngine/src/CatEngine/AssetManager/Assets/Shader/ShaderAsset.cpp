@@ -169,7 +169,8 @@ layout(std140, binding = 3) uniform Object {
 };
 struct PointLight {
   vec4 PositionRange;  // xyz position, w range
-  vec4 ColorIntensity; // rgb colour * intensity
+  vec4 ColorIntensity; // rgb colour * intensity, w a spot's inner cone (cosine)
+  vec4 SpotDirection;  // xyz where a spot shines, w its outer cone (cosine; < -1: a point light)
 };
 layout(std140, binding = 4) uniform Lighting {
   vec4 u_CameraPosition;
@@ -287,6 +288,11 @@ vec3 CE_Shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 spe
     // Inverse square, faded smoothly to nothing at the range.
     float window = clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
     float attenuation = window * window / (distance * distance + 1.0);
+    // A spot light: only inside its cone, fading from the inner edge to the outer.
+    if (u_PointLights[i].SpotDirection.w > -1.5) {
+      float along = dot(-toLight / max(distance, 0.0001), normalize(u_PointLights[i].SpotDirection.xyz));
+      attenuation *= smoothstep(u_PointLights[i].SpotDirection.w, u_PointLights[i].ColorIntensity.w, along);
+    }
     color += CE_Shade(N, V, toLight / max(distance, 0.0001), u_PointLights[i].ColorIntensity.rgb * attenuation,
                       diffuseColor, specularColor, shininess);
   }

@@ -37,33 +37,24 @@ Panels:
   - ID: SettingsPanel
     IsOpen: false
     State:
-      PageName: Scene View
+      PageName: Layers
   - ID: SourcesPanel
     IsOpen: true
     State:
       Tabs:
-        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.h
-        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
-        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
+        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
         - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
-        - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
-      LastUsed: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
+      LastUsed: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
       Files:
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.h
-          Line: 0
-          Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
-          Line: 8
-          Column: 21
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
           Line: 5
           Column: 0
-        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
-          Line: 32
-          Column: 30
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
+          Line: 40
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
+          Line: 14
+          Column: 23
   - ID: MeshEditorPanel
     IsOpen: false
     State:
@@ -76,10 +67,13 @@ Panels:
       Wireframe: false
       Grid: true
       Bounds: false
+      Element: 0
   - ID: ShaderEditorPanel
-    IsOpen: true
+    IsOpen: false
     State:
       Shader: 7629390247797217523
+      Material: 0
+      MaterialShape: 0
       Zoom: 0.945179641
       Scroll: [234.160034, 22.6916962]
       ShowCode: false
@@ -89,3 +83,9 @@ Panels:
       PreviewMesh: 0
       PreviewYaw: 0.600000024
       PreviewPitch: 0.349999994
+  - ID: TextureEditorPanel
+    IsOpen: false
+    State:
+      Texture: 15721212057771476663
+      View: 0
+      PreviewShape: 0

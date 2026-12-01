@@ -8,6 +8,10 @@ public:
   LayerStack();
   ~LayerStack();
 
+  // Detaches and deletes every layer (the application's shutdown, while the systems the layers
+  // use are still up).
+  void Clear();
+
   void PushLayer(Layer *layer);
   void PushOverlay(Layer *overlay);
   void PopLayer(Layer *layer);

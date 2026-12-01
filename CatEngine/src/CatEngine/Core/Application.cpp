@@ -7,6 +7,7 @@
 
 #include "CatEngine/Scripting/ScriptEngine.h"
 #include "CatEngine/Physics/Physics.h"
+#include "CatEngine/Core/Input.h"
 
 #include "TimeStep.h"
 
@@ -45,6 +46,9 @@ Application::Application(const ApplicationSpecification &spec)
 
 Application::~Application() {
   CE_PROFILE_FUNCTION();
+  // The layers first: they own scenes (a game still running, say) whose teardown uses the
+  // renderer, the script engine and physics, so those go after.
+  m_LayerStack.Clear();
 
   Renderer::Shutdown();
 
@@ -66,6 +70,7 @@ void Application::Run() {
     Time deltaTime = time - m_LastFrameTime;
     m_LastFrameTime = time;
 
+    Input::UpdateCursor(); // (the lock's mode, and this frame's mouse movement)
     if (!m_Minimized) {
       for (Layer *layer : m_LayerStack)
         layer->OnUpdate(deltaTime);

@@ -2,41 +2,21 @@
   {
     "directory": "Test-Project/CatVenture/Assets",
     "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_PlayerController.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
-  },
-  {
-    "directory": "Test-Project/CatVenture/Assets",
-    "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/ExampleScript.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/ExampleScript.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_ExampleScript.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
+    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_PlayerController.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src -I/home/anyth/Doge/Dev/CatEngine/CatPhysics/include"
   },
   {
     "directory": "Test-Project/CatVenture/Assets",
     "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_CollectableItem.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
-  },
-  {
-    "directory": "Test-Project/CatVenture/Assets",
-    "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_GroundInteract.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
+    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_CollectableItem.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src -I/home/anyth/Doge/Dev/CatEngine/CatPhysics/include"
   },
   {
     "directory": "Test-Project/CatVenture/Assets",
     "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_PlayerHealth.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
-  },
-  {
-    "directory": "Test-Project/CatVenture/Assets",
-    "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PrefabSpawner.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PrefabSpawner.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_PrefabSpawner.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
+    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_PlayerHealth.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src -I/home/anyth/Doge/Dev/CatEngine/CatPhysics/include"
   },
   {
     "directory": "Test-Project/CatVenture/Assets",
     "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_GenericScript.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
-  },
-  {
-    "directory": "Test-Project/CatVenture/Assets",
-    "file": "/home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/EnemyController.cpp",
-    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/EnemyController.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_EnemyController.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src"
+    "command": "g++ -c /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.cpp -o Test-Project/CatVenture/Assets/.capy/Scripts_GenericScript.o -std=c++20 -fPIC -O2 -fno-gnu-unique -I/home/anyth/Doge/Dev/CatEngine/CatScriptCore/src -I/home/anyth/Doge/Dev/CatEngine/CatPhysics/include"
   }
 ]

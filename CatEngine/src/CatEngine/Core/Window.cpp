@@ -179,4 +179,6 @@ void Window::SetVSync(bool enabled) {
   m_Data.VSync = enabled;
 }
 
+bool Window::IsFocused() const { return m_Window && glfwGetWindowAttrib(m_Window, GLFW_FOCUSED) == GLFW_TRUE; }
+
 } // namespace CatEngine

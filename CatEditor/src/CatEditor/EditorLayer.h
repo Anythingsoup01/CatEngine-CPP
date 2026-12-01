@@ -115,6 +115,10 @@ private:
                       const glm::mat4 &transform = glm::mat4(1.0f));
   void DrawOrientedBounds(Entity e, const glm::vec4 &color);
   void DrawColliders3D(Entity e);
+  void DrawColliders2D(Entity e, bool always);
+  void DrawColliderOverlays();
+  // Cameras (an icon facing the view; the frustum when selected) and lights (where they shine).
+  void DrawComponentGizmos();
   glm::vec3 GridPoint(const glm::vec3 &p) const;           // p dropped onto the 2D/3D grid plane
   bool MouseOnGrid(glm::vec3 &out);                        // where the cursor's ray meets that plane
   void RecenterCamera();                                   // Home / the overlay button
@@ -144,6 +148,11 @@ private:
   void BringWindowToFront(const char *name); // selects its dock tab and focuses it
   // Start-up: keeps each dock node on the tab the layout saved as selected (see the .cpp).
   void KeepSavedTabSelection();
+  // While playing: where a script's cursor lock holds the cursor (the game view's centre), and
+  // the editor's way out of it (Escape; a click on the game view takes it again).
+  void UpdateCursorLock();
+  bool m_CursorLockEscaped = false;
+  int m_GizmoDrawnFrame = -1; // the ImGui frame the transform gizmo was last drawn in // Escape let go of a script's lock (until the game view is clicked)
   void OpenNewInspector();                    // Window > New Inspector
 
   // Loading-screen planning: the steps loading this scene takes (its entities, and the fonts it
@@ -265,6 +274,9 @@ private:
   const char *m_FocusWindowPending = nullptr;
   std::unordered_map<ImGuiID, ImGuiID> m_SavedSelectedTabs; // dock node -> its tab saved as selected
   bool m_SavedTabsSettled = false;
+  // What script requirements were last applied for: the scripts' load, and the scene.
+  uint64_t m_RequirementsGeneration = 0;
+  const Scene *m_RequirementsScene = nullptr;
   bool m_CameraViewOpenedForPlay = false;
 
   Ref<Scene> m_CurrentScene;

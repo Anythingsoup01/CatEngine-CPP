@@ -19,6 +19,7 @@ bool DrawAssetSlot(const char *label, const char *tooltip, AssetHandle &handle, 
 bool DrawMeshRendererComponent(Entity selection);
 bool DrawDirectionalLightComponent(Entity selection);
 bool DrawPointLightComponent(Entity selection);
+bool DrawSpotLightComponent(Entity selection);
 bool DrawCameraComponent(Entity selection);
 bool DrawRigidbody2DComponent(Entity selection);
 bool DrawBoxCollider2DComponent(Entity selection);

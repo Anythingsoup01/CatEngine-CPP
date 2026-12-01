@@ -7,6 +7,7 @@
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 
 #include "CatEngine/Core/Application.h"
+#include "CatEngine/Core/Input.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -87,6 +88,19 @@ void ImGuiLayer::OnEvent(Event &e) {
 
 void ImGuiLayer::Begin() {
   CE_PROFILE_FUNCTION();
+  // A locked cursor belongs to the game: the UI doesn't see it (its position runs off without
+  // bounds) until it's let go.
+  ImGuiIO &io = ImGui::GetIO();
+  if (Input::IsCursorLockActive())
+    io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+  else
+    io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+  // While a script hides or locks the cursor, ImGui leaves it alone (its backend otherwise sets
+  // it back to a normal, visible cursor every frame).
+  if (Input::IsCursorOverridden())
+    io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+  else
+    io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
   ImGui_ImplGlfw_NewFrame();
   ImGuiBackend::NewFrame();
   ImGui::NewFrame();
@@ -99,6 +113,14 @@ void ImGuiLayer::End() {
   Application &app = Application::Get();
   io.DisplaySize = ImVec2((float)app.GetWindow().GetWidth(),
                           (float)app.GetWindow().GetHeight());
+
+  // A locked cursor asked to stay visible: drawn where it's held (the system one is hidden).
+  if (Input::IsCursorLockActive() && Input::IsCursorVisible()) {
+    const auto [x, y] = Input::GetCursorLockCenter();
+    const ImVec2 at(ImGui::GetMainViewport()->Pos.x + x, ImGui::GetMainViewport()->Pos.y + y);
+    ImGui::RenderMouseCursor(at, ImGui::GetStyle().MouseCursorScale, ImGuiMouseCursor_Arrow, IM_COL32_WHITE,
+                             IM_COL32_BLACK, IM_COL32(0, 0, 0, 48));
+  }
 
   ImGui::Render();
   ImGuiBackend::RenderDrawData(ImGui::GetDrawData());

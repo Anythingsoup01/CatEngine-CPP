@@ -4,7 +4,8 @@ Entities:
       Tag: None
       PrefabDirty: false
     LayerComponent:
-      Layer: Default
+      Layer: Ground
+      RenderLayers: 1
       PrefabDirty: false
     NameComponent:
       Name: Plane
@@ -21,26 +22,46 @@ Entities:
     TransformComponent:
       LocalPosition: [0, 0, 0]
       LocalRotation: [0, 0, 0]
-      LocalScale: [10, 1, 10]
+      LocalScale: [10, 0.00999999978, 10]
       PrefabDirty: false
     MeshRendererComponent:
       Active: true
       Mesh: 14591099847021953027
       Materials: [0]
       PrefabDirty: false
+    Rigidbody3DComponent:
+      Active: true
+      BodyType: 0
+      LinearDamping: 0
+      AngularDamping: 0.0500000007
+      GravityScale: 1
+      FixedRotation: false
+      Continuous: false
+      PrefabDirty: false
+    BoxCollider3DComponent:
+      Active: true
+      IsTrigger: false
+      Offset: [0, 0, 0]
+      Density: 1
+      Friction: 0.5
+      Restitution: 0
+      Size: [0.5, 0.5, 0.5]
+      Rotation: [0, 0, 0]
+      PrefabDirty: false
     RelationshipComponent:
       ParentID: 0
       Children:
         []
-  - Entity: 517549968160470269
+  - Entity: 18394610709460159087
     TagComponent:
       Tag: None
       PrefabDirty: false
     LayerComponent:
       Layer: Default
+      RenderLayers: 1
       PrefabDirty: false
     NameComponent:
-      Name: Cube
+      Name: Directional Light
       PrefabDirty: false
     ObjectStateComponent:
       Locked: false
@@ -52,16 +73,192 @@ Entities:
       PrefabDirty: false
       PrefabAdded: false
     TransformComponent:
-      LocalPosition: [0, 0.504009545, 0.229795456]
-      LocalRotation: [0, 0, 0]
-      LocalScale: [1, 1, 1]
+      LocalPosition: [0, 0, 0]
+      LocalRotation: [-1.51728117, 0.957457781, -0.521279037]
+      LocalScale: [1, 0.999999762, 0.999999762]
       PrefabDirty: false
-    MeshRendererComponent:
+    DirectionalLightComponent:
       Active: true
-      Mesh: 14591099847021953025
-      Materials: [0]
+      Color: [1, 1, 1]
+      Intensity: 1
+      AmbientColor: [0.180000007, 0.189999998, 0.219999999]
+      CastShadows: true
+      ShadowStrength: 1
       PrefabDirty: false
     RelationshipComponent:
       ParentID: 0
       Children:
         []
+  - Entity: 634311319119153815
+    TagComponent:
+      Tag: None
+      PrefabDirty: false
+    LayerComponent:
+      Layer: Default
+      RenderLayers: 1
+      PrefabDirty: false
+    NameComponent:
+      Name: Player
+      PrefabDirty: false
+    ObjectStateComponent:
+      Locked: false
+      SelfLocked: false
+      HierarchyLocked: false
+      Active: true
+      SelfActive: true
+      HierarchyActive: true
+      PrefabDirty: false
+      PrefabAdded: false
+    TransformComponent:
+      LocalPosition: [0, 0, 0]
+      LocalRotation: [0, 0, 0]
+      LocalScale: [1, 1, 1]
+      PrefabDirty: false
+    Rigidbody3DComponent:
+      Active: true
+      BodyType: 2
+      LinearDamping: 0
+      AngularDamping: 0.0500000007
+      GravityScale: 1
+      FixedRotation: true
+      Continuous: false
+      PrefabDirty: false
+    CapsuleCollider3DComponent:
+      Active: true
+      IsTrigger: false
+      Offset: [0, 1, 0]
+      Density: 1
+      Friction: 0.5
+      Restitution: 0
+      Radius: 0.5
+      HalfHeight: 0.5
+      PrefabDirty: false
+    ScriptComponentContainer:
+      - ScriptComponent:
+          ScriptID: 1101011320
+          ClassName: PlayerController
+          PrefabDirty: false
+          Fields:
+            []
+    RelationshipComponent:
+      ParentID: 0
+      Children:
+        - Entity: 1831286553694006706
+          TagComponent:
+            Tag: None
+            PrefabDirty: false
+          LayerComponent:
+            Layer: Default
+            RenderLayers: 1
+            PrefabDirty: false
+          NameComponent:
+            Name: Cylinder
+            PrefabDirty: false
+          ObjectStateComponent:
+            Locked: false
+            SelfLocked: false
+            HierarchyLocked: false
+            Active: true
+            SelfActive: true
+            HierarchyActive: true
+            PrefabDirty: false
+            PrefabAdded: false
+          TransformComponent:
+            LocalPosition: [0, 1, 0]
+            LocalRotation: [0, -0, 0]
+            LocalScale: [1, 2, 1]
+            PrefabDirty: false
+          MeshRendererComponent:
+            Active: true
+            Mesh: 14591099847021953028
+            Materials: [0]
+            PrefabDirty: false
+          RelationshipComponent:
+            ParentID: 634311319119153815
+            Children:
+              - Entity: 9232473064678450705
+                TagComponent:
+                  Tag: None
+                  PrefabDirty: false
+                LayerComponent:
+                  Layer: Default
+                  RenderLayers: 1
+                  PrefabDirty: false
+                NameComponent:
+                  Name: Cube
+                  PrefabDirty: false
+                ObjectStateComponent:
+                  Locked: false
+                  SelfLocked: false
+                  HierarchyLocked: false
+                  Active: true
+                  SelfActive: true
+                  HierarchyActive: true
+                  PrefabDirty: false
+                  PrefabAdded: false
+                TransformComponent:
+                  LocalPosition: [0, 0.299999982, 0.400000006]
+                  LocalRotation: [0, -0, 0]
+                  LocalScale: [0.5, 0.25, 0.75]
+                  PrefabDirty: false
+                MeshRendererComponent:
+                  Active: true
+                  Mesh: 14591099847021953025
+                  Materials: [0]
+                  PrefabDirty: false
+                RelationshipComponent:
+                  ParentID: 1831286553694006706
+                  Children:
+                    []
+        - Entity: 15457003487069994838
+          TagComponent:
+            Tag: None
+            PrefabDirty: false
+          LayerComponent:
+            Layer: Default
+            RenderLayers: 1
+            PrefabDirty: false
+          NameComponent:
+            Name: Camera
+            PrefabDirty: false
+          ObjectStateComponent:
+            Locked: false
+            SelfLocked: false
+            HierarchyLocked: false
+            Active: true
+            SelfActive: true
+            HierarchyActive: true
+            PrefabDirty: false
+            PrefabAdded: false
+          TransformComponent:
+            LocalPosition: [0, 1.5, 0]
+            LocalRotation: [0, 0, 0]
+            LocalScale: [1, 1, 1]
+            PrefabDirty: false
+          CameraComponent:
+            Camera:
+              ProjectionType: 0
+              PerspectiveFOV: 0.785398185
+              PerspectiveNear: 0.150000006
+              PerspectiveFar: 10000
+              OrthographicSize: 10
+              OrthographicNear: -1
+              OrthographicFar: 1
+            Primary: true
+            Active: true
+            AspectMode: 0
+            AspectRatio: [16, 9]
+            Resolution: [1920, 1080]
+            IntegerScaling: false
+            StretchFill: true
+            ViewportRect: [0, 0, 1, 1]
+            OrthoSizeMode: 0
+            PixelsPerUnit: 100
+            ClearMode: 0
+            BackgroundColor: [0.100000001, 0.100000001, 0.100000001, 1]
+            CullingMask: 4294967295
+            PrefabDirty: false
+          RelationshipComponent:
+            ParentID: 634311319119153815
+            Children:
+              []

@@ -39,4 +39,23 @@ struct PointLightComponent {
   PointLightComponent(const PointLightComponent &) = default;
 };
 
+// Light in a cone from the entity's position, along its forward (-Z), fading out by Range and
+// toward the cone's edge: full light inside InnerAngle, none past OuterAngle (full angles, in
+// degrees). Shares the scene's 16 point light slots.
+struct SpotLightComponent {
+  bool Active = true;
+  glm::vec3 Color{1.0f};
+  float Intensity = 12.0f;
+  float Range = 12.0f;
+  float InnerAngle = 30.0f;
+  float OuterAngle = 45.0f;
+
+  bool RuntimeDirty = false;
+  bool EditDirty = false;
+  bool PrefabDirty = false;
+
+  SpotLightComponent() = default;
+  SpotLightComponent(const SpotLightComponent &) = default;
+};
+
 } // namespace CatEngine

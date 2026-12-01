@@ -8,10 +8,17 @@ LayerStack::LayerStack() { CE_PROFILE_FUNCTION(); }
 
 LayerStack::~LayerStack() {
   CE_PROFILE_FUNCTION();
+  Clear();
+}
+
+void LayerStack::Clear() {
+  CE_PROFILE_FUNCTION();
   for (Layer *layer : m_Layers) {
     layer->OnDetach();
     delete layer;
   }
+  m_Layers.clear();
+  m_LayerInsertIndex = 0;
 }
 
 void LayerStack::PushLayer(Layer *layer) {

@@ -60,6 +60,9 @@ void IconManager::Init() {
   AddIcon("Resources/Icons/AssetLock-Locked.png");
   AddIcon("Resources/Icons/AssetVisibility-Visible.png");
   AddIcon("Resources/Icons/AssetVisibility-Invisible.png");
+  // Scene view: a camera's billboard.
+  if (std::filesystem::exists("Resources/Icons/CameraIcon.png"))
+    AddIcon("Resources/Icons/CameraIcon.png");
 }
 
 void IconManager::Shutdown() { CE_PROFILE_FUNCTION(); s_IconMap.clear(); }

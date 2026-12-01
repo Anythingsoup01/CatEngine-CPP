@@ -161,6 +161,10 @@ void SettingsPanel::DrawSceneViewPage() {
     Project::SaveActive();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
     ImGui::SetTooltip("Draw every object's OnDrawGizmosSelected, not only the selected ones'");
+  if (ImGuiDraw::CheckBox("Show All Colliders", config.ShowAllColliders))
+    Project::SaveActive();
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+    ImGui::SetTooltip("Draw every object's colliders. Off: the selected objects' and their parents'");
 }
 
 void SettingsPanel::DrawLayersPage() {

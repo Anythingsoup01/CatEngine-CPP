@@ -125,6 +125,8 @@ inline const char *ToString(Transition value) {
 
 // Position, size and anchoring of a UI element inside its parent.
 struct RectTransform {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   RectTransform() = default;
   RectTransform(uint64_t entityID) : m_EntityID(entityID) {}
@@ -156,6 +158,8 @@ private:
 
 // The root of a UI hierarchy: how it is rendered and scaled.
 struct Canvas {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Canvas() = default;
   Canvas(uint64_t entityID) : m_EntityID(entityID) {}
@@ -193,6 +197,8 @@ private:
 
 // Fades and enables/disables a whole UI subtree.
 struct CanvasGroup {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   CanvasGroup() = default;
   CanvasGroup(uint64_t entityID) : m_EntityID(entityID) {}
@@ -218,6 +224,8 @@ private:
 
 // A coloured or textured UI rectangle.
 struct Panel {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Panel() = default;
   Panel(uint64_t entityID) : m_EntityID(entityID) {}
@@ -241,6 +249,8 @@ private:
 
 // A block of UI text.
 struct Text {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Text() = default;
   Text(uint64_t entityID) : m_EntityID(entityID) {}
@@ -284,6 +294,8 @@ private:
 
 // A draggable value between minValue and maxValue.
 struct Slider {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Slider() = default;
   Slider(uint64_t entityID) : m_EntityID(entityID) {}
@@ -313,6 +325,8 @@ private:
 
 // A button that opens a list of options to pick from.
 struct Dropdown {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Dropdown() = default;
   Dropdown(uint64_t entityID) : m_EntityID(entityID) {}
@@ -360,6 +374,8 @@ private:
 
 // A clickable UI element; Click() runs its OnClick events.
 struct Button {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Button() = default;
   Button(uint64_t entityID) : m_EntityID(entityID) {}
@@ -386,6 +402,8 @@ private:
 
 // How a UI element reacts to hover, press, selection and navigation.
 struct Selectable {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Selectable() = default;
   Selectable(uint64_t entityID) : m_EntityID(entityID) {}
@@ -425,6 +443,8 @@ private:
 
 // Routes pointer and keyboard input to the UI.
 struct EventSystem {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   EventSystem() = default;
   EventSystem(uint64_t entityID) : m_EntityID(entityID) {}

@@ -6,6 +6,8 @@
 
 namespace CatEngine {
 struct Rigidbody2D {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Rigidbody2D() = default;
   Rigidbody2D(uint64_t entityID) : m_EntityID(entityID) {}

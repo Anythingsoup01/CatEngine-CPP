@@ -394,7 +394,11 @@ static std::unordered_set<std::string> CollectEngineTypeNames(const std::filesys
     if (!entry.is_regular_file() || (ext != ".h" && ext != ".hpp"))
       continue;
     std::ifstream in(entry.path());
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    // Declarations only: a class named in a comment (a usage example, say) isn't one of these,
+    // and taking it for one would hide a script of that name from the editor.
+    static const std::regex comments(R"(//[^\n]*|/\*[\s\S]*?\*/)");
+    text = std::regex_replace(text, comments, " ");
     for (auto it = std::sregex_iterator(text.begin(), text.end(), decl); it != std::sregex_iterator(); ++it)
       names.insert((*it)[1].str());
   }

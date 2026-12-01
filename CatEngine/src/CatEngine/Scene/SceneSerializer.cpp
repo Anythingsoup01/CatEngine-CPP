@@ -454,6 +454,20 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::EndMap;
   }
 
+  if (entity.HasComponent<SpotLightComponent>()) {
+    auto &light = entity.GetComponent<SpotLightComponent>();
+    out << YAML::Key << "SpotLightComponent" << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << light.Active;
+    out << YAML::Key << "Color" << YAML::Value << light.Color;
+    out << YAML::Key << "Intensity" << YAML::Value << light.Intensity;
+    out << YAML::Key << "Range" << YAML::Value << light.Range;
+    out << YAML::Key << "InnerAngle" << YAML::Value << light.InnerAngle;
+    out << YAML::Key << "OuterAngle" << YAML::Value << light.OuterAngle;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << light.PrefabDirty;
+    if (s_ClearEditFlags) light.EditDirty = false;
+    out << YAML::EndMap;
+  }
+
   if (entity.HasComponent<CameraComponent>()) {
     out << YAML::Key << "CameraComponent";
     out << YAML::BeginMap; // CameraComponent
@@ -1184,6 +1198,18 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     light.Color = node["Color"].as<glm::vec3>(glm::vec3(1.0f));
     light.Intensity = node["Intensity"].as<float>(8.0f);
     light.Range = node["Range"].as<float>(10.0f);
+    light.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+
+  if (auto node = entity["SpotLightComponent"]) {
+    auto &light = deserializedEntity.GetOrAddComponent<SpotLightComponent>();
+    const SpotLightComponent defaults;
+    light.Active = node["Active"].as<bool>(true);
+    light.Color = node["Color"].as<glm::vec3>(glm::vec3(1.0f));
+    light.Intensity = node["Intensity"].as<float>(defaults.Intensity);
+    light.Range = node["Range"].as<float>(defaults.Range);
+    light.InnerAngle = node["InnerAngle"].as<float>(defaults.InnerAngle);
+    light.OuterAngle = node["OuterAngle"].as<float>(defaults.OuterAngle);
     light.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
 

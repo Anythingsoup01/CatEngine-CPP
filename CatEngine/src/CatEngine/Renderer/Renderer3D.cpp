@@ -42,7 +42,8 @@ struct GlobalsData {
 
 struct PointLightData {
   glm::vec4 PositionRange;
-  glm::vec4 ColorIntensity;
+  glm::vec4 ColorIntensity; // w: a spot's inner cone (cosine of half its angle)
+  glm::vec4 SpotDirection;  // xyz: where a spot shines; w: its outer cone (cosine), -2 for a point light
 };
 
 struct LightingData {
@@ -55,7 +56,7 @@ struct LightingData {
   glm::mat4 ShadowMatrix;  // world -> the shadow map's clip space
   glm::vec4 ShadowParams;  // x 1 if there are shadows, y texel size (uv), z strength, w depth bias
 };
-static_assert(sizeof(LightingData) == 80 + 32 * LightEnvironment::kMaxPointLights + 80);
+static_assert(sizeof(LightingData) == 80 + 48 * LightEnvironment::kMaxPointLights + 80);
 
 // The shadow pass: depth as the light sees it, packed into RGBA8 (so any backend can render and
 // sample it like a colour target).
@@ -220,7 +221,15 @@ void Renderer3D::BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &ca
   lighting.LightCounts.x = (int)points;
   for (uint32_t i = 0; i < points; ++i) {
     const PointLight &p = lights.PointLights[i];
-    lighting.PointLights[i] = {glm::vec4(p.Position, p.Range), glm::vec4(p.Color * p.Intensity, 1.0f)};
+    float inner = 1.0f, outer = -2.0f; // (a point light)
+    if (p.Spot) {
+      const float outerAngle = glm::clamp(p.OuterAngle, 1.0f, 179.0f);
+      outer = std::cos(glm::radians(outerAngle * 0.5f));
+      inner = std::max(std::cos(glm::radians(glm::clamp(p.InnerAngle, 0.0f, outerAngle) * 0.5f)), outer + 1e-4f);
+    }
+    const glm::vec3 direction = glm::length(p.Direction) > 0.0f ? glm::normalize(p.Direction) : glm::vec3(0.0f, 0.0f, -1.0f);
+    lighting.PointLights[i] = {glm::vec4(p.Position, p.Range), glm::vec4(p.Color * p.Intensity, inner),
+                               glm::vec4(direction, outer)};
   }
 }
 

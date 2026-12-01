@@ -32,11 +32,15 @@ struct DirectionalLight {
   float ShadowStrength = 1.0f; // 0 none .. 1 only ambient in shadow
 };
 
+// A point light, or a spot light: one with a cone (Spot), shining along Direction.
 struct PointLight {
   glm::vec3 Position{0.0f};
   glm::vec3 Color{1.0f};
   float Intensity = 1.0f;
   float Range = 10.0f;
+  bool Spot = false;
+  glm::vec3 Direction{0.0f, 0.0f, -1.0f};
+  float InnerAngle = 30.0f, OuterAngle = 45.0f; // the cone's full angles, degrees: full light inside the inner
 };
 
 struct LightEnvironment {

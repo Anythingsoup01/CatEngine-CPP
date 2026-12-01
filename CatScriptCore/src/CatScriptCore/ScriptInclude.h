@@ -35,6 +35,8 @@
 
 #include "CatScriptCore/Editor/Editor.h"
 
+#include "CatScriptCore/Scripting/Required.h"
+
 // Scripts written before the script core moved from CatRuntime to CatEngine keep compiling:
 // `using namespace CatRuntime;` and `namespace CatRuntime { class X : public Object {...}; }`
 // both still find everything. (A namespace alias would not allow the second.) New scripts

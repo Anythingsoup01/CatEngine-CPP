@@ -18,6 +18,7 @@ namespace CatEngine
     REGISTER_COMPONENT_TYPE(MeshRendererComponent);
     REGISTER_COMPONENT_TYPE(DirectionalLightComponent);
     REGISTER_COMPONENT_TYPE(PointLightComponent);
+    REGISTER_COMPONENT_TYPE(SpotLightComponent);
     REGISTER_COMPONENT_TYPE(BoxCollider2DComponent);
     REGISTER_COMPONENT_TYPE(CircleCollider2DComponent);
     REGISTER_COMPONENT_TYPE(Rigidbody2DComponent);

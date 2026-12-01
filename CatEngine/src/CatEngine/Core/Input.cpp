@@ -94,8 +94,58 @@ bool Input::IsMouseButtonReleased(MouseCode button) {
   return state == GLFW_RELEASE;
 }
 
+std::pair<float, float> Input::GetCursorLockCenter() {
+  if (s_HasLockCenter)
+    return {s_LockCenterX, s_LockCenterY};
+  const Window &window = Application::Get().GetWindow();
+  return {window.GetWidth() * 0.5f, window.GetHeight() * 0.5f};
+}
+
+void Input::UpdateCursor() {
+  CE_PROFILE_FUNCTION();
+  GLFWwindow *window = Application::Get().GetWindow().Get();
+  if (!window)
+    return;
+  // Locked: GLFW's disabled cursor (hidden, held, moving without bounds; a visible one is drawn
+  // at the centre: see ImGuiLayer). Unlocked but hidden: hidden over the window.
+  // (A script's hiding, like its lock, holds only while the game is selected: see SuspendCursorLock.)
+  const int mode = IsCursorLockActive() ? GLFW_CURSOR_DISABLED
+                   : (s_CursorVisible || s_LockSuspended) ? GLFW_CURSOR_NORMAL
+                                                          : GLFW_CURSOR_HIDDEN;
+  bool changed = false;
+  // Against the window's actual mode, not the one set last: something else (ImGui's backend
+  // sets the cursor every frame it's allowed to) may have changed it since.
+  if (mode != glfwGetInputMode(window, GLFW_CURSOR) || mode != s_AppliedMode) {
+    const bool wasLocked = s_AppliedMode == GLFW_CURSOR_DISABLED;
+    const auto [cx, cy] = GetCursorLockCenter();
+    glfwSetInputMode(window, GLFW_CURSOR, mode);
+    if (glfwRawMouseMotionSupported())
+      glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, mode == GLFW_CURSOR_DISABLED ? GLFW_TRUE : GLFW_FALSE);
+    // Held at the centre, and let go there, where the platform lets a program move the cursor.
+    // Wayland doesn't (GLFW reports an error for trying): there the compositor holds the
+    // pointer where it was while it's locked, and lets it go there.
+    if ((mode == GLFW_CURSOR_DISABLED || wasLocked) && glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+      glfwSetCursorPos(window, cx, cy);
+    s_AppliedMode = mode;
+    changed = true;
+  }
+  double x = 0, y = 0;
+  glfwGetCursorPos(window, &x, &y);
+  if (s_HasLastPosition && !changed) {
+    s_DeltaX = (float)(x - s_LastX);
+    s_DeltaY = (float)(y - s_LastY);
+  } else {
+    s_DeltaX = s_DeltaY = 0.0f;
+  }
+  s_LastX = x;
+  s_LastY = y;
+  s_HasLastPosition = true;
+}
+
 std::pair<float, float> Input::GetMousePosition() {
   CE_PROFILE_FUNCTION();
+  if (IsCursorLockActive())
+    return GetCursorLockCenter(); // (it's held there)
   auto window = Application::Get().GetWindow().Get();
   double xpos, ypos;
   glfwGetCursorPos(window, &xpos, &ypos);

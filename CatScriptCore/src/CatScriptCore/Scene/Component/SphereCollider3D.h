@@ -10,6 +10,8 @@ namespace CatEngine {
 // A sphere-shaped 3D collider.
 // Changing a property while the game runs rebuilds its body.
 struct SphereCollider3D {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   SphereCollider3D() = default;
   SphereCollider3D(uint64_t entityID) : m_EntityID(entityID) {}

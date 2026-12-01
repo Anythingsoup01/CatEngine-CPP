@@ -9,6 +9,8 @@ namespace CatEngine {
 
 // A camera: orthographic size or perspective field of view, clip planes and aspect ratio.
 struct Camera {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Camera() = default;
   Camera(uint64_t entityID) : m_EntityID(entityID) {}

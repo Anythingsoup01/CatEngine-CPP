@@ -12,6 +12,7 @@
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "CatEngine/Renderer/Texture.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "CatEngine/Scripting/ScriptRequirements.h"
 #include "CatEngine/Scene/UI/UIEventInvoker.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 
@@ -57,6 +58,8 @@ struct ComponentHeaderResult {
 
 // Extra entries for the next DrawComponentHeader's menu (scripts' CE_CONTEXT_MENU actions).
 static const std::vector<std::string> *s_HeaderExtraItems = nullptr;
+// The script holding the component being drawn in place (its Required(...)): "" if none.
+static std::string s_HeaderRequiredBy;
 
 // ---- Component reordering ----
 // DrawComponentsHelper sets the key of the component being drawn; its header becomes a drag
@@ -212,8 +215,12 @@ ComponentHeaderResult DrawComponentHeader(const char *name, size_t typeHash,
     }
     if (removable) {
       ImGui::Separator();
-      if (MenuRow("Remove Component", true, true))
+      const bool required = !s_HeaderRequiredBy.empty();
+      if (MenuRow("Remove Component", !required, true) && !required)
         result.Remove = true;
+      if (required && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Required by %s: remove that script (or the name from its Required) first",
+                          s_HeaderRequiredBy.c_str());
     }
     if (result.Revert || result.Reset || result.Remove || result.Extra >= 0 || !s_Reorder.Moving.empty())
       ImGui::CloseCurrentPopup();
@@ -273,9 +280,19 @@ template <typename T>
 ComponentHeaderResult BeginComponent(Entity selection, const char *name, T &component,
                                      bool &edited, bool removable = true) {
   CE_PROFILE_FUNCTION();
+  s_HeaderRequiredBy = ScriptRequirements::RequiredBy<T>(selection);
   auto header = DrawComponentHeader(name, typeid(T).hash_code(), component.PrefabDirty,
                                     component.EditDirty, PrefabManager::TracksOverrides(selection), removable,
                                     CanRevertToPrefab(selection, component));
+  if (!s_HeaderRequiredBy.empty()) {
+    header.Remove = false; // (held in place by a script's Required)
+    // Reverting to a prefab without it would remove it too.
+    if (header.Revert) {
+      Entity source = PrefabManager::FindPrefabCounterpart(selection);
+      header.Revert = source && source.HasComponent<T>();
+    }
+  }
+  s_HeaderRequiredBy.clear();
   if (header.Reset) {
     component = T();
     edited = true;
@@ -462,6 +479,7 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"MeshRenderer", DrawMeshRendererComponent, HasComponentOf<MeshRendererComponent>},
       {"DirectionalLight", DrawDirectionalLightComponent, HasComponentOf<DirectionalLightComponent>},
       {"PointLight", DrawPointLightComponent, HasComponentOf<PointLightComponent>},
+      {"SpotLight", DrawSpotLightComponent, HasComponentOf<SpotLightComponent>},
       {"Camera", DrawCameraComponent, HasComponentOf<CameraComponent>},
       {"Rigidbody2D", DrawRigidbody2DComponent, HasComponentOf<Rigidbody2DComponent>},
       {"BoxCollider2D", DrawBoxCollider2DComponent, HasComponentOf<BoxCollider2DComponent>},
@@ -1855,6 +1873,34 @@ bool DrawPointLightComponent(Entity selection) {
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Point Light");
+}
+
+bool DrawSpotLightComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<SpotLightComponent>())
+    return false;
+  auto &component = selection.GetComponent<SpotLightComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "SpotLight", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::ColorEdit3("Color", component.Color);
+    edited |= ImGuiDraw::Vec1("Intensity", component.Intensity, 0.05f, 0.0f, 1000.0f);
+    edited |= ImGuiDraw::Vec1("Range", component.Range, 0.05f, 0.01f, 1000.0f);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("How far it reaches: it fades to nothing there");
+    if (ImGuiDraw::Vec1("Outer Angle", component.OuterAngle, 0.25f, 1.0f, 179.0f)) {
+      component.InnerAngle = std::min(component.InnerAngle, component.OuterAngle);
+      edited = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("The cone's full angle, in degrees: no light past it");
+    edited |= ImGuiDraw::Vec1("Inner Angle", component.InnerAngle, 0.25f, 0.0f, component.OuterAngle);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Full light inside this angle, fading to none at the outer angle");
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Spot Light");
 }
 
 bool DrawCircleRendererComponent(Entity selection) {
@@ -3377,10 +3423,16 @@ bool DrawScriptComponent(Entity selection) {
     for (const auto &action : contextActions)
       contextLabels.push_back(action.Label);
     s_HeaderExtraItems = &contextLabels;
+    // Another script's Required(...) may hold this one in place.
+    const std::string scriptRequiredBy = ScriptRequirements::RequiredBy(selection, sc.ClassName);
+    s_HeaderRequiredBy = scriptRequiredBy;
     auto header = DrawComponentHeader("Script", typeid(ScriptComponentContainer).hash_code(),
                                       sc.PrefabDirty, sc.EditDirty, PrefabManager::TracksOverrides(selection),
                                       true, canRevertScript);
+    s_HeaderRequiredBy.clear();
     s_HeaderExtraItems = nullptr;
+    if (!scriptRequiredBy.empty())
+      header.Remove = header.Reset = false; // (a reset empties its class)
     const std::string chosenAction = header.Extra >= 0 ? contextActions[header.Extra].Method : std::string();
     if (header.Revert) {
       // This script's settings and field values back to the prefab's.
@@ -3411,23 +3463,29 @@ bool DrawScriptComponent(Entity selection) {
       ImGui::Spacing();
       const auto &entityClasses = scriptEngine.GetScriptClasses();
 
+      // Every class but those the object's other scripts already are (from the scripts
+      // themselves: a kept list of names went stale when a script was removed or changed).
       std::vector<std::string> classes = {"##EmptyScriptField"};
       for (auto &[_, scriptClass] : entityClasses) {
         std::string className = scriptClass->GetClassName();
-        bool found = false;
-        for (auto &loadedClass : component.LoadedScriptNames) {
-          if (loadedClass == className)
-            found = true;
-        }
-
-        if (!found)
-          classes.push_back(scriptClass->GetClassName());
+        bool taken = false;
+        for (size_t other = 0; other < component.Scripts.size(); ++other)
+          if ((int)other != currentIdx && component.Scripts[other].ClassName == className)
+            taken = true;
+        if (!taken)
+          classes.push_back(className);
       }
 
       std::sort(classes.begin(), classes.end());
 
       std::string prevClassName = sc.ClassName;
-      if (ImGuiDraw::Combo("Script", sc.ClassName, classes)) {
+      // Held in place by another script's Required: its class can't change either.
+      ImGui::BeginDisabled(!scriptRequiredBy.empty());
+      const bool classChanged = ImGuiDraw::Combo("Script", sc.ClassName, classes);
+      ImGui::EndDisabled();
+      if (!scriptRequiredBy.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Required by %s", scriptRequiredBy.c_str());
+      if (classChanged) {
         interacted = true;
 
         // The empty entry is a placeholder, not a class name.
@@ -3537,6 +3595,16 @@ bool DrawScriptComponent(Entity selection) {
     osc.DeletedComponents.push_back(component.Scripts[*it].ClassName);
     selection.RemoveScriptComponent(*it);
   }
+  // The names in use, as the scripts now are (removed or changed ones no longer held).
+  component.LoadedScriptNames.clear();
+  for (const ScriptComponent &sc : component.Scripts)
+    if (!sc.ClassName.empty() &&
+        std::find(component.LoadedScriptNames.begin(), component.LoadedScriptNames.end(), sc.ClassName) ==
+            component.LoadedScriptNames.end())
+      component.LoadedScriptNames.push_back(sc.ClassName);
+  // What the scripts require (a script just added or picked, say), added where it's missing.
+  if (ScriptRequirements::Apply(selection))
+    interacted = true;
   return interacted;
 }
 

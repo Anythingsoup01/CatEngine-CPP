@@ -9,6 +9,8 @@ namespace CatEngine {
 
 // An object's position, rotation and scale: world-space, and local (relative to its parent).
 struct Transform {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Transform() = default;
   Transform(uint64_t entityID) : m_EntityID(entityID) {}

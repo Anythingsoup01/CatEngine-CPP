@@ -24,11 +24,21 @@ CE_ADD_INTERNAL_CALL(Input_IsMouseButtonPressed, bool, int32_t);
 CE_ADD_INTERNAL_CALL(Input_IsMouseButtonReleased, bool, int32_t);
 CE_ADD_INTERNAL_CALL(Input_GetMousePosition, void, CatEngine::Vector2 *);
 CE_ADD_INTERNAL_CALL(Input_GetMouseDelta, void, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(Input_SetCursorLocked, void, bool);
+CE_ADD_INTERNAL_CALL(Input_IsCursorLocked, bool);
+CE_ADD_INTERNAL_CALL(Input_SetCursorVisible, void, bool);
+CE_ADD_INTERNAL_CALL(Input_IsCursorVisible, bool);
 
 CE_ADD_INTERNAL_CALL(Object_HasComponent, bool, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_HasScript, bool, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_GetScript, void *, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_FindObjectByName, uint64_t, const char *);
+CE_ADD_INTERNAL_CALL(Object_GetParent, uint64_t, uint64_t);
+CE_ADD_INTERNAL_CALL(Object_GetChildCount, uint32_t, uint64_t);
+CE_ADD_INTERNAL_CALL(Object_GetChild, uint64_t, uint64_t, uint32_t);
+CE_ADD_INTERNAL_CALL(Object_SetParent, void, uint64_t, uint64_t);
+CE_ADD_INTERNAL_CALL(Object_FindObjectsByName, uint32_t, const char *, uint64_t *, uint32_t);
+CE_ADD_INTERNAL_CALL(Object_FindObjectsWithTag, uint32_t, const char *, uint64_t *, uint32_t);
 
 CE_ADD_INTERNAL_CALL(Object_GetLayer, const char *, uint64_t);
 CE_ADD_INTERNAL_CALL(Object_SetLayer, void, uint64_t, const char *);

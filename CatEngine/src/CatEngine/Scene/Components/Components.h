@@ -39,7 +39,7 @@ template <typename... Component> struct ComponentGroup {};
 using AllComponents = ComponentGroup<
     TagComponent, LayerComponent, ObjectStateComponent, TransformComponent,
     CameraComponent, SpriteRendererComponent, CircleRendererComponent,
-    MeshRendererComponent, DirectionalLightComponent, PointLightComponent,
+    MeshRendererComponent, DirectionalLightComponent, PointLightComponent, SpotLightComponent,
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
     Rigidbody3DComponent, BoxCollider3DComponent, SphereCollider3DComponent, CapsuleCollider3DComponent, MeshCollider3DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
@@ -48,6 +48,26 @@ using AllComponents = ComponentGroup<
 
 template <typename T> const char *ComponentToString() { return "NULL"; }
 
+// The registered names (Components.cpp): declared, so every file uses them, not the "NULL" above.
 template <> const char *ComponentToString<TagComponent>();
+template <> const char *ComponentToString<LayerComponent>();
+template <> const char *ComponentToString<RelationshipComponent>();
+template <> const char *ComponentToString<TransformComponent>();
+template <> const char *ComponentToString<CameraComponent>();
+template <> const char *ComponentToString<SpriteRendererComponent>();
+template <> const char *ComponentToString<CircleRendererComponent>();
+template <> const char *ComponentToString<MeshRendererComponent>();
+template <> const char *ComponentToString<DirectionalLightComponent>();
+template <> const char *ComponentToString<PointLightComponent>();
+template <> const char *ComponentToString<SpotLightComponent>();
+template <> const char *ComponentToString<BoxCollider2DComponent>();
+template <> const char *ComponentToString<CircleCollider2DComponent>();
+template <> const char *ComponentToString<Rigidbody2DComponent>();
+template <> const char *ComponentToString<Rigidbody3DComponent>();
+template <> const char *ComponentToString<BoxCollider3DComponent>();
+template <> const char *ComponentToString<SphereCollider3DComponent>();
+template <> const char *ComponentToString<CapsuleCollider3DComponent>();
+template <> const char *ComponentToString<MeshCollider3DComponent>();
+template <> const char *ComponentToString<ScriptComponent>();
 
 } // namespace CatEngine

@@ -1,5 +1,6 @@
 #include "SceneViewportPanel.h"
 
+#include "CatEngine/Core/Input.h"
 #include "CatEngine/Project/Project.h"
 
 #include <imgui.h>
@@ -298,8 +299,11 @@ void SceneViewportPanel::OnImGuiRender() {
   // window's own items is held, so on the frame a button (the size-preset combo) was released
   // the panel looked "not hovered" and dropping focus here cleared the active item, which
   // cancelled the click before the combo could open.
+  // And never while a script holds the cursor locked: the UI gets no mouse then, so the panel
+  // never looks hovered, and giving up focus would let go of the lock (it holds only while the
+  // game view is focused) the moment it took hold.
   const bool cursorInside = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-  if (m_PanelFocused && !cursorInside && !m_MouseCaptured && !ImGui::IsAnyMouseDown() &&
+  if (m_PanelFocused && !cursorInside && !m_MouseCaptured && !ImGui::IsAnyMouseDown() && !Input::IsCursorLockActive() &&
       !ImGui::IsAnyItemActive() &&
       !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
     ImGui::SetWindowFocus(nullptr);

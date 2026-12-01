@@ -23,6 +23,29 @@ Vector2 Input::GetMousePosition() {
   return position;
 }
 
+void Input::LockCursor(bool hideCursor) {
+  if (Input_SetCursorVisible)
+    Input_SetCursorVisible(!hideCursor);
+  if (Input_SetCursorLocked)
+    Input_SetCursorLocked(true);
+}
+
+void Input::UnlockCursor() {
+  if (Input_SetCursorLocked)
+    Input_SetCursorLocked(false);
+  if (Input_SetCursorVisible)
+    Input_SetCursorVisible(true);
+}
+
+bool Input::IsCursorLocked() { return Input_IsCursorLocked && Input_IsCursorLocked(); }
+
+void Input::SetCursorVisible(bool visible) {
+  if (Input_SetCursorVisible)
+    Input_SetCursorVisible(visible);
+}
+
+bool Input::IsCursorVisible() { return !Input_IsCursorVisible || Input_IsCursorVisible(); }
+
 Vector2 Input::GetMouseDelta() {
   Vector2 delta(0.0f, 0.0f);
   if (Input_GetMouseDelta)

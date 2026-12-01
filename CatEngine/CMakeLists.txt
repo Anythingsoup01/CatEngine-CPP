@@ -26,6 +26,7 @@ src/CatEngine/Renderer/Buffer.cpp
 src/CatEngine/Scripting/ScriptGlue.cpp
 src/CatEngine/Scripting/ScriptGlueUI.cpp
 src/CatEngine/Scripting/ScriptEngine.cpp
+src/CatEngine/Scripting/ScriptRequirements.cpp
 src/CatEngine/Scripting/EditorScripting.cpp
 src/CatEngine/Editor/PanelManager.cpp
 src/CatEngine/Editor/EditorHistory.cpp

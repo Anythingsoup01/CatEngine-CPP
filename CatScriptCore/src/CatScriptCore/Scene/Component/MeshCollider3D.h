@@ -10,6 +10,8 @@ namespace CatEngine {
 // A mesh-shaped 3D collider: its convex hull, or (Convex off, static bodies) its triangles.
 // Changing a property while the game runs rebuilds its body.
 struct MeshCollider3D {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   MeshCollider3D() = default;
   MeshCollider3D(uint64_t entityID) : m_EntityID(entityID) {}

@@ -58,14 +58,19 @@ static void Input_GetMousePosition(glm::vec2 *out) {
 
 static void Input_GetMouseDelta(glm::vec2 *out) {
   CE_PROFILE_FUNCTION();
-  // Polled once per frame: the change since the last call.
-  static glm::vec2 last{0.0f};
-  static bool first = true;
-  const auto [x, y] = Input::GetMousePosition();
-  *out = first ? glm::vec2(0.0f) : glm::vec2(x, y) - last;
-  last = {x, y};
-  first = false;
+  // This frame's movement (the same for every script that asks; a locked cursor too).
+  const auto [x, y] = Input::GetMouseDelta();
+  *out = {x, y};
 }
+
+static void Input_SetCursorLocked(bool locked) {
+  CE_PROFILE_FUNCTION();
+  Input::SetCursorLocked(locked); // (held off by the editor while the game isn't selected)
+}
+// Whether it's locked now: asked for, and not held off (the game view not selected, Escape).
+static bool Input_IsCursorLocked() { return Input::IsCursorLockActive(); }
+static void Input_SetCursorVisible(bool visible) { Input::SetCursorVisible(visible); }
+static bool Input_IsCursorVisible() { return Input::IsCursorVisible(); }
 
 #pragma region Object
 
@@ -143,18 +148,95 @@ static void *Object_GetScript(UUID entityID, const char *scriptName) {
   return nullptr;
 }
 
-static uint64_t Object_FindObjectByName(const std::string &name) {
+// (Scripts pass a C string: this took a std::string reference, reading the pointer as one.
+// Nothing found is an empty Object, not an assert.)
+static uint64_t Object_FindObjectByName(const char *name) {
   CE_PROFILE_FUNCTION();
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
-  CE_ASSERT(scene);
-  Entity entity = scene->FindEntityByName(name.c_str());
-  CE_ASSERT(entity);
-
-  if (!entity)
+  if (!scene || !name)
     return 0;
-
-  return entity.GetUUID();
+  Entity entity = scene->FindEntityByName(name);
+  return entity ? (uint64_t)entity.GetUUID() : 0;
 }
+
+#pragma region Hierarchy
+
+// The entity, or none (no scene, an empty id, or one that's gone): never an assert.
+static Entity FindEntity(UUID id) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  return scene && id ? scene->GetEntityByUUID(id) : Entity{};
+}
+
+static uint64_t Object_GetParent(UUID id) {
+  CE_PROFILE_FUNCTION();
+  Entity entity = FindEntity(id);
+  return entity && entity.HasComponent<RelationshipComponent>() ? (uint64_t)entity.GetComponent<RelationshipComponent>().Parent : 0;
+}
+
+static uint32_t Object_GetChildCount(UUID id) {
+  CE_PROFILE_FUNCTION();
+  Entity entity = FindEntity(id);
+  return entity && entity.HasComponent<RelationshipComponent>() ? (uint32_t)entity.GetComponent<RelationshipComponent>().Children.size() : 0;
+}
+
+static uint64_t Object_GetChild(UUID id, uint32_t index) {
+  CE_PROFILE_FUNCTION();
+  Entity entity = FindEntity(id);
+  if (!entity || !entity.HasComponent<RelationshipComponent>())
+    return 0;
+  const auto &children = entity.GetComponent<RelationshipComponent>().Children;
+  return index < children.size() ? (uint64_t)children[index] : 0;
+}
+
+// Under `parentID` (0: the scene's root), keeping where it is in the world. Not under itself
+// or one of its own children.
+static void Object_SetParent(UUID id, UUID parentID) {
+  CE_PROFILE_FUNCTION();
+  Entity entity = FindEntity(id);
+  Entity parent = FindEntity(parentID);
+  if (!entity || id == parentID || (parentID && !parent))
+    return;
+  for (Entity above = parent; above; above = FindEntity(above.GetComponent<RelationshipComponent>().Parent))
+    if (above.GetUUID() == id)
+      return; // (it would be its own ancestor)
+  entity.GetScene()->ReparentEntity(entity, parent);
+}
+
+// Every object matching, in `out` up to `capacity` of them. Returns how many match.
+template <typename Matches>
+static uint32_t CollectEntities(Matches &&matches, uint64_t *out, uint32_t capacity) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  if (!scene)
+    return 0;
+  uint32_t count = 0;
+  for (auto handle : scene->GetAllComponentsWith<IDComponent>()) {
+    Entity entity{handle, scene.get()};
+    if (!matches(entity))
+      continue;
+    if (out && count < capacity)
+      out[count] = entity.GetUUID();
+    ++count;
+  }
+  return count;
+}
+
+static uint32_t Object_FindObjectsByName(const char *name, uint64_t *out, uint32_t capacity) {
+  CE_PROFILE_FUNCTION();
+  if (!name)
+    return 0;
+  return CollectEntities(
+      [&](Entity e) { return e.HasComponent<NameComponent>() && e.GetComponent<NameComponent>().Name == name; }, out, capacity);
+}
+
+static uint32_t Object_FindObjectsWithTag(const char *tag, uint64_t *out, uint32_t capacity) {
+  CE_PROFILE_FUNCTION();
+  if (!tag)
+    return 0;
+  return CollectEntities([&](Entity e) { return e.HasComponent<TagComponent>() && e.GetComponent<TagComponent>().Tag == tag; },
+                         out, capacity);
+}
+
+#pragma endregion
 
 static const char *Object_GetLayer(UUID entityID) {
   CE_PROFILE_FUNCTION();
@@ -1043,6 +1125,10 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Input_IsMouseButtonReleased);
   CE_ADD_INTERNAL_CALL(Input_GetMousePosition);
   CE_ADD_INTERNAL_CALL(Input_GetMouseDelta);
+  CE_ADD_INTERNAL_CALL(Input_SetCursorLocked);
+  CE_ADD_INTERNAL_CALL(Input_IsCursorLocked);
+  CE_ADD_INTERNAL_CALL(Input_SetCursorVisible);
+  CE_ADD_INTERNAL_CALL(Input_IsCursorVisible);
 
 #pragma region Object
 
@@ -1050,6 +1136,12 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Object_HasScript);
   CE_ADD_INTERNAL_CALL(Object_GetScript);
   CE_ADD_INTERNAL_CALL(Object_FindObjectByName);
+  CE_ADD_INTERNAL_CALL(Object_GetParent);
+  CE_ADD_INTERNAL_CALL(Object_GetChildCount);
+  CE_ADD_INTERNAL_CALL(Object_GetChild);
+  CE_ADD_INTERNAL_CALL(Object_SetParent);
+  CE_ADD_INTERNAL_CALL(Object_FindObjectsByName);
+  CE_ADD_INTERNAL_CALL(Object_FindObjectsWithTag);
   CE_ADD_INTERNAL_CALL(Object_GetLayer);
   CE_ADD_INTERNAL_CALL(Object_SetLayer);
   CE_ADD_INTERNAL_CALL(Object_GetTag);

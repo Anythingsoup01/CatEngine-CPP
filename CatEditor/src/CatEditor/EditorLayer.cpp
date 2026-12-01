@@ -1,5 +1,8 @@
 #include "EditorLayer.h"
 
+#include "CatEngine/Scripting/ScriptRequirements.h"
+#include <Capybara/Core/Capybara.h>
+
 #include "CatEngine/Renderer/Mesh.h"
 #include <glm/gtc/quaternion.hpp>
 
@@ -91,18 +94,26 @@ void EditorLayer::OnAttach() {
   });
   m_PanelManager->Deserialize();
 
+  // The camera before the project: opening it restores where the camera was in its scene
+  // (made after, it threw that away and every launch started from the default view).
+  m_EditorCamera = EditorCamera(30.f, 1.778f, 0.1f, 1000.f);
+
   auto commandLineArgs = Application::Get().GetSpecification().CommandlineArgs;
   if (commandLineArgs.Count > 1) {
     auto projectFilePath = commandLineArgs[1];
     OpenProject(projectFilePath); // sets m_ProjectActive only if it loaded
     m_ProjectPromptShown = true;
   }
-
-  m_EditorCamera = EditorCamera(30.f, 1.778f, 0.1f, 1000.f);
 }
 
 void EditorLayer::OnDetach() {
   CE_PROFILE_FUNCTION();
+  // Quitting while the game runs: it stops first, so the editing scene (and its camera) is
+  // what's saved, and the running scene shuts down while scripting and physics are still up.
+  if (m_SceneState == SceneState::Play || m_SceneState == SceneState::Pause)
+    OnSceneStop();
+  else if (m_SceneState == SceneState::Simulate)
+    OnSceneSimulateStop();
   if (m_PanelManager)
     m_PanelManager->Serialize(); // the panels' layout and state, for next time
   // Quitting keeps the open scenes and where the camera was.
@@ -133,6 +144,14 @@ void EditorLayer::OnUpdate(Time deltaTime) {
       case SceneState::Edit: {
         OnUpdateMainCameraPreview(deltaTime);
         ScriptEngine::GetMutable().PollJIT();
+        // Scripts rebuilt (their Required lists may have changed) or another scene open: what
+        // the scripts require is added wherever it's missing.
+        if (const uint64_t generation = Capybara::Capybara::GetGeneration();
+            m_EditorScene && (generation != m_RequirementsGeneration || m_EditorScene.get() != m_RequirementsScene)) {
+          m_RequirementsGeneration = generation;
+          m_RequirementsScene = m_EditorScene.get();
+          ScriptRequirements::ApplyAll(*m_EditorScene);
+        }
         break;
       }
       case SceneState::Play: {
@@ -230,6 +249,7 @@ void EditorLayer::OnImGuiDraw() {
 
     UI_Toolbar();
     KeepSavedTabSelection();
+    UpdateCursorLock();
 
     ImGui::PopStyleVar();
 
@@ -258,6 +278,7 @@ void EditorLayer::OnOverlayRender() {
   if (m_ViewMode != ViewMode::Mode3D)
     DrawEditorGrid(); // first, so the outlines below sit on top of it
   DrawScriptGizmos();
+  DrawComponentGizmos();
   {
     Entity selectedEntity = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel")->GetSelectedEntity();
 
@@ -279,58 +300,11 @@ void EditorLayer::OnOverlayRender() {
       } else {
         // Its box (a mesh's, a sprite's, its children's), turned and scaled with it.
         DrawOrientedBounds(selectedEntity, glm::vec4(0.85f, 0.1f, 0.85f, 1.0f));
-        DrawColliders3D(selectedEntity);
       }
     }
   }
 
-  {
-    auto view = m_EditorScene->GetAllComponentsWith<TransformComponent, CircleCollider2DComponent>();
-
-    for (auto entity : view) {
-      auto [tc, cc2D] =
-          view.get<TransformComponent, CircleCollider2DComponent>(entity);
-      if (cc2D.ShowColliderBounds) {
-        glm::vec3 position = tc.WorldPosition + glm::vec3(cc2D.Offset, 0.0001f);
-        glm::vec3 scale = tc.WorldScale * glm::vec3(cc2D.Radius * 2.f);
-
-        CircleRendererComponent crc;
-        crc.Color = glm::vec4(0.2f, 0.2f, 0.95f, 1.0f);
-        crc.Thickness = 0.025f;
-        crc.Fade = 0.0001f;
-
-        glm::mat4 transform = glm::translate(glm::mat4(1.f), position) *
-                              glm::scale(glm::mat4(1.f), scale);
-        Renderer2D::DrawCircle(transform, crc, -1);
-      }
-    }
-  }
-
-  {
-    auto view = m_EditorScene->GetAllComponentsWith<TransformComponent,
-                                                    BoxCollider2DComponent>();
-
-    for (auto entity : view) {
-      auto [tc, bc2D] =
-          view.get<TransformComponent, BoxCollider2DComponent>(entity);
-      if (bc2D.ShowColliderBounds) {
-        glm::vec3 scale = tc.WorldScale * glm::vec3(bc2D.Size * 2.f, 1.f);
-
-        // Thing to note - You have to translate & rotate Collider2D's after the
-        // objecct itself
-        glm::mat4 transform =
-            glm::translate(glm::mat4(1.f), tc.WorldPosition) *
-            glm::rotate(glm::mat4(1.0f), tc.WorldRotation.z,
-                        glm::vec3(0, 0, 1)) *
-            glm::translate(glm::mat4(1.0f), glm::vec3(bc2D.Offset, 0.001f)) *
-            glm::rotate(glm::mat4(1.0f), glm::radians(bc2D.Rotation),
-                        glm::vec3(0, 0, 1)) *
-            glm::scale(glm::mat4(1.f), scale);
-
-        Renderer2D::DrawRect(transform, glm::vec4(0.2f, 0.2f, 0.95f, 1.0f));
-      }
-    }
-  }
+  DrawColliderOverlays();
   Renderer2D::EndScene();
 }
 void EditorLayer::OnUIOverlay(Entity selectedEntity) {
@@ -814,9 +788,11 @@ void EditorLayer::ImGuizmoDraw(Entity selectedEntity,
                                const glm::mat4 &cameraProjection,
                                glm::mat4 cameraView) {
   CE_PROFILE_FUNCTION();
+  m_GizmoDrawnFrame = -1;
   if (!selectedEntity || m_GizmoType == -1 || selectedEntity.HasComponent<RectTransformComponent>()) {
     return;
   }
+  m_GizmoDrawnFrame = ImGui::GetFrameCount(); // (one of the two below draws it)
 
   // Several selected: one gizmo at the centre of their combined bounds, applying its change to
   // all of them around that point (Unity's "Center" pivot).
@@ -1558,6 +1534,8 @@ void EditorLayer::UI_MenuBar() {
     if (ImGui::MenuItem("2D View", nullptr, m_ViewMode == ViewMode::Mode2D))
       SetViewMode(m_ViewMode == ViewMode::Mode2D ? ViewMode::Mode3D : ViewMode::Mode2D);
     ImGui::MenuItem("Show All Gizmos", nullptr, &Project::GetConfig().ShowAllGizmos);
+    if (ImGui::MenuItem("Show All Colliders", nullptr, &Project::GetConfig().ShowAllColliders))
+      Project::SaveActive();
     ImGui::Separator();
     if (ImGui::MenuItem("Settings..."))
       SettingsPanel::Open();
@@ -2120,6 +2098,240 @@ bool EditorLayer::SelectionGroupBounds(std::vector<std::pair<Entity, std::pair<g
 // turns and scales with the object. A flat (2D) object gets its outline.
 // The selected entity's 3D colliders, as wireframes in green (triggers paler), where the physics
 // will put them: the entity's position and turn, sizes times its scale.
+void EditorLayer::DrawComponentGizmos() {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> scene = m_CurrentScene ? m_CurrentScene : m_EditorScene;
+  if (!scene)
+    return;
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  const bool all = Project::GetConfig().ShowAllGizmos;
+  auto chosen = [&](Entity e) { return all || hierarchy->IsSelected(e.GetUUID()); };
+  const glm::vec3 eye = m_EditorCamera.GetPosition();
+
+  // Where an object is and which way it faces (scale left out).
+  auto pose = [](Entity e, glm::vec3 &position, glm::quat &rotation) {
+    glm::vec3 euler, scale;
+    Math::DecomposeTransform(e.GetWorldTransform(), position, euler, scale);
+    rotation = glm::quat(euler);
+  };
+  // Two unit axes across `axis`.
+  auto across = [](const glm::vec3 &axis, glm::vec3 &u, glm::vec3 &v) {
+    const glm::vec3 helper = std::abs(axis.y) > 0.95f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
+    u = glm::normalize(glm::cross(axis, helper));
+    v = glm::cross(axis, u);
+  };
+  auto circle = [](const glm::vec3 &center, const glm::vec3 &u, const glm::vec3 &v, float radius, const glm::vec4 &color) {
+    constexpr int kSegments = 48;
+    for (int i = 0; i < kSegments; ++i) {
+      const float a0 = glm::two_pi<float>() * i / kSegments, a1 = glm::two_pi<float>() * (i + 1) / kSegments;
+      Renderer2D::DrawLine(center + (u * std::cos(a0) + v * std::sin(a0)) * radius,
+                           center + (u * std::cos(a1) + v * std::sin(a1)) * radius, color, -1);
+    }
+  };
+  // A size that stays about the same on screen.
+  auto screenSize = [&](const glm::vec3 &at, float fraction) {
+    return std::max(glm::distance(eye, at), 0.5f) * fraction;
+  };
+
+  // ---- Cameras: an icon facing the view (click it to select the camera); the frustum ----
+  const Ref<Texture2D> icon = IconManager::GetIcon("CameraIcon");
+  const glm::mat4 facing(glm::vec4(m_EditorCamera.GetRightDirection(), 0.0f), glm::vec4(m_EditorCamera.GetUpDirection(), 0.0f),
+                         glm::vec4(-m_EditorCamera.GetForwardDirection(), 0.0f), glm::vec4(0, 0, 0, 1));
+  for (auto handle : scene->GetAllComponentsWith<CameraComponent>()) {
+    Entity e{handle, scene.get()};
+    auto &cc = e.GetComponent<CameraComponent>();
+    glm::vec3 position;
+    glm::quat rotation;
+    pose(e, position, rotation);
+    if (icon) {
+      const float size = screenSize(position, 0.07f);
+      const glm::mat4 billboard = glm::translate(glm::mat4(1.0f), position) * facing * glm::scale(glm::mat4(1.0f), glm::vec3(size));
+      // Grey and see-through, so it marks the camera without hiding the scene behind it.
+      Renderer2D::DrawQuad(billboard, icon, glm::vec4(0.62f, 0.62f, 0.62f, cc.Active ? 0.55f : 0.25f), 1.0f,
+                           (int)(uint32_t)handle);
+    }
+    if (!chosen(e))
+      continue;
+    // What it sees, in the shape of its output (not whichever view last resized the scene's
+    // cameras): a fixed ratio or resolution, or the game view's size.
+    float aspect = 16.0f / 9.0f;
+    if (cc.AspectMode == CameraAspectMode::Ratio && cc.AspectRatio.y > 0.0f)
+      aspect = cc.AspectRatio.x / cc.AspectRatio.y;
+    else if (cc.AspectMode == CameraAspectMode::Pixels && cc.Resolution.y > 0.0f)
+      aspect = cc.Resolution.x / cc.Resolution.y;
+    else if (m_SceneCameraPanel.GetWidth() > 0 && m_SceneCameraPanel.GetHeight() > 0)
+      aspect = (float)m_SceneCameraPanel.GetWidth() / (float)m_SceneCameraPanel.GetHeight();
+    const SceneCamera &camera = cc.Camera;
+    glm::mat4 projection;
+    if (camera.GetProjectionType() == SceneCamera::ProjectionType::Perspectice) {
+      projection = glm::perspective(camera.GetPerspectiveVerticalFov(), aspect, camera.GetPerspectiveNearClip(),
+                                    camera.GetPerspectiveFarClip());
+    } else {
+      const float h = camera.GetOrthographicSize() * 0.5f, w = h * aspect;
+      projection = glm::ortho(-w, w, -h, h, camera.GetOrthographicNearClip(), camera.GetOrthographicFarClip());
+    }
+    // Its projection's corners, back in the world.
+    const glm::mat4 view = glm::inverse(glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation));
+    const glm::mat4 toWorld = glm::inverse(projection * view);
+    glm::vec3 corner[8];
+    for (int c = 0; c < 8; ++c) {
+      const glm::vec4 p = toWorld * glm::vec4(c & 1 ? 1.0f : -1.0f, c & 2 ? 1.0f : -1.0f, c & 4 ? 1.0f : -1.0f, 1.0f);
+      corner[c] = glm::vec3(p) / p.w;
+    }
+    const glm::vec4 color(0.85f, 0.85f, 0.85f, 0.9f);
+    static constexpr int kEdges[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7}, {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    for (const auto &edge : kEdges)
+      Renderer2D::DrawLine(corner[edge[0]], corner[edge[1]], color, -1);
+    // The near clip plane: its rectangle, filled faintly so it shows even when it's small.
+    {
+      const glm::vec3 center = (corner[0] + corner[3]) * 0.5f;
+      const glm::vec3 right = corner[1] - corner[0], up = corner[2] - corner[0];
+      const glm::mat4 plane(glm::vec4(right, 0.0f), glm::vec4(up, 0.0f), glm::vec4(glm::normalize(glm::cross(right, up)), 0.0f),
+                            glm::vec4(center, 1.0f));
+      Renderer2D::DrawQuad(plane, glm::vec4(0.6f, 0.8f, 1.0f, 0.18f), -1);
+      const glm::vec4 nearColor(0.6f, 0.8f, 1.0f, 1.0f);
+      for (int i = 0; i < 4; ++i)
+        Renderer2D::DrawLine(corner[kEdges[i][0]], corner[kEdges[i][1]], nearColor, -1);
+    }
+    // Which way is up: a small triangle over the near plane.
+    const glm::vec3 top = (corner[2] + corner[3]) * 0.5f, height = (corner[2] - corner[0]) * 0.25f;
+    Renderer2D::DrawLine(corner[2] + (corner[3] - corner[2]) * 0.3f, top + height, color, -1);
+    Renderer2D::DrawLine(top + height, corner[3] + (corner[2] - corner[3]) * 0.3f, color, -1);
+  }
+
+  const glm::vec4 lightColor(1.0f, 0.86f, 0.3f, 1.0f), lightDim(1.0f, 0.86f, 0.3f, 0.45f);
+  // ---- Directional lights: rays showing which way it shines ----
+  for (auto handle : scene->GetAllComponentsWith<DirectionalLightComponent>()) {
+    Entity e{handle, scene.get()};
+    if (!chosen(e))
+      continue;
+    glm::vec3 position;
+    glm::quat rotation;
+    pose(e, position, rotation);
+    const glm::vec3 dir = glm::normalize(rotation * glm::vec3(0.0f, 0.0f, -1.0f));
+    glm::vec3 u, v;
+    across(dir, u, v);
+    const float radius = screenSize(position, 0.04f), length = radius * 4.0f;
+    circle(position, u, v, radius, lightColor);
+    Renderer2D::DrawLine(position, position + dir * length * 1.25f, lightColor, -1);
+    for (int i = 0; i < 8; ++i) {
+      const float a = glm::two_pi<float>() * i / 8.0f;
+      const glm::vec3 from = position + (u * std::cos(a) + v * std::sin(a)) * radius;
+      Renderer2D::DrawLine(from, from + dir * length, lightDim, -1);
+    }
+  }
+  // ---- Spot lights: the cone it lights, out to its range ----
+  for (auto handle : scene->GetAllComponentsWith<SpotLightComponent>()) {
+    Entity e{handle, scene.get()};
+    if (!chosen(e))
+      continue;
+    const auto &light = e.GetComponent<SpotLightComponent>();
+    glm::vec3 position;
+    glm::quat rotation;
+    pose(e, position, rotation);
+    const glm::vec3 dir = glm::normalize(rotation * glm::vec3(0.0f, 0.0f, -1.0f));
+    glm::vec3 u, v;
+    across(dir, u, v);
+    auto cone = [&](float fullAngle, const glm::vec4 &color, bool edges) {
+      const float half = glm::radians(glm::clamp(fullAngle, 0.5f, 178.0f) * 0.5f);
+      // The cone's cap at the range: a circle on the sphere of that radius.
+      const glm::vec3 center = position + dir * (light.Range * std::cos(half));
+      const float radius = light.Range * std::sin(half);
+      circle(center, u, v, radius, color);
+      if (edges)
+        for (int i = 0; i < 4; ++i) {
+          const float a = glm::half_pi<float>() * i;
+          Renderer2D::DrawLine(position, center + (u * std::cos(a) + v * std::sin(a)) * radius, color, -1);
+        }
+    };
+    cone(light.OuterAngle, lightColor, true);
+    if (light.InnerAngle > 0.5f && light.InnerAngle < light.OuterAngle - 0.5f)
+      cone(light.InnerAngle, lightDim, false);
+    Renderer2D::DrawLine(position, position + dir * light.Range, lightDim, -1);
+  }
+  // ---- Point lights: how far they reach ----
+  for (auto handle : scene->GetAllComponentsWith<PointLightComponent>()) {
+    Entity e{handle, scene.get()};
+    if (!chosen(e))
+      continue;
+    const float range = e.GetComponent<PointLightComponent>().Range;
+    const glm::vec3 position = glm::vec3(e.GetWorldTransform()[3]);
+    circle(position, glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), range, lightDim);
+    circle(position, glm::vec3(1, 0, 0), glm::vec3(0, 0, 1), range, lightDim);
+    circle(position, glm::vec3(0, 1, 0), glm::vec3(0, 0, 1), range, lightDim);
+  }
+}
+
+// Colliders drawn: the selected objects' and every one above them (a body's colliders are often
+// on its root, while a child is selected), every object's with Show All Colliders, and 2D ones
+// with their own Show Collider Bounds ticked.
+void EditorLayer::DrawColliderOverlays() {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> scene = m_CurrentScene ? m_CurrentScene : m_EditorScene;
+  if (!scene)
+    return;
+  const bool all = Project::GetConfig().ShowAllColliders;
+  std::unordered_set<UUID> shown;
+  if (!all) {
+    auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+    for (UUID id : hierarchy->GetSelection())
+      for (Entity e = scene->GetEntityByUUID(id); e && shown.insert(e.GetUUID()).second;)
+        e = scene->GetEntityByUUID(e.GetComponent<RelationshipComponent>().Parent);
+  }
+  auto draw = [&](Entity e) {
+    const bool show = all || shown.contains(e.GetUUID());
+    if (show)
+      DrawColliders3D(e);
+    DrawColliders2D(e, show);
+  };
+  std::unordered_set<entt::entity> done;
+  auto each = [&](auto view) {
+    for (auto handle : view)
+      if (done.insert(handle).second)
+        draw(Entity{handle, scene.get()});
+  };
+  each(scene->GetAllComponentsWith<BoxCollider3DComponent>());
+  each(scene->GetAllComponentsWith<SphereCollider3DComponent>());
+  each(scene->GetAllComponentsWith<CapsuleCollider3DComponent>());
+  each(scene->GetAllComponentsWith<MeshCollider3DComponent>());
+  each(scene->GetAllComponentsWith<BoxCollider2DComponent>());
+  each(scene->GetAllComponentsWith<CircleCollider2DComponent>());
+}
+
+// An object's 2D colliders: `always`, or where Show Collider Bounds is ticked on them.
+void EditorLayer::DrawColliders2D(Entity e, bool always) {
+  CE_PROFILE_FUNCTION();
+  if (!e.HasComponent<TransformComponent>())
+    return;
+  const auto &tc = e.GetComponent<TransformComponent>();
+  if (e.HasComponent<CircleCollider2DComponent>()) {
+    const auto &cc2D = e.GetComponent<CircleCollider2DComponent>();
+    if (always || cc2D.ShowColliderBounds) {
+      glm::vec3 position = tc.WorldPosition + glm::vec3(cc2D.Offset, 0.0001f);
+      glm::vec3 scale = tc.WorldScale * glm::vec3(cc2D.Radius * 2.f);
+      CircleRendererComponent crc;
+      crc.Color = glm::vec4(0.2f, 0.2f, 0.95f, 1.0f);
+      crc.Thickness = 0.025f;
+      crc.Fade = 0.0001f;
+      glm::mat4 transform = glm::translate(glm::mat4(1.f), position) * glm::scale(glm::mat4(1.f), scale);
+      Renderer2D::DrawCircle(transform, crc, -1);
+    }
+  }
+  if (e.HasComponent<BoxCollider2DComponent>()) {
+    const auto &bc2D = e.GetComponent<BoxCollider2DComponent>();
+    if (always || bc2D.ShowColliderBounds) {
+      glm::vec3 scale = tc.WorldScale * glm::vec3(bc2D.Size * 2.f, 1.f);
+      // (translated and rotated with the object first, then by its own offset and angle)
+      glm::mat4 transform = glm::translate(glm::mat4(1.f), tc.WorldPosition) *
+                            glm::rotate(glm::mat4(1.0f), tc.WorldRotation.z, glm::vec3(0, 0, 1)) *
+                            glm::translate(glm::mat4(1.0f), glm::vec3(bc2D.Offset, 0.001f)) *
+                            glm::rotate(glm::mat4(1.0f), glm::radians(bc2D.Rotation), glm::vec3(0, 0, 1)) *
+                            glm::scale(glm::mat4(1.f), scale);
+      Renderer2D::DrawRect(transform, glm::vec4(0.2f, 0.2f, 0.95f, 1.0f));
+    }
+  }
+}
+
 void EditorLayer::DrawColliders3D(Entity e) {
   CE_PROFILE_FUNCTION();
   glm::vec3 position, rotation, scale;
@@ -2846,6 +3058,8 @@ void EditorLayer::OnSceneStop() {
     m_FocusWindowPending = "Viewport";
   }
   CE_PROFILE_FUNCTION();
+  Input::ResetCursor(); // (a script's lock ends with the game)
+  m_CursorLockEscaped = false;
 
   m_SceneState = SceneState::Edit;
   m_RuntimeScene->OnRuntimeStop();
@@ -3183,7 +3397,11 @@ bool EditorLayer::OnMouseButtonPressed(MouseButtonPressedEvent &e) {
           return false;
     }
 
-    if (m_SceneViewportPanel.IsHovered() && (!ImGuizmo::IsOver() || !ImGuizmo::IsUsing()) && !alt) {
+    // Not a click on the gizmo: pressing on a handle (over it, not yet "using" it until ImGuizmo
+    // sees the press) used to pick whatever was behind it too. (Its hover test reuses the last
+    // gizmo drawn, so it only counts while one is.)
+    const bool onGizmo = m_GizmoDrawnFrame >= ImGui::GetFrameCount() - 1 && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
+    if (m_SceneViewportPanel.IsHovered() && !onGizmo && !alt) {
       Entity picked = m_HoveredEntity;
 
       // UI elements are picked by a ray against each canvas, which is exact and has no
@@ -3694,6 +3912,40 @@ void EditorLayer::KeepSavedTabSelection() {
       ImGui::FocusWindow(window);
       return;
     }
+}
+
+void EditorLayer::UpdateCursorLock() {
+  CE_PROFILE_FUNCTION();
+  if (m_SceneState != SceneState::Play) {
+    if (Input::IsCursorLocked() || !Input::IsCursorVisible())
+      Input::ResetCursor(); // (only the game locks or hides it)
+    return;
+  }
+  // The game view: the camera preview where it's showing, else the scene view.
+  auto showing = [](const char *name) -> ImGuiWindow * {
+    ImGuiWindow *window = ImGui::FindWindowByName(name);
+    return window && window->WasActive && !window->Hidden ? window : nullptr;
+  };
+  ImGuiWindow *game = m_SceneCameraPanel.IsActive() ? showing("Main Camera (preview)") : nullptr;
+  if (!game)
+    game = showing("Viewport");
+  if (game) {
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    const ImVec2 center = game->InnerRect.GetCenter();
+    Input::SetCursorLockCenter(center.x - origin.x, center.y - origin.y);
+  }
+  if (!Input::IsCursorLocked())
+    m_CursorLockEscaped = false;
+  // A script's lock (and hiding) holds only while the game is what's selected: the game view is the focused
+  // panel and the editor's window has focus. Escape lets go until the game view is clicked.
+  ImGuiContext &g = *ImGui::GetCurrentContext();
+  auto inGame = [&](ImGuiWindow *window) { return game && window && (window == game || window->RootWindow == game); };
+  if (Input::IsCursorLockActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    m_CursorLockEscaped = true;
+  else if (m_CursorLockEscaped && inGame(g.HoveredWindow) && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    m_CursorLockEscaped = false;
+  const bool windowFocused = Application::Get().GetWindow().IsFocused();
+  Input::SuspendCursorLock(m_CursorLockEscaped || !windowFocused || !inGame(g.NavWindow));
 }
 
 void EditorLayer::UpdateDragPreview(AssetHandle prefab) {

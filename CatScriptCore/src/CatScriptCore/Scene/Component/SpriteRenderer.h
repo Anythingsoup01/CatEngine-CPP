@@ -9,6 +9,8 @@ namespace CatEngine {
 
 // Draws a tinted (optionally textured) quad.
 struct SpriteRenderer {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   SpriteRenderer() = default;
   SpriteRenderer(uint64_t entityID) : m_EntityID(entityID) {}

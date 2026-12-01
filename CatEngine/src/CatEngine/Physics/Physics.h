@@ -68,6 +68,9 @@ private:
     CatPhysics::Backend *Backend = nullptr;
     std::unique_ptr<CatPhysics::World> World;
     std::unordered_map<UUID, CatPhysics::BodyId> Bodies; // entity -> body
+    // Each body's transform as physics last wrote it (local position, rotation): one that differs
+    // before the next step was moved by a script or the editor, and its body goes there.
+    std::unordered_map<UUID, std::pair<glm::vec3, glm::vec3>> Written;
     int SubSteps = 1;
   };
   Space &SpaceOf(CatPhysics::Dimension dimension) { return dimension == CatPhysics::Dimension::Two ? m_2D : m_3D; }
@@ -81,6 +84,7 @@ private:
   void Build(Space &space, Entity entity, const CatPhysics::BodyState *state = nullptr);
   void Rebuild(Space &space, Entity entity);
   void WriteBack(Space &space);
+  void PushMoved(Space &space);
   void RebuildDirty();
   void RunCommands();
 

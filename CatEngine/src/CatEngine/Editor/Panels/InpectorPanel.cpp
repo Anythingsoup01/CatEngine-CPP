@@ -273,6 +273,7 @@ void InspectorPanel::OnImGuiRender(bool &isOpen) {
         m_EntitySelection.HasComponent<MeshRendererComponent>() ||
         m_EntitySelection.HasComponent<DirectionalLightComponent>() ||
         m_EntitySelection.HasComponent<PointLightComponent>() ||
+        m_EntitySelection.HasComponent<SpotLightComponent>() ||
         m_EntitySelection.HasComponent<Rigidbody2DComponent>() ||
         m_EntitySelection.HasComponent<BoxCollider2DComponent>() ||
         m_EntitySelection.HasComponent<CircleCollider2DComponent>() ||
@@ -1577,6 +1578,7 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     component(std::type_identity<MeshRendererComponent>{}, "Mesh Renderer", "3D", noRenderer);
     component(std::type_identity<DirectionalLightComponent>{}, "Directional Light", "3D");
     component(std::type_identity<PointLightComponent>{}, "Point Light", "3D");
+    component(std::type_identity<SpotLightComponent>{}, "Spot Light", "3D");
     component(std::type_identity<Rigidbody3DComponent>{}, "Rigidbody 3D", "3D");
     component(std::type_identity<BoxCollider3DComponent>{}, "Box Collider 3D", "3D");
     component(std::type_identity<SphereCollider3DComponent>{}, "Sphere Collider 3D", "3D");
@@ -1598,7 +1600,8 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
   // Script classes not already on the entity, by name.
   std::vector<std::string> loaded;
   if (e.HasComponent<ScriptComponentContainer>())
-    loaded = e.GetComponent<ScriptComponentContainer>().LoadedScriptNames;
+    for (const ScriptComponent &sc : e.GetComponent<ScriptComponentContainer>().Scripts)
+      loaded.push_back(sc.ClassName); // (the scripts themselves, not a kept list of names)
   std::vector<std::string> scripts;
   for (auto &[_, cls] : ScriptEngine::GetMutable().GetScriptClasses()) {
     const std::string name = cls->GetClassName();

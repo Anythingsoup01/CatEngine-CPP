@@ -4,8 +4,10 @@
 namespace CatEngine {
 
 struct Script {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 protected:
-  uint64_t m_EntityID;
+  uint64_t m_EntityID = 0;
 
 public:
   Script(const uint64_t &entityID) : m_EntityID(entityID) {}

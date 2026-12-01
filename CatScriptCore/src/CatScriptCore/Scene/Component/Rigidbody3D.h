@@ -7,6 +7,8 @@ namespace CatEngine {
 
 // A 3D physics body (its shape from the object's 3D colliders).
 struct Rigidbody3D {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   Rigidbody3D() = default;
   Rigidbody3D(uint64_t entityID) : m_EntityID(entityID) {}

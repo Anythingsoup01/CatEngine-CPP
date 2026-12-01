@@ -112,6 +112,7 @@ void Physics::Stop() {
   CE_PROFILE_FUNCTION();
   for (Space *space : {&m_2D, &m_3D}) {
     space->Bodies.clear();
+    space->Written.clear();
     space->World.reset();
     space->Backend = nullptr;
     space->BackendName.clear();
@@ -151,6 +152,7 @@ bool Physics::SwitchBackend(Dimension dimension, const std::string &name) {
     states.emplace_back(entity, space.World->GetState(body));
   const CatPhysics::Vec3 gravity = space.World->GetGravity();
   space.Bodies.clear();
+  space.Written.clear();
   space.World.reset();
   space.Backend = backend;
   space.BackendName = name;
@@ -183,6 +185,7 @@ void Physics::OnScriptsUnloading() {
     if (fallback.empty() || !SwitchBackend(space->Dimension, fallback)) {
       // Nothing to carry on with: the world goes with the script.
       space->Bodies.clear();
+      space->Written.clear();
       space->World.reset();
       space->Backend = nullptr;
       space->BackendName.clear();
@@ -411,6 +414,7 @@ void Physics::Update(Time ts) {
   for (Space *space : {&m_2D, &m_3D}) {
     if (!space->World)
       continue;
+    PushMoved(*space);
     space->World->Step(ts.deltaTime(), space->SubSteps);
     WriteBack(*space);
     space->World->GetContacts(contacts);
@@ -418,6 +422,31 @@ void Physics::Update(Time ts) {
   if (ScriptEngine::Exists())
     for (const CatPhysics::Contact &c : contacts)
       ScriptEngine::GetMutable().DispatchCollisionEvent(UUID(c.A), UUID(c.B), c.Begin ? CollisionType::Begin : CollisionType::End);
+}
+
+// Bodies whose transform changed since physics last wrote it (a script turned or moved the
+// object, or the editor did): moved there, so the change sticks instead of being overwritten
+// by the body's old pose at the next step.
+void Physics::PushMoved(Space &space) {
+  CE_PROFILE_FUNCTION();
+  auto differs = [](const glm::vec3 &a, const glm::vec3 &b) { return glm::any(glm::greaterThan(glm::abs(a - b), glm::vec3(1e-5f))); };
+  for (const auto &[id, body] : space.Bodies) {
+    Entity entity = m_Context->GetEntityByUUID(id);
+    if (!entity || !IsActive(entity))
+      continue;
+    const auto &transform = entity.GetComponent<TransformComponent>();
+    auto written = space.Written.find(id);
+    if (written == space.Written.end()) {
+      space.Written[id] = {transform.LocalPosition, transform.LocalRotation}; // (built from it)
+      continue;
+    }
+    if (!differs(transform.LocalPosition, written->second.first) && !differs(transform.LocalRotation, written->second.second))
+      continue;
+    glm::vec3 position, euler, scale;
+    Math::DecomposeTransform(entity.GetWorldTransform(), position, euler, scale);
+    space.World->SetTransform(body, ToCP(position), ToCP(glm::quat(euler)));
+    written->second = {transform.LocalPosition, transform.LocalRotation};
+  }
 }
 
 void Physics::WriteBack(Space &space) {
@@ -461,6 +490,7 @@ void Physics::WriteBack(Space &space) {
         transform.LocalRotation = glm::eulerAngles(rotation);
       }
     }
+    space.Written[id] = {transform.LocalPosition, transform.LocalRotation};
   }
 }
 

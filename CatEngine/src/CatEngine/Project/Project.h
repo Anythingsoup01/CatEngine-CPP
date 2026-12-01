@@ -28,6 +28,8 @@ struct ProjectConfig {
   std::unordered_map<AssetHandle, EditorCameraState> SceneCameras;
   // Scene view: draw every object's OnDrawGizmosSelected, not just the selected ones'.
   bool ShowAllGizmos = false;
+  // Scene view: every object's colliders, not just the selected ones' (and their parents').
+  bool ShowAllColliders = false;
   // The code editors (Sources, Shader Editor): tab size, auto-indent... (Project Settings).
   CodeEditorSettings CodeEditor;
   // The graphics API the editor runs this project with (Settings > Graphics). It's picked when

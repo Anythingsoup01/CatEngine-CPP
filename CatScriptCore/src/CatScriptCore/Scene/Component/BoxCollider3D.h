@@ -10,6 +10,8 @@ namespace CatEngine {
 // A box-shaped 3D collider (its Size: half extents, times the object's scale).
 // Changing a property while the game runs rebuilds its body.
 struct BoxCollider3D {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   BoxCollider3D() = default;
   BoxCollider3D(uint64_t entityID) : m_EntityID(entityID) {}

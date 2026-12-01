@@ -33,6 +33,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   }
   out << YAML::EndSeq;
   out << YAML::Key << "ShowAllGizmos" << YAML::Value << config.ShowAllGizmos;
+  out << YAML::Key << "ShowAllColliders" << YAML::Value << config.ShowAllColliders;
   out << YAML::Key << "Renderer" << YAML::Value << RenderAPI::GetName(config.Renderer);
   out << YAML::Key << "Graphics" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "AntiAliasing" << YAML::Value << config.Graphics.AntiAliasing;
@@ -146,6 +147,7 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   }
 
   config.ShowAllGizmos = projectNode["ShowAllGizmos"].as<bool>(false);
+  config.ShowAllColliders = projectNode["ShowAllColliders"].as<bool>(false);
   if (auto layers = projectNode["Layers"]) {
     LayerSettings &ls = config.Layers;
     ls = LayerSettings();

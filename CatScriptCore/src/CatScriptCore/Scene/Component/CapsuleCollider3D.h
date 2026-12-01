@@ -10,6 +10,8 @@ namespace CatEngine {
 // A capsule-shaped 3D collider, along the object's up (y).
 // Changing a property while the game runs rebuilds its body.
 struct CapsuleCollider3D {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 public:
   CapsuleCollider3D() = default;
   CapsuleCollider3D(uint64_t entityID) : m_EntityID(entityID) {}

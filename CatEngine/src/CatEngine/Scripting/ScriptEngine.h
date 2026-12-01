@@ -53,6 +53,11 @@ public:
   }
 
   const char *GetClassName() const { return m_ClassName.c_str(); }
+  // What its Required(...) statements name: components and scripts an object with it must have.
+  const std::vector<std::string> &GetRequired() const {
+    static const std::vector<std::string> none;
+    return m_ClassObject ? m_ClassObject->Required : none;
+  }
 
   const std::unordered_map<UUID, ScriptField> &GetFields() const {
     return m_Fields;

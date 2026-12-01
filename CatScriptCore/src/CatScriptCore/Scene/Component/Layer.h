@@ -11,8 +11,10 @@ namespace CatEngine {
 // An object's interaction layer, by name (Project Settings > Layers): what it collides with.
 // Setting it while the game runs moves its body to that layer.
 struct Layer {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
 protected:
-  uint64_t m_EntityID;
+  uint64_t m_EntityID = 0;
 
 public:
   Layer(const uint64_t &entityID) : m_EntityID(entityID) {}

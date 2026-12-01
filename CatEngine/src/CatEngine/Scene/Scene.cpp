@@ -135,7 +135,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     CircleRendererComponent,
     MeshRendererComponent,
     DirectionalLightComponent,
-    PointLightComponent,
+    PointLightComponent, SpotLightComponent,
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
@@ -1898,7 +1898,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     CircleRendererComponent,
     MeshRendererComponent,
     DirectionalLightComponent,
-    PointLightComponent,
+    PointLightComponent, SpotLightComponent,
     Rigidbody2DComponent,
     BoxCollider2DComponent,
     CircleCollider2DComponent,
@@ -1936,7 +1936,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         CircleRendererComponent,
         MeshRendererComponent,
         DirectionalLightComponent,
-        PointLightComponent,
+        PointLightComponent, SpotLightComponent,
         Rigidbody2DComponent,
         BoxCollider2DComponent,
         CircleCollider2DComponent,
@@ -2030,6 +2030,18 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
       if (light.Active && lights.PointLights.size() < LightEnvironment::kMaxPointLights) {
         anyLight = true;
         lights.PointLights.push_back({glm::vec3(world[3]), light.Color, light.Intensity, light.Range});
+      }
+    }
+    if (e.HasComponent<SpotLightComponent>()) {
+      const auto &light = e.GetComponent<SpotLightComponent>();
+      if (light.Active && lights.PointLights.size() < LightEnvironment::kMaxPointLights) {
+        anyLight = true;
+        PointLight spot{glm::vec3(world[3]), light.Color, light.Intensity, light.Range};
+        spot.Spot = true;
+        spot.Direction = glm::mat3(world) * glm::vec3(0.0f, 0.0f, -1.0f); // (its forward, as a directional light's)
+        spot.InnerAngle = light.InnerAngle;
+        spot.OuterAngle = light.OuterAngle;
+        lights.PointLights.push_back(spot);
       }
     }
     for (UUID child : e.GetComponent<RelationshipComponent>().Children)
@@ -2270,7 +2282,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       CircleRendererComponent,
       MeshRendererComponent,
       DirectionalLightComponent,
-      PointLightComponent,
+      PointLightComponent, SpotLightComponent,
       Rigidbody2DComponent,
       BoxCollider2DComponent,
       CircleCollider2DComponent,
@@ -2301,7 +2313,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       CircleRendererComponent,
       MeshRendererComponent,
       DirectionalLightComponent,
-      PointLightComponent,
+      PointLightComponent, SpotLightComponent,
       Rigidbody2DComponent,
       BoxCollider2DComponent,
       CircleCollider2DComponent,
@@ -2358,6 +2370,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<MeshRendererComponent>();
   removeIfMissingOnPrefab.template operator()<DirectionalLightComponent>();
   removeIfMissingOnPrefab.template operator()<PointLightComponent>();
+  removeIfMissingOnPrefab.template operator()<SpotLightComponent>();
   removeIfMissingOnPrefab.template operator()<Rigidbody2DComponent>();
   removeIfMissingOnPrefab.template operator()<BoxCollider2DComponent>();
   removeIfMissingOnPrefab.template operator()<CircleCollider2DComponent>();
@@ -2544,6 +2557,9 @@ void Scene::OnComponentAdded<DirectionalLightComponent>(Entity entity, Direction
 
 template <>
 void Scene::OnComponentAdded<PointLightComponent>(Entity entity, PointLightComponent &component) { CE_PROFILE_FUNCTION(); }
+
+template <>
+void Scene::OnComponentAdded<SpotLightComponent>(Entity entity, SpotLightComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<SpriteRendererComponent>(Entity entity, SpriteRendererComponent &component) { CE_PROFILE_FUNCTION(); }

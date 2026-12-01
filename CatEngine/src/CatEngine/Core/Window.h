@@ -31,6 +31,8 @@ public:
   }
   void SetVSync(bool enabled);
   bool IsVSync() const { return m_Data.VSync; }
+  // Whether it has the keyboard / mouse focus (the user is in this window).
+  bool IsFocused() const;
 
   GLFWwindow *Get() { return m_Window; }
 
