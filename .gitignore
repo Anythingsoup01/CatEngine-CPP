@@ -8,6 +8,9 @@ build/
 
 CatEngine-*
 
+EditorLayout.yaml
+imgui.ini
+
 prebuild
 core
 
