@@ -2,6 +2,8 @@
 
 #include "ImGuiLayer.h"
 
+#include "CatEngine/Editor/ImGui/EditorFonts.h"
+
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 
 #include "CatEngine/Core/Application.h"
@@ -104,29 +106,9 @@ void ImGuiLayer::End() {
     glfwMakeContextCurrent(backup_current_context);
   }
 }
-// Open Sans for all editor UI. ImGui 1.92 rasterises glyphs on demand at whatever size is
-// asked for, so this one font stays crisp at every size (no global scaling needed).
-void ImGuiLayer::LoadEditorFont() {
-  ImGuiIO &io = ImGui::GetIO();
-  const std::filesystem::path path = Application::Get().GetMainPath() / "Resources/Fonts/OpenSans-Regular.ttf";
-
-  std::error_code ec;
-  if (!std::filesystem::exists(path, ec)) {
-    CE_API_WARN("Editor font not found at '{}'; using ImGui's built-in font", path.string());
-    io.Fonts->AddFontDefault();
-    return;
-  }
-
-  ImFontConfig config;
-  config.PixelSnapH = true; // whole-pixel glyph positions: sharper small text
-  if (ImFont *font = io.Fonts->AddFontFromFileTTF(path.string().c_str(), kEditorFontSize, &config)) {
-    io.FontDefault = font;
-    ImGui::GetStyle().FontSizeBase = kEditorFontSize;
-  } else {
-    CE_API_WARN("Failed to load the editor font '{}'; using ImGui's built-in font", path.string());
-    io.Fonts->AddFontDefault();
-  }
-}
+// The editor's fonts: the engine's own (Open Sans for the UI, JetBrains Mono for code) and the
+// user's choices from Settings > Fonts (see EditorFonts).
+void ImGuiLayer::LoadEditorFont() { EditorFonts::Init(); }
 
 // The editor's colours, all from the EditorTheme palette (Editor/ImGui/CEImGui.h).
 void ImGuiLayer::SetDarkThemeColors() {

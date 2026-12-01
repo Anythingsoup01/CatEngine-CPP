@@ -33,6 +33,12 @@ const std::string &ShaderAsset::GetVertexSource() {
 }
 
 std::string ShaderAsset::BuildFragmentSource(const std::string &surface) {
+  std::string prefix, suffix;
+  GetSurfaceWrapper(prefix, suffix);
+  return prefix + surface + suffix;
+}
+
+void ShaderAsset::GetSurfaceWrapper(std::string &prefix, std::string &suffix) {
   // Matches the built-in QuadShader.frag's inputs and outputs (see QuadShader.vert).
   std::string src = R"(#version 450 core
 layout(location = 0) out vec4 o_Color;
@@ -69,8 +75,8 @@ vec4 SampleMainTexture(vec2 uv) {
 vec4 Surface(SurfaceInput IN);
 #line 1
 )";
-  src += surface;
-  src += R"(
+  prefix = std::move(src);
+  suffix = R"(
 void main() {
   SurfaceInput IN;
   IN.UV = Input.TexCoord * Input.TilingFactor;
@@ -84,7 +90,6 @@ void main() {
   o_EntityID = v_EntityID;
 }
 )";
-  return src;
 }
 
 std::string ShaderAsset::GetSurfaceCode(std::string &error) const {

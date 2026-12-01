@@ -10,3 +10,9 @@ prebuild
 core
 
 vendor/ImGuizmo/
+
+# Language servers downloaded by Resources/Tools/LanguageServers/Fetch.sh
+Resources/Tools/LanguageServers/*/
+
+# Per-user editor preferences (fonts), written by Settings > Fonts
+EditorPreferences.yaml

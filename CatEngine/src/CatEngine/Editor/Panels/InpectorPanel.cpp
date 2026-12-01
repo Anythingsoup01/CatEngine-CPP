@@ -1492,6 +1492,8 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     loaded = e.GetComponent<ScriptComponentContainer>().LoadedScriptNames;
   std::vector<std::string> scripts;
   for (auto &[_, cls] : ScriptEngine::GetMutable().GetScriptClasses()) {
+    if (!cls->IsEditorVisible()) // private(class ...)
+      continue;
     const std::string name = cls->GetClassName();
     if (std::find(loaded.begin(), loaded.end(), name) == loaded.end())
       scripts.push_back(name);

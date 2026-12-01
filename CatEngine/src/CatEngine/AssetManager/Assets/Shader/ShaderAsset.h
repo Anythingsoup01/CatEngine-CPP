@@ -56,6 +56,10 @@ public:
   // The full fragment stage around a Surface() function. Its line numbers start at 1 at the
   // first line of `surface`, so compiler errors point into the user's code.
   static std::string BuildFragmentSource(const std::string &surface);
+  // What BuildFragmentSource puts around Surface(): the prefix ends with `#line 1`, so the
+  // surface code's line numbers are its own (in compile errors, and for the Shader Editor's
+  // language server, which sees prefix + code + suffix).
+  static void GetSurfaceWrapper(std::string &prefix, std::string &suffix);
   static const std::string &GetVertexSource(); // the built-in sprite vertex stage
 
 private:

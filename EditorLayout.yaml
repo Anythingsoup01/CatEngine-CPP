@@ -1,13 +1,106 @@
 Panels:
   - ID: SceneHierarchyPanel
     IsOpen: true
+    State:
+      {}
   - ID: InspectorPanel
     IsOpen: true
+    State:
+      Locked: false
+      LockedEntity: 0
+      LockedAsset: 0
+      DebugView: false
   - ID: AssetBrowserPanel
     IsOpen: true
+    State:
+      IconSize: 101.296326
   - ID: ConsolePanel
     IsOpen: true
+    State:
+      {}
   - ID: AtlasEditorPanel
     IsOpen: false
+    State:
+      Atlas: 0
+      Pan: [0, 0]
+      Zoom: 1
+      ShowRegions: true
+      ShowSlicePreview: true
+      Slice:
+        CellSize: [32, 32]
+        Offset: [0, 0]
+        Spacing: [0, 0]
+        Columns: 0
+        Rows: 0
+        Prefix: Sprite
+        ReplaceExisting: true
   - ID: ShaderEditorPanel
+    IsOpen: true
+    State:
+      Shader: 7629390247797217523
+      Zoom: 0.945179641
+      Scroll: [234.160034, 22.6916962]
+      ShowCode: false
+      PreviewTexture: 0
+      PreviewRegion: ""
+      PreviewColor: [1, 1, 1, 1]
+  - ID: SourcesPanel
+    IsOpen: true
+    State:
+      Panes:
+        - Tabs:
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.cpp
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.cpp
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/EnemyController.cpp
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PrefabSpawner.cpp
+            - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
+            - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Scene/Component/Object.h
+            - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Editor/Editor.h
+          Active: 1
+        - Tabs:
+            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
+          Active: 0
+      Files:
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.cpp
+          Line: 7
+          Column: 22
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.cpp
+          Line: 10
+          Column: 8
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.cpp
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/EnemyController.cpp
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/CollectableItem.cpp
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PrefabSpawner.cpp
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.h
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
+          Line: 12
+          Column: 1
+        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Scene/Component/Object.h
+          Line: 0
+          Column: 0
+        - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/Editor/Editor.h
+          Line: 0
+          Column: 0
+  - ID: SettingsPanel
     IsOpen: false
+    State:
+      Page: 3

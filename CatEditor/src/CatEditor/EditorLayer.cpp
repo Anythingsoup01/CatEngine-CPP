@@ -19,6 +19,11 @@
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
 #include "CatEngine/Editor/Panels/ShaderEditorPanel.h"
+#include "CatEngine/Editor/Panels/SourcesPanel.h"
+#include "CatEngine/Editor/Panels/SettingsPanel.h"
+#include "CatEngine/Editor/CodeEditor/CodeEditor.h"
+#include "CatEngine/Editor/EditorPreferences.h"
+#include "CatEngine/Editor/LanguageServer/LanguageServers.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 
 #include <glm/gtc/type_ptr.hpp>
@@ -65,6 +70,8 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<ConsolePanel>("ConsolePanel", true);
   m_PanelManager->AddPanel<AtlasEditorPanel>("AtlasEditorPanel", false);
   m_PanelManager->AddPanel<ShaderEditorPanel>("ShaderEditorPanel", false);
+  m_PanelManager->AddPanel<SourcesPanel>("SourcesPanel", false);
+  m_PanelManager->AddPanel<SettingsPanel>("SettingsPanel", false);
 
   // Last session's panels: which were open and their state (open atlas/shader, locks, zoom...).
   // Extra inspectors ("InspectorPanel#3") are made again here.
@@ -99,12 +106,15 @@ void EditorLayer::OnDetach() {
     StoreSceneCamera();
     Project::SaveActive();
   }
+  LanguageServers::Shutdown(); // the code editors' clangd / glsl_analyzer
   s_Instance = nullptr;
 }
 
 void EditorLayer::OnUpdate(Time deltaTime) {
   CE_PROFILE_FUNCTION();
   m_DeltaTime = deltaTime;
+  // The code editors follow the open project's settings (Settings > Code Editor).
+  CodeEditor::SetSettings(m_ProjectActive && Project::GetActive() ? Project::GetConfig().CodeEditor : CodeEditorSettings{});
 
   // The mouse belongs to the viewport only while it's under the cursor (or held by a drag that
   // started there). Focus alone no longer counts, so moving onto another panel hands the mouse
@@ -1255,9 +1265,18 @@ void EditorLayer::UI_StatusBar() {
     countersWidth += 14.0f + ImGui::CalcTextSize(countText[i]).x + 12.0f;
   }
 
+  // Scripts compiling in the background (hot reload): a spinner and what's being done.
+  std::string compiling;
+  if (m_ProjectActive && ScriptEngine::IsCompiling()) {
+    compiling = ScriptEngine::GetCompileStatus();
+    if (compiling.empty())
+      compiling = "Compiling scripts";
+  }
+  const float compilingWidth = compiling.empty() ? 0.0f : std::min(ImGui::CalcTextSize(compiling.c_str()).x + 30.0f, 320.0f);
+
   // Latest message, clickable.
   const auto latest = Diagnostics::Latest();
-  const float messageWidth = std::max(ImGui::GetContentRegionAvail().x - countersWidth - 8.0f, 40.0f);
+  const float messageWidth = std::max(ImGui::GetContentRegionAvail().x - countersWidth - compilingWidth - 8.0f, 40.0f);
   const ImVec2 messageMin = ImGui::GetCursorScreenPos();
   if (ImGui::InvisibleButton("##LatestMessage", ImVec2(messageWidth, ImGui::GetFrameHeight())) && latest)
     ImGui::SetWindowFocus("Console");
@@ -1277,6 +1296,22 @@ void EditorLayer::UI_StatusBar() {
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s\n\nClick to open the console", text.c_str());
+  }
+
+  if (!compiling.empty()) {
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - countersWidth - compilingWidth);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##Compiling", ImVec2(compilingWidth, ImGui::GetFrameHeight()));
+    // A spinner: an arc going round.
+    const ImVec2 centre(p.x + 8.0f, centreY);
+    const float t = (float)ImGui::GetTime() * 6.0f;
+    dl->PathArcTo(centre, 5.0f, t, t + 4.2f, 16);
+    dl->PathStroke(ImGui::GetColorU32(EditorTheme::AccentHovered), ImDrawFlags_None, 2.0f);
+    ImGui::RenderTextEllipsis(dl, ImVec2(p.x + 20.0f, centreY - ImGui::GetTextLineHeight() * 0.5f),
+                              ImVec2(p.x + compilingWidth - 6.0f, centreY + ImGui::GetTextLineHeight()),
+                              p.x + compilingWidth - 6.0f, compiling.c_str(), nullptr, nullptr);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Scripts are compiling in the background; they load when it's done.\nErrors go to the console.");
   }
 
   // Counters, right-aligned.
@@ -1328,7 +1363,6 @@ void EditorLayer::UI_Toolbar() {
                                      ? IconManager::GetIcon("StopIcon")
                                      : IconManager::GetIcon("StartIcon");
     Ref<Texture2D> pauseIcon = IconManager::GetIcon("PauseIcon");
-    ImVec4 pauseTint = (m_IsScenePaused && m_SceneState != SceneState::Play) ? EditorTheme::Accent : ImVec4(0, 0, 0, 1);
 
     Ref<Texture2D> simulationIcon =
         m_SceneState == SceneState::Simulate
@@ -1356,23 +1390,24 @@ void EditorLayer::UI_Toolbar() {
       
     }
     ImGui::SameLine();
-    if (m_IsScenePaused && m_SceneState == SceneState::Play) {
-      ImGui::PushStyleColor(ImGuiCol_Button, actionSelected);
-      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, actionHovered);
-      ImGui::PushStyleColor(ImGuiCol_ButtonActive, actionActive);
+    // Paused: a blue button behind a white icon.
+    if (m_IsScenePaused) {
+      ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Accent);
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::AccentHovered);
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::AccentActive);
       hasPushedPauseIcon = true;
     }
     if (ImGui::ImageButton("##PAUSE",
                            (ImTextureID)(uint64_t)pauseIcon->GetRendererID(),
                            ImVec2(size, size), {1, 0}, {0, 1},
-                           ImVec4(0, 0, 0, 0), pauseTint)) {
+                           ImVec4(0, 0, 0, 0), ImVec4(1, 1, 1, 1))) {
       if (m_SceneState == SceneState::Edit || m_SceneState == SceneState::Play) {
         m_IsScenePaused = !m_IsScenePaused;
         OnScenePause(m_IsScenePaused);
       }
       canPop = false;
     }
-    if ((m_IsScenePaused && m_SceneState == SceneState::Play && canPop) || (hasPushedPauseIcon)) {
+    if (hasPushedPauseIcon) {
       ImGui::PopStyleColor(3);
     }
     ImGui::SameLine();
@@ -1475,6 +1510,9 @@ void EditorLayer::UI_MenuBar() {
     if (ImGui::MenuItem("2D View", nullptr, m_ViewMode == ViewMode::Mode2D))
       SetViewMode(m_ViewMode == ViewMode::Mode2D ? ViewMode::Mode3D : ViewMode::Mode2D);
     ImGui::MenuItem("Show All Gizmos", nullptr, &Project::GetConfig().ShowAllGizmos);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Settings..."))
+      SettingsPanel::Open();
     ImGui::Separator();
     if (ImGui::BeginMenu("Tool")) {
       struct T { const char *Name, *Key; ViewportTool Tool; };
@@ -2846,24 +2884,33 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   // Shortcuts
   switch (e.GetKeyCode()) {
   case KeyCode::C: {
+    if (ImGui::GetIO().WantTextInput) // copying text, not the entity
+      break;
     if (control && shift) {
     } else if (control)
       CopyEntity();
     break;
   }
   case KeyCode::D: {
+    if (ImGui::GetIO().WantTextInput)
+      break;
     if (control && shift) {
     } else if (control)
       DuplicateEntity();
     break;
   }
   case KeyCode::V: {
+    if (ImGui::GetIO().WantTextInput) // pasting text, not an entity
+      break;
     if (control && shift) {
     } else if (control)
       PasteEntity();
     break;
   }
   case KeyCode::S: {
+    // The code editors (Sources, Shader Editor) save their own file with Ctrl+S.
+    if (SourcesPanel::IsFocused() || ShaderEditorPanel::IsFocused())
+      break;
     if (control && shift) {
       SaveSceneAs();
       SaveProject();

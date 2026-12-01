@@ -4,7 +4,13 @@
 
 using namespace CatEngine;
 
-class {{ClassName}} : public Object {
+public(class {{ClassName}} : public Object) {
+  // Fields shown in the inspector (and saved):
+  //   public(float) Speed = 5.0f;
+  //   public(std::string) Title = "Hero";
+  //   CE_FIELD(Title, Editor::MaxLength(32));
+  // Not shown: private(int) m_Hits = 0;
+
 public:
   // Fires once per runtime
   void OnStart();

@@ -48,6 +48,7 @@ void Application::Run() {
   CE_PROFILE_FUNCTION();
   m_Running = true;
   while (m_Running) {
+    CE_PROFILE_FRAME(); // (the update's --profile-frames)
     float time = Time::GetTime();
     Time deltaTime = time - m_LastFrameTime;
     m_LastFrameTime = time;

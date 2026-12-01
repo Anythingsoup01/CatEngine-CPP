@@ -5,6 +5,7 @@
 #include "Project.h"
 
 #include "CatEngine/Core/Formatter.h"
+#include "CatEngine/Editor/EditorPreferences.h"
 
 #include <yaml-cpp/emittermanip.h>
 #include <yaml-cpp/yaml.h>
@@ -32,6 +33,22 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   }
   out << YAML::EndSeq;
   out << YAML::Key << "ShowAllGizmos" << YAML::Value << config.ShowAllGizmos;
+  {
+    const CodeEditorSettings &ce = config.CodeEditor;
+    out << YAML::Key << "CodeEditor" << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "Style" << YAML::Value << (ce.Style == CodeEditorStyle::Advanced ? "Advanced" : "Generic");
+    out << YAML::Key << "VimEscapeSequence" << YAML::Value << ce.VimEscapeSequence;
+    out << YAML::Key << "RelativeLineNumbers" << YAML::Value << ce.RelativeLineNumbers;
+    out << YAML::Key << "TabSize" << YAML::Value << ce.TabSize;
+    out << YAML::Key << "InsertSpaces" << YAML::Value << ce.InsertSpaces;
+    out << YAML::Key << "AutoIndent" << YAML::Value << ce.AutoIndent;
+    out << YAML::Key << "TrimTrailingWhitespace" << YAML::Value << ce.TrimTrailingWhitespace;
+    out << YAML::Key << "InsertFinalNewline" << YAML::Value << ce.InsertFinalNewline;
+    out << YAML::Key << "ShowLineNumbers" << YAML::Value << ce.ShowLineNumbers;
+    out << YAML::Key << "HighlightCurrentLine" << YAML::Value << ce.HighlightCurrentLine;
+    out << YAML::Key << "LanguageServers" << YAML::Value << ce.LanguageServers;
+    out << YAML::EndMap;
+  }
   out << YAML::Key << "SceneCameras" << YAML::Value << YAML::BeginSeq;
   for (const auto &[sceneHandle, cam] : config.SceneCameras) {
     out << YAML::BeginMap;
@@ -85,6 +102,34 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
   }
 
   config.ShowAllGizmos = projectNode["ShowAllGizmos"].as<bool>(false);
+  // A project without a style yet starts from the one picked before it was per project.
+  bool hasStyle = false;
+  if (auto ce = projectNode["CodeEditor"]; ce && ce["Style"]) {
+    hasStyle = true;
+    CodeEditorSettings &s = config.CodeEditor;
+    s.Style = ce["Style"].as<std::string>("Generic") == "Advanced" ? CodeEditorStyle::Advanced : CodeEditorStyle::Generic;
+    s.VimEscapeSequence = ce["VimEscapeSequence"].as<std::string>("");
+    if (s.VimEscapeSequence.size() != 2)
+      s.VimEscapeSequence.clear();
+    s.RelativeLineNumbers = ce["RelativeLineNumbers"].as<bool>(true);
+  }
+  if (!hasStyle)
+    if (const auto &legacy = EditorPreferences::Get().LegacyCodeEditorStyle) {
+      config.CodeEditor.Style = legacy->Style;
+      config.CodeEditor.VimEscapeSequence = legacy->VimEscapeSequence;
+      config.CodeEditor.RelativeLineNumbers = legacy->RelativeLineNumbers;
+    }
+  if (auto ce = projectNode["CodeEditor"]) { // (missing keys keep their defaults)
+    CodeEditorSettings &s = config.CodeEditor;
+    s.TabSize = std::clamp(ce["TabSize"].as<int>(s.TabSize), CodeEditorSettings::kMinTabSize, CodeEditorSettings::kMaxTabSize);
+    s.InsertSpaces = ce["InsertSpaces"].as<bool>(s.InsertSpaces);
+    s.AutoIndent = ce["AutoIndent"].as<bool>(s.AutoIndent);
+    s.TrimTrailingWhitespace = ce["TrimTrailingWhitespace"].as<bool>(s.TrimTrailingWhitespace);
+    s.InsertFinalNewline = ce["InsertFinalNewline"].as<bool>(s.InsertFinalNewline);
+    s.ShowLineNumbers = ce["ShowLineNumbers"].as<bool>(s.ShowLineNumbers);
+    s.HighlightCurrentLine = ce["HighlightCurrentLine"].as<bool>(s.HighlightCurrentLine);
+    s.LanguageServers = ce["LanguageServers"].as<bool>(s.LanguageServers);
+  }
   config.SceneCameras.clear();
   if (auto cameras = projectNode["SceneCameras"]; cameras && cameras.IsSequence()) {
     for (auto cam : cameras) {

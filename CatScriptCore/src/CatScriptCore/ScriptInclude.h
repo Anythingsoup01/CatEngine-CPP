@@ -32,12 +32,7 @@
 
 #include "CatScriptCore/Editor/Editor.h"
 
-
-
-// Scripts written before the script core moved from CatRuntime to CatEngine keep compiling:
-// `using namespace CatRuntime;` and `namespace CatRuntime { class X : public Object {...}; }`
-// both still find everything. (A namespace alias would not allow the second.) New scripts
-// should use CatEngine.
-namespace CatRuntime {
-using namespace ::CatEngine;
-}
+// C#-style access marks, read by Capybara: public(class X : public Object) { ... };,
+// private(float) m_Speed = 1.0f; ... Last, after every standard header this file includes
+// (they reuse keywords as macro names). Capybara/Script/CapyAccess.h has the details.
+#include "../../../vendor/Capybara/Capybara/src/Capybara/Script/CapyAccess.h"

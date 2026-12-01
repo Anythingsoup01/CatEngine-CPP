@@ -133,6 +133,35 @@ std::mutex s_DiagnosticMutex;
 std::vector<Capybara::CompileDiagnostic> s_PendingDiagnostics;
 bool s_LastCompileFailed = false;
 
+// Capybara's progress steps. On the main thread (reading the types after loading) they go to
+// the loading screen directly; from the compile worker they're queued for the main thread
+// (the loading screen draws with OpenGL) and kept as the status bar's text.
+std::thread::id s_MainThread;
+std::mutex s_ProgressMutex;
+std::vector<std::string> s_PendingSteps;
+std::string s_CompileStatus;
+
+void ReportProgress(const std::string &step) {
+  if (std::this_thread::get_id() == s_MainThread) {
+    LoadingScreen::Step(step);
+    return;
+  }
+  std::scoped_lock lock(s_ProgressMutex);
+  s_PendingSteps.push_back(step);
+  s_CompileStatus = step;
+}
+
+// Main thread: the steps the worker reported, to the loading screen.
+void FlushProgress() {
+  std::vector<std::string> steps;
+  {
+    std::scoped_lock lock(s_ProgressMutex);
+    steps.swap(s_PendingSteps);
+  }
+  for (const std::string &step : steps)
+    LoadingScreen::Step(step);
+}
+
 void CollectDiagnostic(const Capybara::CompileDiagnostic &d) {
   std::scoped_lock lock(s_DiagnosticMutex);
   s_PendingDiagnostics.push_back(d);
@@ -182,11 +211,33 @@ void FlushDiagnostics(bool finished, bool succeeded) {
 }
 } // namespace
 
+bool ScriptEngine::IsCompiling() { return Capybara::Jit::IsCompiling(); }
+
+std::string ScriptEngine::GetCompileStatus() {
+  std::scoped_lock lock(s_ProgressMutex);
+  return s_CompileStatus;
+}
+
 void ScriptEngine::PollJIT() {
   if (!s_ScriptData->SceneContext || s_ScriptData->SceneContext->IsRunning())
-    return;
+    return; // (a compile still runs; its library loads when back in edit mode)
 
-  const bool reloaded = Capybara::Jit::Poll();
+  bool reloaded = false;
+  const auto state = Capybara::Jit::PollAsync(&reloaded);
+  {
+    std::scoped_lock lock(s_ProgressMutex);
+    s_PendingSteps.clear(); // (only the loading screen wants these)
+  }
+  if (state == Capybara::Jit::CompileState::Compiling) {
+    FlushDiagnostics(/*finished*/ false, false); // errors show as they come
+    return;
+  }
+  if (state != Capybara::Jit::CompileState::Finished)
+    return;
+  {
+    std::scoped_lock lock(s_ProgressMutex);
+    s_CompileStatus.clear();
+  }
   FlushDiagnostics(/*finished*/ true, reloaded);
   if (!reloaded)
     return;
@@ -851,10 +902,11 @@ void ScriptEngine::CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID) {
 }
 
 void ScriptEngine::CapyInit() {
+  s_MainThread = std::this_thread::get_id();
   Capybara::Capybara::Init();
   Capybara::Jit::SetDiagnosticCallback(CollectDiagnostic);
   // Compiling / linking / reading types: each a step of the loading screen's plan (PlanLoadWork).
-  Capybara::Jit::SetProgressCallback([](const std::string &step) { LoadingScreen::Step(step); });
+  Capybara::Jit::SetProgressCallback(ReportProgress);
 
   // Another project's scripts may be loaded: what points into them goes before they're unloaded.
   ClearEditorInstances();
@@ -866,8 +918,21 @@ void ScriptEngine::CapyInit() {
           "build/CatScriptCore/libCatScriptCore.so",
       Application::Get().GetMainPath() / "CatScriptCore/src");
   Capybara::Jit::Init(Project::GetAssetDirectory());
-  Capybara::Capybara::LoadLibrary(Project::GetAssetDirectory() /
-                                  ".capy/CapyRuntimeLib.so");
+
+  // Scripts changed since the project was last open compile on a worker thread, while this
+  // one keeps the loading screen drawn (and the window responsive) between compiler steps.
+  Capybara::Jit::StartCompileOutdated();
+  while (Capybara::Jit::IsCompiling()) {
+    FlushProgress();
+    LoadingScreen::Status(GetCompileStatus().empty() ? std::string("Compiling scripts") : GetCompileStatus());
+    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+  }
+  FlushProgress();
+  {
+    std::scoped_lock lock(s_ProgressMutex);
+    s_CompileStatus.clear();
+  }
+  Capybara::Capybara::LoadLibrary(Project::GetAssetDirectory() / ".capy/CapyRuntimeLib.so", /*compile*/ false);
   FlushDiagnostics(/*finished*/ true, /*succeeded*/ true); // from the initial compile, if it ran
 }
 
@@ -970,6 +1035,14 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
     }
 
     s_ScriptData->EntityClasses.emplace(scriptHash, scriptClass);
+  }
+
+  // private(class X ...) / protected(class X ...) (Capybara's access marks): loaded, so
+  // objects that already have it keep working, but not offered as a script in the editor.
+  for (auto &[hash, scriptClass] : s_ScriptData->EntityClasses) {
+    const auto declared = scriptClass->m_ClassObject->DeclaredAccess;
+    scriptClass->m_EditorVisible =
+        declared != Capybara::MemberVisibility::Private && declared != Capybara::MemberVisibility::Protected;
   }
 
   // CE_FIELD settings and CE_CONTEXT_MENU labels: generated member functions that report them

@@ -32,6 +32,7 @@ Project = {
 		"../vendor/Box2D/include",
 		"../vendor/FileWatch",
 		"../vendor/Capybara/Capybara/src",
+		"../vendor/nlohmann",
 	},
 
 	links = {

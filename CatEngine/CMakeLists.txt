@@ -32,6 +32,17 @@ src/CatEngine/Editor/Panels/InpectorPanel.cpp
 src/CatEngine/Editor/Panels/DrawComponents.cpp
 src/CatEngine/Editor/Panels/DebugComponents.cpp
 src/CatEngine/Editor/Panels/ShaderEditorPanel.cpp
+src/CatEngine/Editor/Panels/SourcesPanel.cpp
+src/CatEngine/Editor/Panels/SettingsPanel.cpp
+src/CatEngine/Editor/ImGui/EditorFonts.cpp
+src/CatEngine/Editor/EditorPreferences.cpp
+src/CatEngine/Editor/CodeEditor/CodeEditor.cpp
+src/CatEngine/Editor/CodeEditor/SyntaxHighlighter.cpp
+src/CatEngine/Editor/CodeEditor/TextDocument.cpp
+src/CatEngine/Editor/CodeEditor/VimMode.cpp
+src/CatEngine/Editor/LanguageServer/LanguageClient.cpp
+src/CatEngine/Editor/LanguageServer/LanguageServerProcess.cpp
+src/CatEngine/Editor/LanguageServer/LanguageServers.cpp
 src/CatEngine/Editor/ThumbnailCache.cpp
 src/CatEngine/ImGui/ImGuiBuild.cpp
 src/CatEngine/ImGui/ImGuiLayer.cpp
@@ -90,6 +101,7 @@ src/CatEngine/Core/UUID.cpp
 src/CatEngine/Core/Log.cpp
 src/CatEngine/Core/LoadingScreen.cpp
 src/CatEngine/Core/Application.cpp
+src/CatEngine/Debug/Instrumentor.cpp
 src/CatEngine/Prefab/PrefabSerializer.cpp
 src/CatEngine/Prefab/PrefabManager.cpp
 ../vendor/glm/glm/vec4.hpp
@@ -406,6 +418,7 @@ src
 ../vendor/Box2D/include
 ../vendor/FileWatch
 ../vendor/Capybara/Capybara/src
+../vendor/nlohmann
 )
 
 target_link_libraries(CatEngine

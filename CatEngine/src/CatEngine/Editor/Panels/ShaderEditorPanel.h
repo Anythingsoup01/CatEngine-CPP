@@ -3,9 +3,12 @@
 #include "CatEngine/Editor/EditorPanel.h"
 
 #include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
+#include "CatEngine/Editor/CodeEditor/CodeEditor.h"
 #include "CatEngine/Renderer/Framebuffer.h"
 
 #include <imgui.h>
+
+#include <optional>
 
 namespace CatEngine {
 
@@ -29,6 +32,8 @@ public:
   // Opens the panel on a shader asset, brought to the front. Opened from closed, it docks as a
   // tab next to the scene Viewport (if that's docked); already open, it stays where it is.
   static void Open(AssetHandle shader);
+  // Whether it has keyboard focus (so Ctrl+S saves the shader, not the scene).
+  static bool IsFocused();
 
   // The open shader, the canvas view (zoom, scroll), Show Code and the preview's settings.
   void SaveState(YAML::Emitter &out) const override;
@@ -42,6 +47,10 @@ private:
   void RenderPreview(ShaderAsset &shader);
 
   void Save();
+  // Unsaved changes: an edit, or a mode other than the one on disk (switching back undoes it).
+  bool IsDirty(const ShaderAsset &shader) const {
+    return m_Dirty || (m_SavedMode && shader.Mode != *m_SavedMode);
+  }
   void MarkEdited(bool recompile = true); // dirty, and compile once typing pauses
 
   // ---- Node canvas ----
@@ -60,15 +69,24 @@ private:
 
 private:
   AssetHandle m_Shader = 0;
-  bool m_Dirty = false;            // unsaved changes
+  bool m_Dirty = false;            // unsaved edits (code, graph); the mode is m_SavedMode's
+  std::optional<ShaderAuthoring> m_SavedMode; // the mode on disk, known once the shader is drawn
   double m_CompileAt = -1.0;       // when to recompile (ImGui time); < 0 = nothing pending
   bool m_ShowGeneratedCode = false; // node mode: the code the graph makes, under the canvas
   bool m_DockToViewport = false;    // set by Open: dock into the Viewport's tab bar as it begins
   bool m_FocusPending = false;      // set by Open: select the tab and focus it
 
+  // Code: the editor (with glsl_analyzer, see CodeEditor) and the read-only view of a graph's code.
+  CodeEditor m_CodeEditor;
+  CodeEditor m_GeneratedCodeView;
+  std::string m_DiagnosedErrors; // the compile log the code editor's diagnostics came from
+
   // Preview
   Ref<Framebuffer> m_PreviewFramebuffer;
-  AssetHandle m_PreviewTexture = 0; // what SampleMainTexture reads in the preview (0 = white)
+  // What SampleMainTexture reads in the preview (0 = white): a texture, or an atlas (its whole
+  // texture, or one region when m_PreviewRegion names one).
+  AssetHandle m_PreviewTexture = 0;
+  std::string m_PreviewRegion;
   glm::vec4 m_PreviewColor{1.0f};   // the preview's vertex colour (IN.Color)
 
   // Node canvas

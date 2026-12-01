@@ -59,6 +59,21 @@ static const std::vector<std::string> *s_HeaderExtraItems = nullptr;
 // source and a drop target, and the settings menu gets Move Up/Down. Requests are applied after
 // the whole inspector is drawn, so nothing is reordered mid-loop.
 namespace {
+
+// Editor::MaxLength(n): at most n characters (UTF-8 aware, so a character is never cut in half).
+void ClampToMaxLength(std::string &text, int maxCharacters) {
+  if (maxCharacters <= 0)
+    return;
+  int characters = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (((unsigned char)text[i] & 0xC0) == 0x80)
+      continue; // a continuation byte
+    if (characters++ == maxCharacters) {
+      text.resize(i);
+      return;
+    }
+  }
+}
 const char *s_DrawingComponentKey = nullptr;
 bool s_DrawingCanMoveUp = false, s_DrawingCanMoveDown = false;
 struct ReorderRequest {
@@ -2053,11 +2068,14 @@ bool DrawRuntimeScriptComponents(const ScriptField &field,
       const ScriptFieldSettings &settings = field.Settings;
       if (settings.Hidden)
         break;
-      return settings.TextAreaLines > 0
-                 ? ImGuiDraw::MultiLineTextEdit(field.Name, *text,
-                                                ImGui::GetTextLineHeight() * settings.TextAreaLines +
-                                                    ImGui::GetStyle().FramePadding.y * 2.0f)
-                 : ImGuiDraw::TextEdit(field.Name, *text);
+      const bool changed = settings.TextAreaLines > 0
+                               ? ImGuiDraw::MultiLineTextEdit(field.Name, *text,
+                                                              ImGui::GetTextLineHeight() * settings.TextAreaLines +
+                                                                  ImGui::GetStyle().FramePadding.y * 2.0f)
+                               : ImGuiDraw::TextEdit(field.Name, *text);
+      if (changed)
+        ClampToMaxLength(*text, settings.MaxLength);
+      return changed;
     }
     case DataType::Bool: {
       bool data = scriptInstance->GetFieldData<bool>(field.Name);
@@ -2605,6 +2623,7 @@ static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &fiel
                                                                   ImGui::GetStyle().FramePadding.y * 2.0f)
                                : ImGuiDraw::TextEdit(fieldLabel, text);
       if (changed) {
+        ClampToMaxLength(text, settings.MaxLength); // CE_FIELD(..., Editor::MaxLength(n))
         getOrCreateInstance().StringData = text;
         return true;
       }
@@ -3018,6 +3037,8 @@ bool DrawScriptComponent(Entity selection) {
 
       std::vector<std::string> classes = {"##EmptyScriptField"};
       for (auto &[_, scriptClass] : entityClasses) {
+        if (!scriptClass->IsEditorVisible() && scriptClass->GetClassName() != sc.ClassName) // private(class ...)
+          continue;
         std::string className = scriptClass->GetClassName();
         bool found = false;
         for (auto &loadedClass : component.LoadedScriptNames) {

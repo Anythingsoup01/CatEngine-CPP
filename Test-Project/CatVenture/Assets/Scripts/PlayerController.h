@@ -8,7 +8,7 @@
 
 using namespace CatEngine;
 
-class PlayerController : public Object {
+CAPY_PUBLIC(class PlayerController : public Object) {
 public:
   void OnStart();
   void OnFixedUpdate(float ts);
@@ -18,8 +18,7 @@ public:
 
   void ApplyHealth(const float &health);
 
-public:
-  float m_PlayerHealth = 0.0f;
+  private: float m_PlayerHealth = 0.0f;
   float m_PlayerTerminalVelocity = 25.0f;
   float m_PlayerSpeed = 10;
   float m_JumpForce = 25.0f;

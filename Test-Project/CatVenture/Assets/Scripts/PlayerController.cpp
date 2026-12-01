@@ -1,8 +1,6 @@
 #include "PlayerController.h"
 
-
-void PlayerController::OnStart() {
-}
+void PlayerController::OnStart() {}
 
 void PlayerController::OnFixedUpdate(float ts) {
   Vector2 playerVelocity = {0, 0};

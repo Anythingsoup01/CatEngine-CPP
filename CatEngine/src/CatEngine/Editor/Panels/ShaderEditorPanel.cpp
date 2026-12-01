@@ -3,8 +3,11 @@
 #include "ShaderEditorPanel.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/TextureAtlas/TextureAtlas.h"
 #include "CatEngine/Core/Formatter.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
+#include "CatEngine/Editor/ImGui/EditorFonts.h"
+#include "CatEngine/Editor/LanguageServer/CodeTypes.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/RenderCommand.h"
@@ -12,6 +15,7 @@
 #include "CatEngine/Renderer/Texture.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <unordered_set>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
@@ -63,7 +67,58 @@ void DrawErrors(const std::string &errors, float height) {
   ImGui::PopStyleColor();
 }
 
+// GPU compiler errors -> diagnostics, in the surface code's lines (the wrapper's `#line 1`
+// makes them its own). Drivers word them differently:
+//   Mesa    0:12(5): error: ...
+//   NVIDIA  0(12) : error C1008: ...
+//   AMD/Intel/glslang  ERROR: 0:12: ...
+std::vector<CodeDiagnostic> ParseCompileLog(const std::string &log) {
+  static const std::regex kMesa(R"(^\s*\d+:(\d+)\((\d+)\):\s*(error|warning)\s*:?\s*(.*)$)", std::regex::icase);
+  static const std::regex kNvidia(R"(^\s*\d+\((\d+)\)\s*:\s*(error|warning)\s*\w*\s*:\s*(.*)$)", std::regex::icase);
+  static const std::regex kGeneric(R"(^\s*(error|warning)\s*:\s*\d+:(\d+)\s*:\s*(.*)$)", std::regex::icase);
+  std::vector<CodeDiagnostic> out;
+  std::istringstream in(log);
+  for (std::string line; std::getline(in, line);) {
+    std::smatch m;
+    int lineNumber = 0, column = -1;
+    std::string severity, message;
+    if (std::regex_match(line, m, kMesa)) {
+      lineNumber = std::stoi(m[1]);
+      column = std::max(0, std::stoi(m[2]) - 1);
+      severity = m[3];
+      message = m[4];
+    } else if (std::regex_match(line, m, kNvidia)) {
+      lineNumber = std::stoi(m[1]);
+      severity = m[2];
+      message = m[3];
+    } else if (std::regex_match(line, m, kGeneric)) {
+      severity = m[1];
+      lineNumber = std::stoi(m[2]);
+      message = m[3];
+    } else {
+      continue;
+    }
+    CodeDiagnostic d;
+    d.Range.Start = d.Range.End = {lineNumber - 1, column}; // column -1: the whole line
+    for (char &ch : severity)
+      ch = (char)std::tolower((unsigned char)ch);
+    d.Severity = severity == "warning" ? DiagnosticSeverity::Warning : DiagnosticSeverity::Error;
+    d.Message = message;
+    d.Source = "GPU compiler";
+    out.push_back(std::move(d));
+  }
+  return out;
+}
+
 } // namespace
+
+bool ShaderEditorPanel::IsFocused() {
+  ImGuiContext *ctx = ImGui::GetCurrentContext();
+  if (!ctx || !ctx->NavWindow)
+    return false;
+  ImGuiWindow *window = ImGui::FindWindowByName("###ShaderEditor"); // the title changes; the ID doesn't
+  return window && window->WasActive && ctx->NavWindow->RootWindow == window->RootWindow;
+}
 
 void ShaderEditorPanel::Open(AssetHandle shader) {
   auto panel = PanelManager::Get().GetPanel<ShaderEditorPanel>(kPanelID);
@@ -72,6 +127,7 @@ void ShaderEditorPanel::Open(AssetHandle shader) {
   if (panel->m_Shader != shader) {
     panel->m_Shader = shader;
     panel->m_Dirty = false;
+    panel->m_SavedMode.reset();
     panel->m_CompileAt = -1.0;
     panel->m_Scroll = {0.0f, 0.0f};
     panel->m_FitPending = true; // its whole graph in view
@@ -92,30 +148,48 @@ void ShaderEditorPanel::SaveState(YAML::Emitter &out) const {
   out << YAML::Key << "Scroll" << YAML::Value << m_Scroll;
   out << YAML::Key << "ShowCode" << YAML::Value << m_ShowGeneratedCode;
   out << YAML::Key << "PreviewTexture" << YAML::Value << m_PreviewTexture;
+  out << YAML::Key << "PreviewRegion" << YAML::Value << m_PreviewRegion;
   out << YAML::Key << "PreviewColor" << YAML::Value << m_PreviewColor;
 }
 
 void ShaderEditorPanel::LoadState(const YAML::Node &state) {
   // (Handles are checked as they're drawn: they may belong to another project.)
   m_Shader = state["Shader"].as<AssetHandle>(AssetHandle(0));
+  m_SavedMode.reset();
   m_Zoom = std::clamp(state["Zoom"].as<float>(1.0f), kMinZoom, kMaxZoom);
   m_Scroll = state["Scroll"].as<glm::vec2>(glm::vec2(0.0f));
   m_ShowGeneratedCode = state["ShowCode"].as<bool>(false);
   m_PreviewTexture = state["PreviewTexture"].as<AssetHandle>(AssetHandle(0));
+  m_PreviewRegion = state["PreviewRegion"].as<std::string>("");
   m_PreviewColor = state["PreviewColor"].as<glm::vec4>(glm::vec4(1.0f));
   m_FitPending = false; // the saved view, not a fitted one
 }
 
 void ShaderEditorPanel::MarkEdited(bool recompile) {
   m_Dirty = true;
+  // The asset's own flag: SaveAsset (and save-all) skip assets that aren't marked dirty.
+  Project::GetActive()->GetEditorAssetManager()->MarkDirty(m_Shader);
   if (recompile)
     m_CompileAt = ImGui::GetTime() + kCompileDelay;
 }
 
 void ShaderEditorPanel::Save() {
   auto am = Project::GetActive()->GetEditorAssetManager();
-  if (am->SaveAsset(m_Shader))
+  // Project Settings > Code Editor: trailing whitespace, final newline (the code, not a graph).
+  if (auto shader = std::static_pointer_cast<ShaderAsset>(am->GetAsset(m_Shader)); shader && shader->Mode == ShaderAuthoring::Code) {
+    const std::string cleaned = ApplySaveCleanup(shader->Code, CodeEditor::GetSettings());
+    if (cleaned != shader->Code) {
+      shader->Code = cleaned;
+      m_CodeEditor.ReplaceText(cleaned);
+    }
+  }
+  // A mode switch alone never goes through MarkEdited, and SaveAsset writes nothing unless the
+  // asset is marked dirty.
+  am->MarkDirty(m_Shader);
+  if (am->SaveAsset(m_Shader)) {
     m_Dirty = false;
+    m_SavedMode = std::static_pointer_cast<ShaderAsset>(am->GetAsset(m_Shader))->Mode;
+  }
   else
     CE_API_ERROR("Couldn't save the shader '{}'", am->GetMetaData(m_Shader).AssetName);
 }
@@ -126,11 +200,13 @@ void ShaderEditorPanel::OnImGuiRender(bool &isOpen) {
   Ref<ShaderAsset> shader;
   if (am && m_Shader && am->IsAssetHandleValid(m_Shader) && am->GetAssetType(m_Shader) == AssetType::Shader)
     shader = std::static_pointer_cast<ShaderAsset>(am->GetAsset(m_Shader));
+  if (shader && !m_SavedMode)
+    m_SavedMode = shader->Mode;
 
   // "###" keeps one window (and its docking) whatever the title says.
   std::string title = "Shader Editor";
   if (shader)
-    title += " - " + am->GetMetaData(m_Shader).AssetName + (m_Dirty ? " *" : "");
+    title += " - " + am->GetMetaData(m_Shader).AssetName + (IsDirty(*shader) ? " *" : "");
   title += "###ShaderEditor";
 
   ImGui::SetNextWindowSize(ImVec2(960.0f, 580.0f), ImGuiCond_FirstUseEver);
@@ -206,8 +282,7 @@ void ShaderEditorPanel::DrawToolbar(ShaderAsset &shader) {
     const bool active = shader.Mode == mode;
     ImGui::PushStyleColor(ImGuiCol_Button, active ? EditorTheme::Selection : EditorTheme::Button);
     if (ImGui::Button(label, ImVec2(70.0f, 0.0f)) && !active) {
-      shader.Mode = mode;
-      m_Dirty = true;
+      shader.Mode = mode; // dirty only while it differs from the saved mode (IsDirty)
       m_CompileAt = ImGui::GetTime(); // now
     }
     ImGui::PopStyleColor();
@@ -221,12 +296,13 @@ void ShaderEditorPanel::DrawToolbar(ShaderAsset &shader) {
   ImGui::PopStyleVar();
 
   ImGui::SameLine(0.0f, 16.0f);
-  ImGui::BeginDisabled(!m_Dirty);
+  const bool dirty = IsDirty(shader);
+  ImGui::BeginDisabled(!dirty);
   if (ImGui::Button("Save"))
     Save();
   ImGui::EndDisabled();
   if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-    ImGui::SetTooltip(m_Dirty ? "Write the .catshader (Ctrl+S)" : "No unsaved changes");
+    ImGui::SetTooltip(dirty ? "Write the .catshader (Ctrl+S)" : "No unsaved changes");
 
   if (shader.Mode == ShaderAuthoring::Nodes) {
     ImGui::SameLine(0.0f, 16.0f);
@@ -251,7 +327,7 @@ void ShaderEditorPanel::DrawToolbar(ShaderAsset &shader) {
       if (error.empty()) {
         shader.Code = code;
         shader.Mode = ShaderAuthoring::Code;
-        m_Dirty = true;
+        MarkEdited(false);
         m_CompileAt = ImGui::GetTime();
       }
     }
@@ -277,10 +353,32 @@ void ShaderEditorPanel::DrawCodeEditor(ShaderAsset &shader) {
   const float avail = ImGui::GetContentRegionAvail().y;
   const float errorsH = shader.HasErrors() ? std::min(130.0f, avail * 0.35f) : 0.0f;
 
+  // The language server sees the code inside the engine's wrapper (so SurfaceInput, IN.UV,
+  // SampleMainTexture... are known), as a .frag next to the shader's source.
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  const std::filesystem::path source = Project::GetAssetDirectory() / am->GetMetaData(m_Shader).SourceFilePath;
+  std::string prefix, suffix;
+  ShaderAsset::GetSurfaceWrapper(prefix, suffix);
+  m_CodeEditor.SetLanguage("glsl");
+  if (!m_CodeEditor.OnAction) // Vim's :w (and :wq: the panel stays, it's not a file tab)
+    m_CodeEditor.OnAction = [this](VimHost::Action action) {
+      if (action != VimHost::Action::Save && action != VimHost::Action::SaveAndClose)
+        return false;
+      Save();
+      return true;
+    };
+  m_CodeEditor.SetDocument(PathToUri(source) + ".frag", std::move(prefix), std::move(suffix));
+  if (shader.GetErrors() != m_DiagnosedErrors) { // the GPU compiler's errors, as squiggles
+    m_DiagnosedErrors = shader.GetErrors();
+    m_CodeEditor.SetExtraDiagnostics(ParseCompileLog(m_DiagnosedErrors));
+  }
+
   ImGui::PushStyleColor(ImGuiCol_FrameBg, EditorTheme::BgDeep);
-  if (ImGui::InputTextMultiline("##ShaderCode", &shader.Code, ImVec2(-FLT_MIN, avail - errorsH),
-                                ImGuiInputTextFlags_AllowTabInput))
+  const ImVec2 size(ImGui::GetContentRegionAvail().x, avail - errorsH); // (measured in the panel's font)
+  EditorFonts::Push(EditorFontSlot::ShaderEditor);
+  if (m_CodeEditor.Draw("##ShaderCode", shader.Code, size))
     MarkEdited();
+  EditorFonts::Pop();
   ImGui::PopStyleColor();
 
   if (errorsH > 0.0f)
@@ -696,8 +794,12 @@ void ShaderEditorPanel::DrawNodeEditor(ShaderAsset &shader) {
     if (!error.empty())
       code = "// " + error;
     ImGui::PushStyleColor(ImGuiCol_FrameBg, EditorTheme::BgDeep);
-    ImGui::InputTextMultiline("##GeneratedCode", &code, ImVec2(-FLT_MIN, codeH - ImGui::GetStyle().ItemSpacing.y),
-                              ImGuiInputTextFlags_ReadOnly);
+    m_GeneratedCodeView.SetLanguage("glsl");
+    m_GeneratedCodeView.SetReadOnly(true);
+    const ImVec2 size(ImGui::GetContentRegionAvail().x, codeH - ImGui::GetStyle().ItemSpacing.y);
+    EditorFonts::Push(EditorFontSlot::ShaderEditor);
+    m_GeneratedCodeView.Draw("##GeneratedCode", code, size);
+    EditorFonts::Pop();
     ImGui::PopStyleColor();
   }
   if (errorsH > 0.0f)
@@ -714,10 +816,35 @@ void ShaderEditorPanel::RenderPreview(ShaderAsset &shader) {
     m_PreviewFramebuffer = Framebuffer::Create(spec);
   }
 
+  // The preview texture: a texture, or an atlas's texture (all of it, or one region's UVs: what
+  // a sprite using that region passes as IN.UV).
   Ref<Texture2D> texture;
-  if (m_PreviewTexture && AssetManager::IsAssetHandleValid(m_PreviewTexture) &&
-      AssetManager::GetAssetType(m_PreviewTexture) == AssetType::Texture2D)
-    texture = AssetManager::GetAsset<Texture2D>(m_PreviewTexture);
+  glm::vec2 uvMin(0.0f), uvMax(1.0f);
+  glm::vec2 pixels(1.0f); // its size, for the quad's aspect
+  if (m_PreviewTexture && AssetManager::IsAssetHandleValid(m_PreviewTexture)) {
+    const AssetType type = AssetManager::GetAssetType(m_PreviewTexture);
+    if (type == AssetType::Texture2D) {
+      texture = AssetManager::GetAsset<Texture2D>(m_PreviewTexture);
+    } else if (type == AssetType::TextureAtlas) {
+      auto atlas = AssetManager::GetAsset<TextureAtlas>(m_PreviewTexture);
+      if (atlas && atlas->GetTexture() && AssetManager::IsAssetHandleValid(atlas->GetTexture()))
+        texture = AssetManager::GetAsset<Texture2D>(atlas->GetTexture());
+      AtlasUV uv;
+      if (atlas && texture && !m_PreviewRegion.empty() && atlas->GetUV(std::string_view(m_PreviewRegion), uv)) {
+        uvMin = uv.Min;
+        uvMax = uv.Max;
+        if (const AtlasRegion *region = atlas->Find(m_PreviewRegion))
+          pixels = glm::max(glm::vec2(region->Size), glm::vec2(1.0f));
+      } else if (texture) {
+        pixels = glm::vec2(texture->GetWidth(), texture->GetHeight());
+      }
+    }
+    if (texture && type == AssetType::Texture2D)
+      pixels = glm::vec2(texture->GetWidth(), texture->GetHeight());
+  }
+  // Fit the image's shape into the preview.
+  const float aspect = pixels.y > 0.0f ? pixels.x / pixels.y : 1.0f;
+  const glm::vec2 quad = aspect >= 1.0f ? glm::vec2(0.86f, 0.86f / aspect) : glm::vec2(0.86f * aspect, 0.86f);
 
   m_PreviewFramebuffer->Bind();
   RenderCommand::Clear({0.0f, 0.0f, 0.0f, 1.0f});
@@ -734,8 +861,8 @@ void ShaderEditorPanel::RenderPreview(ShaderAsset &shader) {
     }
   // NOTE(3D): a chosen preview mesh goes here instead of the quad.
   if (const Ref<Shader> &program = shader.GetProgram())
-    Renderer2D::DrawQuadWithShader(glm::scale(glm::mat4(1.0f), glm::vec3(0.86f, 0.86f, 1.0f)), texture, {0.0f, 0.0f},
-                                   {1.0f, 1.0f}, m_PreviewColor, 1.0f, program);
+    Renderer2D::DrawQuadWithShader(glm::scale(glm::mat4(1.0f), glm::vec3(quad, 1.0f)), texture, uvMin, uvMax,
+                                   m_PreviewColor, 1.0f, program);
   Renderer2D::EndScene();
   m_PreviewFramebuffer->Unbind();
 }
@@ -757,13 +884,18 @@ void ShaderEditorPanel::DrawPreview(ShaderAsset &shader) {
   ImGui::Spacing();
   ImGui::SeparatorText("Preview");
 
-  // What SampleMainTexture() reads here: a Texture2D dropped from the Assets panel.
+  // What SampleMainTexture() reads here: a texture, an atlas, or an atlas region dropped from
+  // the Assets panel.
   {
     auto am = Project::GetActive()->GetEditorAssetManager();
     std::string name = "None (white)";
-    if (m_PreviewTexture && am->IsAssetHandleValid(m_PreviewTexture))
+    if (m_PreviewTexture && am->IsAssetHandleValid(m_PreviewTexture)) {
       name = am->GetMetaData(m_PreviewTexture).AssetName;
-    ImGuiDraw::PropertyLabel("Texture", "Drop a texture from the Assets panel: it's what SampleMainTexture() reads here");
+      if (!m_PreviewRegion.empty())
+        name += " / " + m_PreviewRegion;
+    }
+    ImGuiDraw::PropertyLabel("Texture", "Drop a texture, an atlas, or an atlas region from the Assets panel:\n"
+                                        "it's what SampleMainTexture() reads here");
     const float clearW = m_PreviewTexture ? ImGui::GetFrameHeight() + 4.0f : 0.0f;
     ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
     ImGui::Button((name + "##PreviewTexture").c_str(), ImVec2(std::max(40.0f, ImGui::GetContentRegionAvail().x - clearW - 8.0f), 0.0f));
@@ -776,15 +908,29 @@ void ShaderEditorPanel::DrawPreview(ShaderAsset &shader) {
           --len;
         uint64_t handle = 0;
         if (std::from_chars(raw, raw + len, handle).ec == std::errc() && am->IsAssetHandleValid(handle) &&
-            am->GetAssetType(handle) == AssetType::Texture2D)
+            (am->GetAssetType(handle) == AssetType::Texture2D || am->GetAssetType(handle) == AssetType::TextureAtlas)) {
           m_PreviewTexture = handle;
+          m_PreviewRegion.clear(); // a whole atlas: all of its texture
+        }
+      }
+      // One region of an atlas (dragged from an expanded atlas in the Assets panel).
+      if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload(kAtlasRegionPayload)) {
+        if (p->DataSize == sizeof(AtlasRegionPayload)) {
+          const auto *data = static_cast<const AtlasRegionPayload *>(p->Data);
+          if (am->IsAssetHandleValid(data->Atlas) && am->GetAssetType(data->Atlas) == AssetType::TextureAtlas) {
+            m_PreviewTexture = data->Atlas;
+            m_PreviewRegion = std::string(data->Name, strnlen(data->Name, sizeof(data->Name)));
+          }
+        }
       }
       ImGui::EndDragDropTarget();
     }
     if (m_PreviewTexture) {
       ImGui::SameLine(0.0f, 4.0f);
-      if (ImGuiDraw::CloseButton("##ClearPreviewTexture"))
+      if (ImGuiDraw::CloseButton("##ClearPreviewTexture")) {
         m_PreviewTexture = 0;
+        m_PreviewRegion.clear();
+      }
     }
   }
   ImGuiDraw::ColorEdit4("Vertex Color", m_PreviewColor);

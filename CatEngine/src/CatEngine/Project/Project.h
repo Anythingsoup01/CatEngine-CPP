@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CatEngine/Editor/CodeEditor/CodeEditorSettings.h"
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManagerBase.h"
 #include "CatEngine/AssetManager/EditorAssetManager.h"
@@ -16,6 +17,8 @@ struct ProjectConfig {
   std::unordered_map<AssetHandle, EditorCameraState> SceneCameras;
   // Scene view: draw every object's OnDrawGizmosSelected, not just the selected ones'.
   bool ShowAllGizmos = false;
+  // The code editors (Sources, Shader Editor): tab size, auto-indent... (Project Settings).
+  CodeEditorSettings CodeEditor;
 };
 
 class Project {

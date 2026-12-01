@@ -173,6 +173,7 @@ struct ScriptFieldSettings {
   bool ReadOnly = false;
   bool Hidden = false;
   std::string DisplayName;        // instead of the variable name
+  int MaxLength = 0;              // strings: > 0 caps the characters typed in
 };
 
 struct ScriptField {

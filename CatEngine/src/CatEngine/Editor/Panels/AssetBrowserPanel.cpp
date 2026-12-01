@@ -4,6 +4,7 @@
 
 #include "AtlasEditorPanel.h"
 #include "ShaderEditorPanel.h"
+#include "SourcesPanel.h"
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManager.h"
@@ -976,8 +977,12 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
       m_SelectedPath = pathKey;
 
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && isDirectory)
-      NavigateTo(fullPath);
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+      if (isDirectory)
+        NavigateTo(fullPath);
+      else if (SourcesPanel::CanOpen(fullPath))
+        SourcesPanel::Open(fullPath); // scripts and other text: the Sources panel
+    }
 
     if (isDirectory) {
       MoveAssetTarget(fullPath);
@@ -999,6 +1004,20 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
         }
         if (ImGui::MenuItem("Create Folder")) {
           CreateFolder(fullPath);
+          ImGui::CloseCurrentPopup();
+        }
+        ImGui::Separator();
+      } else if (SourcesPanel::CanOpen(fullPath)) {
+        if (ImGui::MenuItem("Open in Sources")) {
+          SourcesPanel::Open(fullPath);
+          ImGui::CloseCurrentPopup();
+        }
+        // Script headers are hidden next to their .cpp: open them from here.
+        std::filesystem::path header = fullPath;
+        header.replace_extension(".h");
+        std::error_code headerEc;
+        if (header != fullPath && std::filesystem::exists(header, headerEc) && ImGui::MenuItem("Open Header in Sources")) {
+          SourcesPanel::Open(header);
           ImGui::CloseCurrentPopup();
         }
         ImGui::Separator();

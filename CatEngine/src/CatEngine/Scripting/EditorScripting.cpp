@@ -237,6 +237,7 @@ void Editor_FieldSetting(int32_t kind, float a, float b, const char *text) {
   case 6: s->ReadOnly = true; break;
   case 7: s->Hidden = true; break;
   case 8: s->DisplayName = Str(text); break;
+  case 9: s->MaxLength = std::max((int)a, 0); break;
   default: break;
   }
 }

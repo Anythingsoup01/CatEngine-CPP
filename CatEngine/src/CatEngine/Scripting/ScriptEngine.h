@@ -68,8 +68,12 @@ public:
   };
   const std::vector<DebugField> &GetDebugFields() const { return m_DebugFields; }
 
+  // private(class ...): not offered as a script in the editor (still runs where attached).
+  bool IsEditorVisible() const { return m_EditorVisible; }
+
 private:
   const std::string m_ClassName;
+  bool m_EditorVisible = true;
 
   std::unordered_set<std::string> m_Methods;
   uint32_t m_UIHandlerBits = 0;
@@ -213,7 +217,13 @@ public:
   void SetSceneContext(Ref<Scene> scene);
   void OnRuntimeStop();
 
+  // Hot reload, in edit mode: starts compiling changed scripts on a worker thread (Capybara's
+  // Jit::PollAsync) and, once a build is done, loads it. Never waits for the compiler.
   void PollJIT();
+  // Whether scripts are compiling in the background, and what's being done ("Compiling
+  // Player.cpp"), for the status bar.
+  static bool IsCompiling();
+  static std::string GetCompileStatus();
 
   bool ScriptClassExists(const std::string_view &className);
 

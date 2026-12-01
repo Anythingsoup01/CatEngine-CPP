@@ -69,6 +69,7 @@ Entities:
       Tiling: 1
       Atlas: 0
       AtlasRegion: ""
+      Shader: 0
       PrefabDirty: false
     Rigidbody2DComponent:
       BodyType: 0
@@ -168,6 +169,7 @@ Entities:
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
+            Shader: 0
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 14811435482027818356
@@ -256,7 +258,8 @@ Entities:
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
-            PrefabDirty: false
+            Shader: 7629390247797217523
+            PrefabDirty: true
           RelationshipComponent:
             ParentID: 2554069822271188310
             Children:
@@ -300,6 +303,7 @@ Entities:
             AspectRatio: [16, 9]
             Resolution: [1920, 1080]
             IntegerScaling: true
+            StretchFill: true
             ViewportRect: [0, 0, 1, 1]
             OrthoSizeMode: 0
             PixelsPerUnit: 100
@@ -393,6 +397,7 @@ Entities:
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
+            Shader: 0
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 12934760562790043504
@@ -481,6 +486,7 @@ Entities:
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
+            Shader: 0
             PrefabDirty: true
           RelationshipComponent:
             ParentID: 1906291442003911672
@@ -605,7 +611,8 @@ Entities:
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
-            PrefabDirty: false
+            Shader: 7629390247797217523
+            PrefabDirty: true
           RelationshipComponent:
             ParentID: 4601935956809681243
             Children:
@@ -1332,6 +1339,7 @@ Entities:
             Tiling: 1
             Atlas: 0
             AtlasRegion: ""
+            Shader: 0
             PrefabDirty: false
           RelationshipComponent:
             ParentID: 17316182243694406893
