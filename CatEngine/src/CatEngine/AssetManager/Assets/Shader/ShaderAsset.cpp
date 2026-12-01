@@ -9,9 +9,39 @@
 
 namespace CatEngine {
 
-const char *ShaderAsset::DefaultCode() {
+const char *ShaderTargetName(ShaderTarget target) {
+  switch (target) {
+  case ShaderTarget::LitMesh: return "Lit Mesh";
+  case ShaderTarget::UnlitMesh: return "Unlit Mesh";
+  default: return "Sprite";
+  }
+}
+
+const char *ShaderAsset::DefaultCode(ShaderTarget target) {
   CE_PROFILE_FUNCTION();
-  return R"(// A sprite shader. Return the pixel's colour; alpha 0 is discarded.
+  switch (target) {
+  case ShaderTarget::LitMesh:
+    return R"(// A lit mesh shader. Return the surface's colour (its albedo): the engine lights it with
+// the scene's lights and the material's roughness, metallic and emission. Alpha 0 is discarded.
+//   IN.UV, IN.Color (the material's Base Color), IN.Time, IN.ScreenPosition,
+//   IN.WorldPosition, IN.Normal
+//   SampleMainTexture(uv) reads the material's Base Color texture.
+vec4 Surface(SurfaceInput IN) {
+    return SampleMainTexture(IN.UV) * IN.Color;
+}
+)";
+  case ShaderTarget::UnlitMesh:
+    return R"(// An unlit mesh shader. Return the pixel's final colour (the material's emission is added);
+// alpha 0 is discarded.
+//   IN.UV, IN.Color (the material's Base Color), IN.Time, IN.ScreenPosition,
+//   IN.WorldPosition, IN.Normal
+//   SampleMainTexture(uv) reads the material's Base Color texture.
+vec4 Surface(SurfaceInput IN) {
+    return SampleMainTexture(IN.UV) * IN.Color;
+}
+)";
+  default:
+    return R"(// A sprite shader. Return the pixel's colour; alpha 0 is discarded.
 //   IN.UV, IN.Color, IN.Time, IN.ScreenPosition
 //   SampleMainTexture(uv) reads the sprite's texture.
 vec4 Surface(SurfaceInput IN) {
@@ -19,30 +49,46 @@ vec4 Surface(SurfaceInput IN) {
     return color;
 }
 )";
+  }
 }
 
-const std::string &ShaderAsset::GetVertexSource() {
+const std::string &ShaderAsset::GetVertexSource(ShaderTarget target) {
   CE_PROFILE_FUNCTION();
-  static std::string s_Source;
-  if (s_Source.empty()) {
-    std::ifstream in("Resources/Shader/2D/QuadShader.vert", std::ios::binary);
+  static std::string s_Sprite, s_Mesh;
+  std::string &source = IsMeshTarget(target) ? s_Mesh : s_Sprite;
+  if (source.empty()) {
+    const char *path = IsMeshTarget(target) ? "Resources/Shader/3D/MeshShader.vert" : "Resources/Shader/2D/QuadShader.vert";
+    std::ifstream in(path, std::ios::binary);
     std::stringstream ss;
     ss << in.rdbuf();
-    s_Source = ss.str();
-    CE_API_CHECK(!s_Source.empty(), "Couldn't read Resources/Shader/2D/QuadShader.vert for custom shaders");
+    source = ss.str();
+    CE_API_CHECK(!source.empty(), "Couldn't read the vertex stage for custom shaders");
   }
-  return s_Source;
+  return source;
 }
 
-std::string ShaderAsset::BuildFragmentSource(const std::string &surface) {
+std::string ShaderAsset::BuildFragmentSource(ShaderTarget target, const std::string &surface) {
   CE_PROFILE_FUNCTION();
   std::string prefix, suffix;
-  GetSurfaceWrapper(prefix, suffix);
+  GetSurfaceWrapper(target, prefix, suffix);
   return prefix + surface + suffix;
 }
 
-void ShaderAsset::GetSurfaceWrapper(std::string &prefix, std::string &suffix) {
-  CE_PROFILE_FUNCTION();
+namespace {
+
+// Everything Surface() can use. (Sprites leave the mesh-only fields at zero.)
+constexpr const char *kSurfaceInput = R"(
+struct SurfaceInput {
+  vec2 UV;
+  vec4 Color;
+  float Time;
+  vec2 ScreenPosition;
+  vec3 WorldPosition;
+  vec3 Normal;
+};
+)";
+
+void SpriteWrapper(std::string &prefix, std::string &suffix) {
   // Matches the built-in QuadShader.frag's inputs and outputs (see QuadShader.vert).
   std::string src = R"(#version 450 core
 layout(location = 0) out vec4 o_Color;
@@ -61,14 +107,9 @@ layout (binding = 2) uniform sampler2D u_Textures[32];
 layout(std140, binding = 1) uniform Globals {
   float u_Time;
 };
-
-struct SurfaceInput {
-  vec2 UV;
-  vec4 Color;
-  float Time;
-  vec2 ScreenPosition;
-};
-
+)";
+  src += kSurfaceInput;
+  src += R"(
 vec4 SampleMainTexture(vec2 uv) {
   switch (int(v_TexIndex)) {
 )";
@@ -89,6 +130,8 @@ void main() {
   IN.Color = Input.Color;
   IN.Time = u_Time;
   IN.ScreenPosition = gl_FragCoord.xy;
+  IN.WorldPosition = vec3(0.0);
+  IN.Normal = vec3(0.0);
   vec4 color = Surface(IN);
   if (color.a <= 0.0)
     discard;
@@ -96,6 +139,121 @@ void main() {
   o_EntityID = v_EntityID;
 }
 )";
+}
+
+// Matches MeshShader.vert's outputs and Renderer3D's blocks (3 Object, 4 Lighting).
+void MeshWrapper(bool lit, std::string &prefix, std::string &suffix) {
+  std::string src = R"(#version 450 core
+layout(location = 0) out vec4 o_Color;
+layout(location = 1) out int o_EntityID;
+
+layout(location = 0) in vec3 v_WorldPosition;
+layout(location = 1) in vec3 v_Normal;
+layout(location = 2) in vec2 v_TexCoord;
+
+layout(binding = 2) uniform sampler2D u_Textures[32];
+layout(std140, binding = 1) uniform Globals {
+  float u_Time;
+};
+layout(std140, binding = 3) uniform Object {
+  mat4 u_Model;
+  mat4 u_NormalMatrix;
+  vec4 u_Color;        // the material's Base Color
+  vec4 u_Emission;     // rgb: colour * strength
+  vec4 u_TilingOffset; // (applied in the vertex stage)
+  int u_EntityID;
+  float u_Roughness;
+  float u_Metallic;
+  float u_ObjectPadding;
+};
+struct PointLight {
+  vec4 PositionRange;  // xyz position, w range
+  vec4 ColorIntensity; // rgb colour * intensity
+};
+layout(std140, binding = 4) uniform Lighting {
+  vec4 u_CameraPosition;
+  vec4 u_Ambient;
+  vec4 u_LightDirection; // xyz: where the directional light shines; w: 1 if there is one
+  vec4 u_LightColor;
+  ivec4 u_LightCounts;   // x: point lights
+  PointLight u_PointLights[16];
+};
+)";
+  src += kSurfaceInput;
+  src += R"(
+vec4 SampleMainTexture(vec2 uv) { return texture(u_Textures[0], uv); }
+
+vec4 Surface(SurfaceInput IN);
+#line 1
+)";
+  prefix = std::move(src);
+
+  std::string end = R"(
+void main() {
+  SurfaceInput IN;
+  IN.UV = v_TexCoord;
+  IN.Color = u_Color;
+  IN.Time = u_Time;
+  IN.ScreenPosition = gl_FragCoord.xy;
+  IN.WorldPosition = v_WorldPosition;
+  IN.Normal = normalize(v_Normal);
+  vec4 base = Surface(IN);
+  if (base.a <= 0.0)
+    discard;
+)";
+  if (lit) {
+    suffix = R"(
+// Diffuse plus a normalised Blinn-Phong highlight whose size follows roughness.
+vec3 CE_Shade(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 diffuseColor, vec3 specularColor, float shininess) {
+  float NdotL = max(dot(N, L), 0.0);
+  if (NdotL <= 0.0)
+    return vec3(0.0);
+  vec3 H = normalize(L + V);
+  float specular = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.13;
+  return (diffuseColor + specularColor * specular) * radiance * NdotL;
+}
+)" + end + R"(
+  vec3 N = IN.Normal;
+  vec3 V = normalize(u_CameraPosition.xyz - v_WorldPosition);
+  float roughness = clamp(u_Roughness, 0.03, 1.0);
+  float shininess = exp2(11.0 * (1.0 - roughness) + 1.0); // 2 (rough) .. 4096 (mirror)
+  vec3 diffuseColor = base.rgb * (1.0 - u_Metallic);
+  vec3 specularColor = mix(vec3(0.04), base.rgb, u_Metallic) * (1.0 - 0.6 * roughness);
+
+  vec3 color = u_Ambient.rgb * base.rgb + u_Emission.rgb;
+  if (u_LightDirection.w > 0.5)
+    color += CE_Shade(N, V, normalize(-u_LightDirection.xyz), u_LightColor.rgb, diffuseColor, specularColor, shininess);
+  for (int i = 0; i < u_LightCounts.x && i < 16; ++i) {
+    vec3 toLight = u_PointLights[i].PositionRange.xyz - v_WorldPosition;
+    float distance = length(toLight);
+    float range = max(u_PointLights[i].PositionRange.w, 0.001);
+    // Inverse square, faded smoothly to nothing at the range.
+    float window = clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
+    float attenuation = window * window / (distance * distance + 1.0);
+    color += CE_Shade(N, V, toLight / max(distance, 0.0001), u_PointLights[i].ColorIntensity.rgb * attenuation,
+                      diffuseColor, specularColor, shininess);
+  }
+  o_Color = vec4(color, base.a);
+  o_EntityID = u_EntityID;
+}
+)";
+  } else {
+    suffix = end + R"(
+  o_Color = vec4(base.rgb + u_Emission.rgb, base.a);
+  o_EntityID = u_EntityID;
+}
+)";
+  }
+}
+
+} // namespace
+
+void ShaderAsset::GetSurfaceWrapper(ShaderTarget target, std::string &prefix, std::string &suffix) {
+  CE_PROFILE_FUNCTION();
+  if (IsMeshTarget(target))
+    MeshWrapper(target == ShaderTarget::LitMesh, prefix, suffix);
+  else
+    SpriteWrapper(prefix, suffix);
 }
 
 std::string ShaderAsset::GetSurfaceCode(std::string &error) const {
@@ -114,7 +272,8 @@ bool ShaderAsset::Compile() {
     m_Errors = error;
     return false;
   }
-  Ref<Shader> program = Shader::CreateFromSource("CustomShader", GetVertexSource(), BuildFragmentSource(surface));
+  Ref<Shader> program =
+      Shader::CreateFromSource("CustomShader", GetVertexSource(Target), BuildFragmentSource(Target, surface));
   if (!program || !program->IsValid()) {
     m_Errors = program ? program->GetCompileLog() : "The shader couldn't be created";
     if (m_Errors.empty())
@@ -134,6 +293,8 @@ bool ShaderSerializer::Serialize(const std::filesystem::path &path, const Shader
   YAML::Emitter out;
   out << YAML::BeginMap << YAML::Key << "Shader" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "Mode" << YAML::Value << (shader.Mode == ShaderAuthoring::Nodes ? "Nodes" : "Code");
+  out << YAML::Key << "Target" << YAML::Value
+      << (shader.Target == ShaderTarget::LitMesh ? "LitMesh" : shader.Target == ShaderTarget::UnlitMesh ? "UnlitMesh" : "Sprite");
   out << YAML::Key << "Code" << YAML::Value << YAML::Literal << shader.Code;
 
   const ShaderGraph &g = shader.Graph;
@@ -184,7 +345,9 @@ bool ShaderSerializer::Deserialize(const std::filesystem::path &path, ShaderAsse
 
   try {
     shader.Mode = node["Mode"].as<std::string>("Code") == "Nodes" ? ShaderAuthoring::Nodes : ShaderAuthoring::Code;
-    shader.Code = node["Code"].as<std::string>(ShaderAsset::DefaultCode());
+    const std::string target = node["Target"].as<std::string>("Sprite"); // (older shaders: sprites)
+    shader.Target = target == "LitMesh" ? ShaderTarget::LitMesh : target == "UnlitMesh" ? ShaderTarget::UnlitMesh : ShaderTarget::Sprite;
+    shader.Code = node["Code"].as<std::string>(ShaderAsset::DefaultCode(shader.Target));
 
     if (const YAML::Node graph = node["Graph"]) {
       ShaderGraph g;
@@ -220,12 +383,15 @@ bool ShaderSerializer::Deserialize(const std::filesystem::path &path, ShaderAsse
   return true;
 }
 
-AssetHandle CreateNewShader(const std::filesystem::path &dir, const std::string &name) {
+AssetHandle CreateNewShader(const std::filesystem::path &dir, const std::string &name, ShaderTarget target) {
   CE_PROFILE_FUNCTION();
   std::filesystem::path path = dir / (name + ".catshader");
   for (int i = 1; std::filesystem::exists(path); ++i)
     path = dir / (name + "_" + std::to_string(i) + ".catshader");
-  if (!ShaderSerializer::Serialize(path, ShaderAsset()))
+  ShaderAsset shader;
+  shader.Target = target;
+  shader.Code = ShaderAsset::DefaultCode(target);
+  if (!ShaderSerializer::Serialize(path, shader))
     return 0;
   return Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(path);
 }

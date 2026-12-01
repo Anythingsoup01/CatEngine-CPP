@@ -5,6 +5,7 @@
 #include "AtlasEditorPanel.h"
 #include "CatEngine/Core/System.h"
 #include "CatEngine/Editor/EditorExtensions.h"
+#include "CatEngine/Renderer/Material.h"
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/AssetManager/AssetManager.h"
@@ -58,14 +59,14 @@ bool IsHiddenEntry(const std::filesystem::path &path) {
   if (name == "compile_commands.json") // build tooling output, not an asset
     return true;
   const std::string ext = path.extension().string();
-  // Script headers sit next to their .cpp; raw save files sit next to their asset.
-  if (ext == ".h" || ext == ".catscene" || ext == ".catprefab" || ext == ".cattextureatlas")
+  if (ext == ".h") // script headers sit next to their .cpp
     return true;
-  // A shader's source once it's imported (until then it's shown, to be imported).
-  if (ext == ".catshader") {
+  // A source file once it's imported: its asset (beside it, the same name) is the one tile for
+  // both. Until then it's shown, to be imported.
+  if (const AssetTypeInfo *type = AssetTypes::FindBySourceExtension(ext)) {
     std::error_code ec;
     std::filesystem::path asset = path;
-    asset += "asset"; // Name.catshader -> Name.catshaderasset
+    asset.replace_extension(type->AssetExtension); // Name.catscene -> Name.catsceneasset
     return std::filesystem::exists(asset, ec);
   }
   return false;
@@ -394,6 +395,15 @@ void AssetBrowserPanel::DrawContents() {
         std::filesystem::path fullPath = std::filesystem::absolute(path);
         uint32_t fileHash = Hash::GenerateFNVHash(fullPath.generic_string());
         AssetHandle handle = Project::GetActive()->GetAssetManager()->GetAssetHandle(fileHash);
+        // An asset file that isn't registered or won't load still gets its tile (as a plain file
+        // it can be renamed or deleted from): skipping it left a hole in the grid.
+        if (!handle || !Project::GetActive()->GetEditorAssetManager()->GetAsset(handle)) {
+          DrawRegularFile(false, path.filename().generic_string());
+          itemHovered |= ImGui::IsItemHovered();
+          ImGui::NextColumn();
+          ImGui::PopID();
+          continue;
+        }
         DrawAsset(handle, path);
         itemHovered |= ImGui::IsItemHovered();
 
@@ -504,9 +514,20 @@ void AssetBrowserPanel::DrawBackgroundContextMenu() {
       CreateNewAtlas(m_CurrentDirectory, "NewTextureAtlas", 0);
     }
 
-    if (ImGui::MenuItem("Create Shader")) {
-      if (AssetHandle shader = CreateNewShader(m_CurrentDirectory, "NewShader"))
-        EditorExtensions::OpenAsset(shader); // (in the Shader Editor, if that module is loaded)
+    if (ImGui::BeginMenu("Create Shader")) {
+      for (ShaderTarget target : {ShaderTarget::Sprite, ShaderTarget::LitMesh, ShaderTarget::UnlitMesh})
+        if (ImGui::MenuItem(ShaderTargetName(target)))
+          if (AssetHandle shader = CreateNewShader(m_CurrentDirectory, "NewShader", target))
+            EditorExtensions::OpenAsset(shader); // (in the Shader Editor, if that module is loaded)
+      ImGui::EndMenu();
+    }
+
+    if (ImGui::MenuItem("Create Material")) {
+      if (AssetHandle material = CreateNewMaterial(m_CurrentDirectory, "NewMaterial")) {
+        // Edited in the Inspector: select it there.
+        if (auto inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel"))
+          inspector->SetAssetSelectionContext(material);
+      }
     }
 
     ImGui::EndPopup();

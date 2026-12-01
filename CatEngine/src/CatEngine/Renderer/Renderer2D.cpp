@@ -430,7 +430,8 @@ void Renderer2D::DrawSprite(const glm::mat4 &transform, SpriteRendererComponent 
   Ref<Shader> shader;
   if (sprite.Shader && AssetManager::IsAssetHandleValid(sprite.Shader) &&
       AssetManager::GetAssetType(sprite.Shader) == AssetType::Shader)
-    if (Ref<ShaderAsset> asset = AssetManager::GetAsset<ShaderAsset>(sprite.Shader))
+    if (Ref<ShaderAsset> asset = AssetManager::GetAsset<ShaderAsset>(sprite.Shader);
+        asset && asset->Target == ShaderTarget::Sprite) // (a mesh shader can't draw a sprite)
       shader = asset->GetProgram();
   // Tiling a sub-rectangle would sample its neighbours, so atlas regions ignore it.
   SubmitQuad(transform, frame.Texture, frame.UVMin, frame.UVMax, sprite.Color,

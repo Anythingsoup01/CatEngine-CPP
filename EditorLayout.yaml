@@ -34,27 +34,20 @@ Panels:
         Rows: 0
         Prefix: Sprite
         ReplaceExisting: true
-  - ID: ShaderEditorPanel
-    IsOpen: true
+  - ID: SettingsPanel
+    IsOpen: false
     State:
-      Shader: 7629390247797217523
-      Zoom: 0.945179641
-      Scroll: [234.160034, 22.6916962]
-      ShowCode: false
-      PreviewTexture: 0
-      PreviewRegion: ""
-      PreviewColor: [1, 1, 1, 1]
+      PageName: Scene View
   - ID: SourcesPanel
     IsOpen: true
     State:
-      Panes:
-        - Tabs:
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.h
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
-            - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
-            - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
-          Active: 1
+      Tabs:
+        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerHealth.h
+        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/PlayerController.h
+        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
+        - /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GenericScript.h
+        - /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
+      LastUsed: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
       Files:
         - Path: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Scripts/GroundInteract.cpp
           Line: 0
@@ -71,7 +64,28 @@ Panels:
         - Path: /home/anyth/Doge/Dev/CatEngine/CatScriptCore/src/CatScriptCore/ScriptInclude.h
           Line: 32
           Column: 30
-  - ID: SettingsPanel
+  - ID: MeshEditorPanel
     IsOpen: false
     State:
-      Page: 4
+      Mesh: 0
+      Target: [0, 0, 0]
+      Distance: 3
+      Yaw: 0.699999988
+      Pitch: 0.449999988
+      Shading: 0
+      Wireframe: false
+      Grid: true
+      Bounds: false
+  - ID: ShaderEditorPanel
+    IsOpen: true
+    State:
+      Shader: 7629390247797217523
+      Zoom: 0.945179641
+      Scroll: [234.160034, 22.6916962]
+      ShowCode: false
+      PreviewTexture: 0
+      PreviewRegion: ""
+      PreviewColor: [1, 1, 1, 1]
+      PreviewMesh: 0
+      PreviewYaw: 0.600000024
+      PreviewPitch: 0.349999994

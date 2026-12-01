@@ -111,7 +111,9 @@ private:
   // bounds, and the box around them all. False if there are none.
   bool SelectionGroupBounds(std::vector<std::pair<Entity, std::pair<glm::vec3, glm::vec3>>> &members,
                             glm::vec3 &min, glm::vec3 &max);
-  void DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, const glm::vec4 &color);
+  void DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, const glm::vec4 &color,
+                      const glm::mat4 &transform = glm::mat4(1.0f));
+  void DrawOrientedBounds(Entity e, const glm::vec4 &color);
   glm::vec3 GridPoint(const glm::vec3 &p) const;           // p dropped onto the 2D/3D grid plane
   bool MouseOnGrid(glm::vec3 &out);                        // where the cursor's ray meets that plane
   void RecenterCamera();                                   // Home / the overlay button

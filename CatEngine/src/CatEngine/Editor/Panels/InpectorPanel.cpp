@@ -761,6 +761,7 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
       const auto &meta = Project::GetActive()->GetEditorAssetManager()->GetMetaData(handle);
       ImGui::Spacing();
       ImGuiDraw::StaticString("Shader", meta.AssetName);
+      ImGuiDraw::StaticString("Target", ShaderTargetName(shader->Target));
       ImGuiDraw::StaticString("Authored As", shader->Mode == ShaderAuthoring::Nodes ? "Nodes" : "Code");
       ImGuiDraw::StaticString("Status", shader->HasErrors() ? "Doesn't compile" : "Compiled");
       if (shader->HasErrors()) {
@@ -773,6 +774,14 @@ void InspectorPanel::DrawAsset(const AssetHandle &handle) {
         if (ImGui::Button(label->c_str(), ImVec2(-FLT_MIN, 0.0f)))
           EditorExtensions::OpenAsset(handle);
       }
+      break;
+    }
+    case AssetType::Material: {
+      DrawMaterialAsset(asset, handle);
+      break;
+    }
+    case AssetType::Mesh: {
+      DrawMeshAsset(asset, handle);
       break;
     }
     default:

@@ -1,0 +1,67 @@
+Entities:
+  - Entity: 17018161612521740987
+    TagComponent:
+      Tag: None
+      PrefabDirty: false
+    LayerComponent:
+      Layer: Default
+      PrefabDirty: false
+    NameComponent:
+      Name: Plane
+      PrefabDirty: false
+    ObjectStateComponent:
+      Locked: false
+      SelfLocked: false
+      HierarchyLocked: false
+      Active: true
+      SelfActive: true
+      HierarchyActive: true
+      PrefabDirty: false
+      PrefabAdded: false
+    TransformComponent:
+      LocalPosition: [0, 0, 0]
+      LocalRotation: [0, 0, 0]
+      LocalScale: [10, 1, 10]
+      PrefabDirty: false
+    MeshRendererComponent:
+      Active: true
+      Mesh: 14591099847021953027
+      Materials: [0]
+      PrefabDirty: false
+    RelationshipComponent:
+      ParentID: 0
+      Children:
+        []
+  - Entity: 517549968160470269
+    TagComponent:
+      Tag: None
+      PrefabDirty: false
+    LayerComponent:
+      Layer: Default
+      PrefabDirty: false
+    NameComponent:
+      Name: Cube
+      PrefabDirty: false
+    ObjectStateComponent:
+      Locked: false
+      SelfLocked: false
+      HierarchyLocked: false
+      Active: true
+      SelfActive: true
+      HierarchyActive: true
+      PrefabDirty: false
+      PrefabAdded: false
+    TransformComponent:
+      LocalPosition: [0, 0.504009545, 0.229795456]
+      LocalRotation: [0, 0, 0]
+      LocalScale: [1, 1, 1]
+      PrefabDirty: false
+    MeshRendererComponent:
+      Active: true
+      Mesh: 14591099847021953025
+      Materials: [0]
+      PrefabDirty: false
+    RelationshipComponent:
+      ParentID: 0
+      Children:
+        []

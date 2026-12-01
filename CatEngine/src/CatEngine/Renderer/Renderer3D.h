@@ -1,6 +1,8 @@
 #pragma once
 
+#include "CatEngine/Renderer/Material.h"
 #include "CatEngine/Renderer/Mesh.h"
+#include "CatEngine/Renderer/Shader.h"
 
 #include <glm/glm.hpp>
 
@@ -8,10 +10,11 @@ namespace CatEngine {
 
 // ---------------------------------------------------------------------------------------------
 // Renderer3D: lit meshes, depth-tested, drawn before the 2D pass in the same target (sprites and
-// UI then draw over them, as before).
+// UI then draw over them, as before). Each submesh draws with its Material: the built-in lit
+// shader, or a custom Lit / Unlit Mesh shader.
 //
 //   Renderer3D::BeginScene(viewProjection, cameraPosition, lights);
-//   Renderer3D::DrawMesh(transform, mesh, material, entityID);
+//   Renderer3D::DrawMesh(transform, mesh, materials, entityID);
 //   Renderer3D::EndScene();
 //
 // Every mesh writes its entity ID too, so viewport picking works on meshes.
@@ -41,14 +44,18 @@ struct LightEnvironment {
   static LightEnvironment Default();
 };
 
-// How one mesh is drawn. Color multiplies the mesh's own material colour; a Texture replaces the
-// mesh's own (null: the mesh's, or white).
-struct MeshMaterialOverride {
+// A surface ready to draw: a Material (or a mesh's imported material) with its assets resolved.
+struct SurfaceMaterial {
+  Ref<Shader> Program;    // a custom Lit / Unlit Mesh shader's program; null: the built-in lit
   glm::vec4 Color{1.0f};
-  Ref<Texture2D> Texture;
-  float Tiling = 1.0f;
-  std::optional<float> Roughness; // unset: the mesh material's
-  std::optional<float> Metallic;
+  Ref<Texture2D> Texture; // null: white
+  float Roughness = 0.5f;
+  float Metallic = 0.0f;
+  glm::vec3 Emission{0.0f};
+  glm::vec4 TilingOffset{1.0f, 1.0f, 0.0f, 0.0f};
+
+  static SurfaceMaterial From(const Material &material);
+  static SurfaceMaterial From(const MeshMaterial &imported);
 };
 
 class Renderer3D {
@@ -59,8 +66,15 @@ public:
   // Clears the target's depth and turns depth testing on until EndScene.
   static void BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &cameraPosition,
                          const LightEnvironment &lights);
+  // One material per submesh; a missing or empty one uses the mesh's own (imported) material.
   static void DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh,
-                       const MeshMaterialOverride &material = {}, int entityID = -1);
+                       const std::vector<Ref<Material>> &materials = {}, int entityID = -1);
+  // Every submesh with the same surface (previews).
+  static void DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const SurfaceMaterial &surface,
+                       int entityID = -1);
+  // A surface per submesh (tools that recolour parts of a mesh). Missing ones: the mesh's own.
+  static void DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const std::vector<SurfaceMaterial> &surfaces,
+                       int entityID = -1);
   static void EndScene();
 
   struct Statistics {

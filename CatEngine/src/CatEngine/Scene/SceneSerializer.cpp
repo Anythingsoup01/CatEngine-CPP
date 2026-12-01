@@ -417,12 +417,10 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "MeshRendererComponent" << YAML::BeginMap;
     out << YAML::Key << "Active" << YAML::Value << mrc.Active;
     out << YAML::Key << "Mesh" << YAML::Value << mrc.Mesh;
-    out << YAML::Key << "Color" << YAML::Value << mrc.Color;
-    out << YAML::Key << "Texture" << YAML::Value << mrc.Texture;
-    out << YAML::Key << "TilingFactor" << YAML::Value << mrc.TilingFactor;
-    out << YAML::Key << "OverrideSurface" << YAML::Value << mrc.OverrideSurface;
-    out << YAML::Key << "Roughness" << YAML::Value << mrc.Roughness;
-    out << YAML::Key << "Metallic" << YAML::Value << mrc.Metallic;
+    out << YAML::Key << "Materials" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+    for (AssetHandle material : mrc.Materials)
+      out << material;
+    out << YAML::EndSeq;
     out << YAML::Key << "PrefabDirty" << YAML::Value << mrc.PrefabDirty;
     if (s_ClearEditFlags) mrc.EditDirty = false;
     out << YAML::EndMap;
@@ -1098,12 +1096,10 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     auto &mrc = deserializedEntity.GetOrAddComponent<MeshRendererComponent>();
     mrc.Active = node["Active"].as<bool>(true);
     mrc.Mesh = node["Mesh"].as<UUID>(UUID(0));
-    mrc.Color = node["Color"].as<glm::vec4>(glm::vec4(1.0f));
-    mrc.Texture = node["Texture"].as<UUID>(UUID(0));
-    mrc.TilingFactor = node["TilingFactor"].as<float>(1.0f);
-    mrc.OverrideSurface = node["OverrideSurface"].as<bool>(false);
-    mrc.Roughness = node["Roughness"].as<float>(0.6f);
-    mrc.Metallic = node["Metallic"].as<float>(0.0f);
+    mrc.Materials.clear();
+    if (const YAML::Node materials = node["Materials"]; materials && materials.IsSequence())
+      for (const YAML::Node &m : materials)
+        mrc.Materials.push_back(m.as<UUID>(UUID(0)));
     mrc.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
 

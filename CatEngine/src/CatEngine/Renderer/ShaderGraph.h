@@ -26,6 +26,8 @@ enum class ShaderNodeType : uint16_t {
   Lerp, Smoothstep, Clamp,
   // Channels
   Split, Combine,
+  // Inputs (meshes; zero on sprites)
+  WorldPosition, Normal,
   // The numbers are saved in .catshader files: add new types just above Count.
   Count
 };

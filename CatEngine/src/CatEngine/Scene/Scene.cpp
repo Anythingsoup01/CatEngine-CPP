@@ -1071,10 +1071,12 @@ glm::mat4 Scene::CameraCanvasToWorld(Entity camEntity, const glm::vec2 &layoutSi
          glm::scale(glm::mat4(1.0f), glm::vec3(s, s, 1.0f));
 }
 
-bool Scene::ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax) {
+bool Scene::ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax,
+                                const glm::mat4 &space) {
   CE_PROFILE_FUNCTION();
   bool any = false;
-  auto add = [&](const glm::vec3 &p) {
+  auto add = [&](const glm::vec3 &world) {
+    const glm::vec3 p = glm::vec3(space * glm::vec4(world, 1.0f));
     outMin = any ? glm::min(outMin, p) : p;
     outMax = any ? glm::max(outMax, p) : p;
     any = true;
@@ -2021,17 +2023,13 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     Ref<Mesh> mesh = MeshLibrary::Get(mrc.Mesh);
     if (!mesh)
       continue;
-    MeshMaterialOverride material;
-    material.Color = mrc.Color;
-    material.Tiling = mrc.TilingFactor;
-    if (mrc.Texture && AssetManager::IsAssetHandleValid(mrc.Texture) &&
-        AssetManager::GetAssetType(mrc.Texture) == AssetType::Texture2D)
-      material.Texture = AssetManager::GetAsset<Texture2D>(mrc.Texture);
-    if (mrc.OverrideSurface) {
-      material.Roughness = mrc.Roughness;
-      material.Metallic = mrc.Metallic;
-    }
-    Renderer3D::DrawMesh(item.World, mesh, material, (int)item.E.GetEntityID());
+    std::vector<Ref<Material>> materials;
+    for (AssetHandle handle : mrc.Materials)
+      materials.push_back(handle && AssetManager::IsAssetHandleValid(handle) &&
+                                  AssetManager::GetAssetType(handle) == AssetType::Material
+                              ? AssetManager::GetAsset<Material>(handle)
+                              : nullptr);
+    Renderer3D::DrawMesh(item.World, mesh, materials, (int)item.E.GetEntityID());
   }
   Renderer3D::EndScene();
 }

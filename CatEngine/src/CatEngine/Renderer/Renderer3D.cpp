@@ -2,7 +2,10 @@
 
 #include "Renderer3D.h"
 
+#include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
 #include "CatEngine/Renderer/RenderCommand.h"
+#include "CatEngine/Renderer/Renderer2D.h"
 #include "CatEngine/Renderer/Shader.h"
 #include "CatEngine/Renderer/UniformBuffer.h"
 
@@ -19,12 +22,19 @@ struct ObjectData {
   glm::mat4 Model;
   glm::mat4 NormalMatrix;
   glm::vec4 Color;
+  glm::vec4 Emission;
+  glm::vec4 TilingOffset;
   int32_t EntityID;
   float Roughness;
   float Metallic;
-  float Tiling;
+  float Padding;
 };
-static_assert(sizeof(ObjectData) == 160);
+static_assert(sizeof(ObjectData) == 192);
+
+struct GlobalsData {
+  float Time;
+  float Padding[3];
+};
 
 struct PointLightData {
   glm::vec4 PositionRange;
@@ -45,6 +55,7 @@ struct Renderer3DData {
   Ref<Shader> MeshShader;
   Ref<Texture2D> WhiteTexture;
   Ref<UniformBuffer> CameraBuffer;  // binding 0 (shared with 2D: whichever set it last)
+  Ref<UniformBuffer> GlobalsBuffer; // binding 1 (u_Time, for custom shaders)
   Ref<UniformBuffer> ObjectBuffer;  // binding 3
   Ref<UniformBuffer> LightingBuffer; // binding 4
   bool InScene = false;
@@ -64,7 +75,14 @@ LightEnvironment LightEnvironment::Default() {
 void Renderer3D::Init() {
   CE_PROFILE_FUNCTION();
   s_Data = new Renderer3DData();
-  s_Data->MeshShader = Shader::Create("MeshShader", "Resources/Shader/3D/MeshShader.vert", "Resources/Shader/3D/MeshShader.frag");
+  // The built-in lit shader is the Lit Mesh target with the default Surface(): its lighting is
+  // the same code a custom lit shader gets.
+  s_Data->MeshShader = Shader::CreateFromSource(
+      "MeshShader", ShaderAsset::GetVertexSource(ShaderTarget::LitMesh),
+      ShaderAsset::BuildFragmentSource(ShaderTarget::LitMesh, ShaderAsset::DefaultCode(ShaderTarget::LitMesh)));
+  if (!s_Data->MeshShader || !s_Data->MeshShader->IsValid())
+    CE_API_CRITICAL("The built-in mesh shader didn't compile:\n{}",
+                    s_Data->MeshShader ? s_Data->MeshShader->GetCompileLog() : std::string("(no shader)"));
 
   TextureSpecification spec;
   spec.Format = ImageFormat::RGBA8;
@@ -74,6 +92,7 @@ void Renderer3D::Init() {
   s_Data->WhiteTexture->SetData(Buffer(&white, sizeof(uint32_t)));
 
   s_Data->CameraBuffer = UniformBuffer::Create(sizeof(CameraData), 0);
+  s_Data->GlobalsBuffer = UniformBuffer::Create(sizeof(GlobalsData), 1);
   s_Data->ObjectBuffer = UniformBuffer::Create(sizeof(ObjectData), 3);
   s_Data->LightingBuffer = UniformBuffer::Create(sizeof(LightingData), 4);
 }
@@ -94,6 +113,8 @@ void Renderer3D::BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &ca
 
   CameraData camera{viewProjection};
   s_Data->CameraBuffer->SetData(&camera, sizeof(camera));
+  GlobalsData globals{Renderer2D::GetTime(), {}};
+  s_Data->GlobalsBuffer->SetData(&globals, sizeof(globals));
 
   LightingData lighting{};
   lighting.CameraPosition = glm::vec4(cameraPosition, 1.0f);
@@ -116,39 +137,103 @@ void Renderer3D::BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &ca
   RenderCommand::SetDepthWrite(true);
 }
 
-void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const MeshMaterialOverride &material,
+SurfaceMaterial SurfaceMaterial::From(const Material &material) {
+  CE_PROFILE_FUNCTION();
+  SurfaceMaterial surface;
+  surface.Color = material.BaseColor;
+  surface.Roughness = material.Roughness;
+  surface.Metallic = material.Metallic;
+  surface.Emission = material.EmissionColor * material.EmissionStrength;
+  surface.TilingOffset = glm::vec4(material.Tiling, material.Offset);
+  if (material.BaseColorTexture && AssetManager::IsAssetHandleValid(material.BaseColorTexture) &&
+      AssetManager::GetAssetType(material.BaseColorTexture) == AssetType::Texture2D)
+    surface.Texture = AssetManager::GetAsset<Texture2D>(material.BaseColorTexture);
+  // A mesh shader that has compiled (until then, or if it never does, the built-in lit one).
+  if (material.Shader && AssetManager::IsAssetHandleValid(material.Shader) &&
+      AssetManager::GetAssetType(material.Shader) == AssetType::Shader)
+    if (Ref<ShaderAsset> shader = AssetManager::GetAsset<ShaderAsset>(material.Shader); shader && IsMeshTarget(shader->Target))
+      surface.Program = shader->GetProgram();
+  return surface;
+}
+
+SurfaceMaterial SurfaceMaterial::From(const MeshMaterial &imported) {
+  SurfaceMaterial surface;
+  surface.Color = imported.BaseColor;
+  surface.Texture = imported.BaseColorTexture;
+  surface.Roughness = imported.Roughness;
+  surface.Metallic = imported.Metallic;
+  return surface;
+}
+
+namespace {
+
+void DrawSubMesh(const glm::mat4 &transform, const glm::mat4 &normal, Mesh &mesh, uint32_t index,
+                 const SurfaceMaterial &surface, int entityID) {
+  const Ref<VertexArray> &array = mesh.GetVertexArray(index);
+  if (!array)
+    return;
+  ObjectData object{};
+  object.Model = transform;
+  object.NormalMatrix = normal;
+  object.Color = surface.Color;
+  object.Emission = glm::vec4(surface.Emission, 0.0f);
+  object.TilingOffset = surface.TilingOffset;
+  object.EntityID = entityID;
+  object.Roughness = surface.Roughness;
+  object.Metallic = surface.Metallic;
+  s_Data->ObjectBuffer->SetData(&object, sizeof(object));
+
+  (surface.Texture ? surface.Texture : s_Data->WhiteTexture)->Bind(0);
+  const Ref<Shader> &program = surface.Program && surface.Program->IsValid() ? surface.Program : s_Data->MeshShader;
+  program->Bind();
+  array->Bind();
+  const SubMesh &sub = mesh.GetSubMeshes()[index];
+  RenderCommand::DrawIndexed(array, sub.IndexCount);
+  s_Data->Stats.DrawCalls++;
+  s_Data->Stats.Triangles += sub.IndexCount / 3;
+}
+
+bool CanDraw(const Ref<Mesh> &mesh) {
+  return s_Data && s_Data->InScene && mesh && s_Data->MeshShader && s_Data->MeshShader->IsValid();
+}
+
+} // namespace
+
+void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const std::vector<Ref<Material>> &materials,
                           int entityID) {
   CE_PROFILE_FUNCTION();
-  if (!s_Data || !s_Data->InScene || !mesh || !s_Data->MeshShader || !s_Data->MeshShader->IsValid())
+  if (!CanDraw(mesh))
     return;
   const glm::mat4 normal = glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform))));
   const auto &submeshes = mesh->GetSubMeshes();
-  const auto &materials = mesh->GetMaterials();
   for (uint32_t i = 0; i < (uint32_t)submeshes.size(); ++i) {
-    const Ref<VertexArray> &array = mesh->GetVertexArray(i);
-    if (!array)
-      continue;
-    const MeshMaterial &own = materials[submeshes[i].MaterialIndex];
-    ObjectData object{};
-    object.Model = transform;
-    object.NormalMatrix = normal;
-    object.Color = material.Color * own.BaseColor;
-    object.EntityID = entityID;
-    object.Roughness = material.Roughness.value_or(own.Roughness);
-    object.Metallic = material.Metallic.value_or(own.Metallic);
-    object.Tiling = material.Tiling;
-    s_Data->ObjectBuffer->SetData(&object, sizeof(object));
-
-    const Ref<Texture2D> &texture = material.Texture ? material.Texture
-                                    : own.BaseColorTexture ? own.BaseColorTexture
-                                                           : s_Data->WhiteTexture;
-    texture->Bind(0);
-    s_Data->MeshShader->Bind();
-    array->Bind();
-    RenderCommand::DrawIndexed(array, submeshes[i].IndexCount);
-    s_Data->Stats.DrawCalls++;
-    s_Data->Stats.Triangles += submeshes[i].IndexCount / 3;
+    const SurfaceMaterial surface = i < materials.size() && materials[i]
+                                        ? SurfaceMaterial::From(*materials[i])
+                                        : SurfaceMaterial::From(mesh->GetMaterials()[submeshes[i].MaterialIndex]);
+    DrawSubMesh(transform, normal, *mesh, i, surface, entityID);
   }
+}
+
+void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const SurfaceMaterial &surface, int entityID) {
+  CE_PROFILE_FUNCTION();
+  if (!CanDraw(mesh))
+    return;
+  const glm::mat4 normal = glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform))));
+  for (uint32_t i = 0; i < (uint32_t)mesh->GetSubMeshes().size(); ++i)
+    DrawSubMesh(transform, normal, *mesh, i, surface, entityID);
+}
+
+void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const std::vector<SurfaceMaterial> &surfaces,
+                          int entityID) {
+  CE_PROFILE_FUNCTION();
+  if (!CanDraw(mesh))
+    return;
+  const glm::mat4 normal = glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform))));
+  const auto &submeshes = mesh->GetSubMeshes();
+  for (uint32_t i = 0; i < (uint32_t)submeshes.size(); ++i)
+    DrawSubMesh(transform, normal, *mesh, i,
+                i < surfaces.size() ? surfaces[i] : SurfaceMaterial::From(mesh->GetMaterials()[submeshes[i].MaterialIndex]),
+                entityID);
 }
 
 void Renderer3D::EndScene() {

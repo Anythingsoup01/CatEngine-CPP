@@ -89,7 +89,10 @@ public:
 
   // World-space bounds of an entity (and its children): UI rects through their canvas, sprites,
   // circles and colliders by their quads, anything else by its position. False if empty.
-  bool ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax);
+  // The box around what `root` shows (its mesh, sprite, colliders, UI rect; its children's too),
+  // measured in `space` (world by default; the inverse of root's world transform gives its own).
+  bool ComputeEntityBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax,
+                           const glm::mat4 &space = glm::mat4(1.0f));
   // Draws the whole scene, UI included, through the given camera into whatever is bound.
   // Used for asset thumbnails; lays the UI out on its own virtual canvas first.
   void RenderPreview(const glm::mat4 &projection, const glm::mat4 &cameraTransform);

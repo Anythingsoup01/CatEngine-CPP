@@ -42,6 +42,9 @@ private:
   void DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetHandle &handle);
   void DrawPrefabAsset(const Ref<Asset> &asset, const AssetHandle &handle);
   void DrawFontAsset(const Ref<Asset> &asset, const AssetHandle &handle);
+  // (InspectorAssets3D.cpp)
+  void DrawMaterialAsset(const Ref<Asset> &asset, const AssetHandle &handle);
+  void DrawMeshAsset(const Ref<Asset> &asset, const AssetHandle &handle);
 
 
   template <typename T>

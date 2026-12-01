@@ -15,8 +15,8 @@ std::vector<ShaderNodeInfo> BuildInfo() {
   std::vector<ShaderNodeInfo> v = {
       {T::Output, "Output", "", {"Color", "Alpha"}, {}, {4, 1}, {kWhite, kOne},
        "The pixel: Color, with its alpha multiplied by Alpha"},
-      {T::UV, "UV", "Input", {}, {"UV"}, {}, {}, "The sprite's texture coordinates (vec2, tiling applied)"},
-      {T::VertexColor, "Vertex Color", "Input", {}, {"Color"}, {}, {}, "The Sprite Renderer's Color (vec4)"},
+      {T::UV, "UV", "Input", {}, {"UV"}, {}, {}, "Texture coordinates (vec2, tiling applied)"},
+      {T::VertexColor, "Vertex Color", "Input", {}, {"Color"}, {}, {}, "The Sprite Renderer's Color, or the material's Base Color (vec4)"},
       {T::Time, "Time", "Input", {}, {"Time"}, {}, {}, "Seconds since the engine started (float)"},
       {T::ScreenPosition, "Screen Position", "Input", {}, {"Position"}, {}, {}, "The pixel's position on screen, in pixels (vec2)"},
       {T::MainTexture, "Main Texture", "Texture", {"UV"}, {"RGBA"}, {0}, {kZero},
@@ -47,6 +47,8 @@ std::vector<ShaderNodeInfo> BuildInfo() {
       {T::Split, "Split", "Channel", {"In"}, {"R", "G", "B", "A"}, {4}, {kZero}, "A vector's channels as floats"},
       {T::Combine, "Combine", "Channel", {"R", "G", "B", "A"}, {"RGBA"}, {1, 1, 1, 1}, {kZero, kZero, kZero, kOne},
        "Four floats as a vec4"},
+      {T::WorldPosition, "World Position", "Input", {}, {"Position"}, {}, {}, "Meshes: the pixel's position in the world (vec3)"},
+      {T::Normal, "Normal", "Input", {}, {"Normal"}, {}, {}, "Meshes: the surface's world-space normal (vec3)"},
   };
   CE_API_CHECK(v.size() == (size_t)T::Count, "ShaderGraph: node info is out of step with ShaderNodeType");
   return v;
@@ -283,6 +285,8 @@ std::string ShaderGraph::GenerateSurfaceCode(std::string &error) const {
     case T::VertexColor: expr = "IN.Color"; dim = 4; break;
     case T::Time: expr = "IN.Time"; dim = 1; break;
     case T::ScreenPosition: expr = "IN.ScreenPosition"; dim = 2; break;
+    case T::WorldPosition: expr = "IN.WorldPosition"; dim = 3; break;
+    case T::Normal: expr = "IN.Normal"; dim = 3; break;
     case T::MainTexture: expr = "SampleMainTexture(" + Convert(in[0].Expr, in[0].Dim, 2) + ")"; dim = 4; break;
     case T::Float: expr = Lit(node.Value.x); dim = 1; break;
     case T::Color:

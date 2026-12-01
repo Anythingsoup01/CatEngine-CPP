@@ -1677,7 +1677,7 @@ bool DrawSpriteRendererComponent(Entity selection) {
 // An asset field: a button showing the asset's name that opens a list to pick from (the
 // `builtins` first, then the project's assets of `type`), takes a drop from the Assets panel,
 // and clears with the x beside it.
-static bool DrawAssetSlot(const char *label, const char *tooltip, AssetHandle &handle, AssetType type,
+bool DrawAssetSlot(const char *label, const char *tooltip, AssetHandle &handle, AssetType type,
                           const std::vector<std::pair<std::string, AssetHandle>> &builtins, const char *noneLabel) {
   CE_PROFILE_FUNCTION();
   auto am = Project::GetActive()->GetEditorAssetManager();
@@ -1776,22 +1776,28 @@ bool DrawMeshRendererComponent(Entity selection) {
                               MeshLibrary::GetPrimitiveHandle((MeshPrimitive)p));
     edited |= DrawAssetSlot("Mesh", "A built-in shape, or a model imported into the project (.glb, .gltf, .obj, .blend)",
                             component.Mesh, AssetType::Mesh, primitives, "None");
-    if (Ref<Mesh> mesh = MeshLibrary::Get(component.Mesh)) {
+    Ref<Mesh> mesh = MeshLibrary::Get(component.Mesh);
+    if (mesh) {
       ImGuiDraw::PropertyLabel("");
       ImGui::TextDisabled("%u triangles, %zu submesh%s", mesh->GetTriangleCount(), mesh->GetSubMeshes().size(),
                           mesh->GetSubMeshes().size() == 1 ? "" : "es");
+      // A material slot per submesh, named after it ("Element N" if it has no name).
+      const auto &submeshes = mesh->GetSubMeshes();
+      if (component.Materials.size() < submeshes.size())
+        component.Materials.resize(submeshes.size(), AssetHandle(0)); // (not an edit: empty slots)
+      ImGui::Spacing();
+      ImGui::SeparatorText("Materials");
+      for (size_t i = 0; i < submeshes.size(); ++i) {
+        const MeshMaterial &own = mesh->GetMaterials()[submeshes[i].MaterialIndex];
+        std::string label = submeshes.size() == 1 ? std::string("Material")
+                            : !submeshes[i].Name.empty() ? submeshes[i].Name
+                                                         : "Element " + std::to_string(i);
+        label += "##Material" + std::to_string(i);
+        const std::string none = own.Name.empty() || own.Name == "Default" ? "Default" : own.Name + " (imported)";
+        edited |= DrawAssetSlot(label.c_str(), "A material (Assets > Create Material); empty: the mesh's own",
+                                component.Materials[i], AssetType::Material, {}, none.c_str());
+      }
     }
-    edited |= ImGuiDraw::ColorEdit4("Color", component.Color);
-    edited |= DrawAssetSlot("Texture", "Replaces the mesh's own base colour texture", component.Texture,
-                            AssetType::Texture2D, {}, "The mesh's own");
-    edited |= ImGuiDraw::Vec1("Tiling", component.TilingFactor, 0.05f, 0.0f, 100.0f);
-    edited |= ImGuiDraw::CheckBox("Override Surface", component.OverrideSurface);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-      ImGui::SetTooltip("Use the roughness and metallic below, not the mesh material's");
-    ImGui::BeginDisabled(!component.OverrideSurface);
-    edited |= ImGuiDraw::Vec1("Roughness", component.Roughness, 0.01f, 0.0f, 1.0f);
-    edited |= ImGuiDraw::Vec1("Metallic", component.Metallic, 0.01f, 0.0f, 1.0f);
-    ImGui::EndDisabled();
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Mesh Renderer");

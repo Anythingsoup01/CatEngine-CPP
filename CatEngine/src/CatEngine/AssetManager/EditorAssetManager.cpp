@@ -412,13 +412,26 @@ bool EditorAssetManager::DeserializeAssetRegistry() {
   for (const auto &entry : std::filesystem::recursive_directory_iterator(AssetRoot(), ec))
     if (entry.is_regular_file() && AssetTypes::IsAssetExtension(entry.path().extension().string()))
       assetFiles.push_back(entry.path());
+  std::sort(assetFiles.begin(), assetFiles.end()); // (so which of two copies keeps its handle is stable)
 
+  std::vector<AssetHandle> rehandled; // copies given a handle of their own, written back below
   for (const auto &path : assetFiles) {
     AssetHandle handle;
     Asset::MetaData parsed;
     if (!ReadAssetFile(path, handle, parsed)) {
       ConsoleError("Failed to load asset file: " + path.string());
       continue;
+    }
+    // A copy of another asset's files (duplicated outside the editor) carries the same handle:
+    // the registry could only hold one of them, so both showed the same name and opened the
+    // same asset. The first (by path) keeps the handle; the copy gets its own.
+    if (m_AssetRegistry.contains(handle)) {
+      const AssetHandle fresh;
+      CE_API_WARN("'{}' had the same asset handle as '{}' (a copied file?): it gets a new one",
+                  parsed.FilePath.generic_string(), m_AssetRegistry.at(handle).FilePath.generic_string());
+      handle = fresh;
+      parsed.Version = 0;
+      rehandled.push_back(handle);
     }
 
     if (parsed.Version > 0) // versions persist across sessions
@@ -430,6 +443,9 @@ bool EditorAssetManager::DeserializeAssetRegistry() {
     m_AssetRegistry[handle] = std::move(parsed);
     m_AssetRegistryFileMap[PathHash(path)] = handle;
   }
+
+  for (AssetHandle handle : rehandled)
+    SerializeAsset(handle); // the new handle, in the copy's asset file
 
   // Import from a copy: imports rewrite registry entries.
   const AssetRegistry snapshot = m_AssetRegistry;

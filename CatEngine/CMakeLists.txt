@@ -11,6 +11,7 @@ src/CatEngine/Renderer/RenderCommand.cpp
 src/CatEngine/Renderer/Renderer.cpp
 src/CatEngine/Renderer/Renderer2D.cpp
 src/CatEngine/Renderer/Mesh.cpp
+src/CatEngine/Renderer/Material.cpp
 src/CatEngine/Renderer/Renderer3D.cpp
 src/CatEngine/Renderer/ShaderGraph.cpp
 src/CatEngine/Renderer/Camera.cpp
@@ -33,6 +34,7 @@ src/CatEngine/Editor/Panels/ConsolePanel.cpp
 src/CatEngine/Editor/Panels/AssetBrowserPanel.cpp
 src/CatEngine/Editor/Panels/AtlasEditorPanel.cpp
 src/CatEngine/Editor/Panels/InpectorPanel.cpp
+src/CatEngine/Editor/Panels/InspectorAssets3D.cpp
 src/CatEngine/Editor/Panels/DrawComponents.cpp
 src/CatEngine/Editor/Panels/DebugComponents.cpp
 src/CatEngine/Editor/Panels/SettingsPanel.cpp
@@ -47,6 +49,7 @@ src/CatEngine/AssetManager/AssetImporter.cpp
 src/CatEngine/AssetManager/Importers/AtlasImporter.cpp
 src/CatEngine/AssetManager/Importers/ShaderImporter.cpp
 src/CatEngine/AssetManager/Importers/MeshImporter.cpp
+src/CatEngine/AssetManager/Importers/MaterialImporter.cpp
 src/CatEngine/AssetManager/Assets/Shader/ShaderAsset.cpp
 src/CatEngine/AssetManager/Importers/PrefabImporter.cpp
 src/CatEngine/AssetManager/Importers/TextureImporter.cpp

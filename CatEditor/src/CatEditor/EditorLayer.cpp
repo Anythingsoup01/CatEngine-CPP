@@ -256,7 +256,7 @@ void EditorLayer::OnOverlayRender() {
     const bool group = SelectionGroupBounds(members, groupMin, groupMax) && members.size() > 1;
     if (group) {
       for (const auto &[member, bounds] : members)
-        DrawWireBounds(bounds.first, bounds.second, glm::vec4(1.0f, 0.62f, 0.18f, 1.0f)); // each: orange
+        DrawOrientedBounds(member, glm::vec4(1.0f, 0.62f, 0.18f, 1.0f)); // each, turned with it: orange
       // The group box, a little outside the members' so the edges don't overlap.
       const float pad = std::max(glm::length(groupMax - groupMin) * 0.01f, 0.02f);
       DrawWireBounds(groupMin - glm::vec3(pad), groupMax + glm::vec3(pad), glm::vec4(0.35f, 0.8f, 1.0f, 1.0f)); // cyan
@@ -266,12 +266,8 @@ void EditorLayer::OnOverlayRender() {
       if (selectedEntity.HasComponent<RectTransformComponent>()) {
         OnUIOverlay(selectedEntity);
       } else {
-        auto &tc = selectedEntity.GetComponent<TransformComponent>();
-        glm::vec3 position = tc.WorldPosition;
-        glm::mat4 rotation = glm::toMat4(glm::quat(tc.WorldRotation));
-        glm::vec3 scale = tc.WorldScale;
-        glm::mat4 transform = glm::translate(glm::mat4(1.f), position) * rotation * glm::scale(glm::mat4(1.f), scale);
-        Renderer2D::DrawRect(transform, glm::vec4(0.85f, 0.1f, 0.85f, 1.0f));
+        // Its box (a mesh's, a sprite's, its children's), turned and scaled with it.
+        DrawOrientedBounds(selectedEntity, glm::vec4(0.85f, 0.1f, 0.85f, 1.0f));
       }
     }
   }
@@ -2108,7 +2104,22 @@ bool EditorLayer::SelectionGroupBounds(std::vector<std::pair<Entity, std::pair<g
   return !members.empty();
 }
 
-void EditorLayer::DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, const glm::vec4 &color) {
+// The entity's box in its own space (children included), drawn through its world transform: it
+// turns and scales with the object. A flat (2D) object gets its outline.
+void EditorLayer::DrawOrientedBounds(Entity e, const glm::vec4 &color) {
+  CE_PROFILE_FUNCTION();
+  const glm::mat4 world = e.GetWorldTransform();
+  glm::vec3 lo, hi;
+  if (std::abs(glm::determinant(glm::mat3(world))) > 1e-12f &&
+      m_CurrentScene->ComputeEntityBounds(e, true, lo, hi, glm::inverse(world))) {
+    DrawWireBounds(lo, hi, color, world);
+  } else if (ComputeWorldBounds(e, true, lo, hi)) { // (a zero scale has no space of its own)
+    DrawWireBounds(lo, hi, color);
+  }
+}
+
+void EditorLayer::DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, const glm::vec4 &color,
+                                 const glm::mat4 &transform) {
   CE_PROFILE_FUNCTION();
   // A point-sized box (an empty object) still shows as a small square.
   glm::vec3 lo = min, hi = max;
@@ -2120,7 +2131,7 @@ void EditorLayer::DrawWireBounds(const glm::vec3 &min, const glm::vec3 &max, con
     }
   glm::vec3 p[8];
   for (int i = 0; i < 8; ++i)
-    p[i] = glm::vec3(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z);
+    p[i] = glm::vec3(transform * glm::vec4(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z, 1.0f));
   static const int edges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
   const bool flat = hi.z - lo.z < 1e-4f; // 2D: just the outline
   for (const auto &e : edges) {

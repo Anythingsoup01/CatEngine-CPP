@@ -12,6 +12,10 @@ std::vector<const char *> GetComponentKeysInOrder(Entity selection);
 bool DrawTransformComponent(Entity selection);
 bool DrawSpriteRendererComponent(Entity selection);
 bool DrawCircleRendererComponent(Entity selection);
+// An asset field: pick from `builtins` then the project's assets of `type`, take a drop from the
+// Assets panel, clear with x. True when it changed.
+bool DrawAssetSlot(const char *label, const char *tooltip, AssetHandle &handle, AssetType type,
+                   const std::vector<std::pair<std::string, AssetHandle>> &builtins, const char *noneLabel);
 bool DrawMeshRendererComponent(Entity selection);
 bool DrawDirectionalLightComponent(Entity selection);
 bool DrawPointLightComponent(Entity selection);
