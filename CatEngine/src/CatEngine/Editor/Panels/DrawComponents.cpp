@@ -418,23 +418,25 @@ bool DrawTextureSlot(const char *label, AssetHandle &texture, AssetHandle &atlas
     ImGui::EndDragDropTarget();
   }
 
-  if (ImGui::BeginItemTooltip()) {
-    float image_width = 64.0f;
-    float image_height = 64.0f;
+  const SpriteFrame f = ResolveSpriteFrame(texture, atlas, region);
+  if (f.Texture) {
+    if (ImGui::BeginItemTooltip()) {
+      float image_width = 64.0f;
+      float image_height = 64.0f;
 
-    // 2. Calculate available width inside the tooltip
-    float avail_width = ImGui::GetContentRegionAvail().x;
+      // 2. Calculate available width inside the tooltip
+      float avail_width = ImGui::GetContentRegionAvail().x;
 
-    // 3. Offset the cursor if there is extra horizontal room
-    if (avail_width > image_width) {
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail_width - image_width) * 0.5f);
+      // 3. Offset the cursor if there is extra horizontal room
+      if (avail_width > image_width) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail_width - image_width) * 0.5f);
+      }
+
+      ImGui::Image((ImTextureID)(uint64_t)(f.Texture->GetImGuiTextureID()), {image_width, image_height}, ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
+      ImGui::Text("Preview 64x64");
+
+      ImGui::EndTooltip();
     }
-
-    const SpriteFrame f = ResolveSpriteFrame(texture, atlas, region);
-    ImGui::Image((ImTextureID)(uint64_t)(f.Texture->GetImGuiTextureID()), {image_width, image_height}, ImVec2(f.UVMin.x, f.UVMax.y), ImVec2(f.UVMax.x, f.UVMin.y));
-    ImGui::Text("Preview 64x64");
-
-    ImGui::EndTooltip();
   }
 
 
