@@ -24,10 +24,11 @@ namespace CatEngine {
 //   ScriptAPI: 2                 (the lowest script core API it needs: CatScriptCore/Core/Version.h)
 //   Dependencies: {Other: ">=1.2.0"}
 //   Link: [openxr_loader]        (system libraries its scripts use: -l<name>)
-//   AddonFor: OpenXR             (an addon: what it adds to another package, listed under that
-//                                 one. It names both in its Dependencies, and can live in another
-//                                 package's repository: a folder with a package.yaml of its own
-//                                 is never installed with the package around it)
+//   AddonFor: [OpenXR, Other]    (an addon: what it joins together or adds to, listed under each
+//                                 of them; one name or a list. It names them in its Dependencies,
+//                                 so installing it brings whichever are missing, and it can live
+//                                 in another package's repository: a folder with a package.yaml
+//                                 of its own is never installed with the package around it)
 //   CreateMenu:                  (the Hierarchy's Create menu: a prefab of the package's to place)
 //     - {Menu: XR/XR Rig, Prefab: Prefabs/XR Rig.catprefab}
 //
@@ -45,7 +46,7 @@ namespace CatEngine {
 //   Repository: https://github.com/someone/CatPackage-OpenXR
 //   Path: ""                     (the package's folder in the repository; "" = its root)
 //   Keywords: [xr, vr]
-//   AddonFor: OpenXR             (an addon to that package: shown with it)
+//   AddonFor: [OpenXR, Other]    (an addon to those packages: shown with each)
 //   Versions:
 //     - {Version: 1.0.0, Ref: v1.0.0}   (a tag, branch or commit)
 //
@@ -58,7 +59,7 @@ struct PackageManifest {
   std::vector<std::pair<std::string, std::string>> Dependencies; // name, version requirement
   std::vector<std::string> Link;
   std::vector<std::string> Keywords;
-  std::string AddonFor; // an addon to this package ("": a package of its own)
+  std::vector<std::string> AddonFor; // an addon to these packages (none: a package of its own)
   // Entries the package adds to the Hierarchy's Create menu: a menu path ("XR/XR Rig") and a
   // prefab in the package that it places. (Data only: the engine knows nothing of the package.)
   struct CreateItem {
@@ -86,7 +87,8 @@ struct PackageIndexVersion {
 };
 
 struct PackageIndexEntry {
-  std::string Name, DisplayName, Description, Author, Repository, Path, AddonFor;
+  std::string Name, DisplayName, Description, Author, Repository, Path;
+  std::vector<std::string> AddonFor;
   std::vector<std::string> Keywords;
   std::vector<PackageIndexVersion> Versions; // newest first
 };

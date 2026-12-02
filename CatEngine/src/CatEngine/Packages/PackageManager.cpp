@@ -143,6 +143,18 @@ static void CopyTree(const fs::path &from, const fs::path &to) {
   }
 }
 
+// A name or a list of them ("OpenXR", or [OpenXR, WebBrowser]).
+static std::vector<std::string> ReadNames(const YAML::Node &node) {
+  std::vector<std::string> out;
+  if (node && node.IsScalar() && !node.as<std::string>("").empty())
+    out.push_back(node.as<std::string>(""));
+  else if (node && node.IsSequence())
+    for (const auto &n : node)
+      if (std::string name = n.as<std::string>(""); !name.empty())
+        out.push_back(name);
+  return out;
+}
+
 // ---- Versions ---------------------------------------------------------------------------------
 
 int PackageManager::CompareVersions(const std::string &a, const std::string &b) {
@@ -216,7 +228,7 @@ bool PackageManifest::Load(const fs::path &file, PackageManifest &m, std::string
   }
   for (const auto &k : n["Keywords"])
     m.Keywords.push_back(k.as<std::string>(""));
-  m.AddonFor = n["AddonFor"].as<std::string>("");
+  m.AddonFor = ReadNames(n["AddonFor"]);
   for (const auto &item : n["CreateMenu"]) {
     PackageManifest::CreateItem c{item["Menu"].as<std::string>(""), item["Prefab"].as<std::string>("")};
     // (inside the package: no absolute paths, no climbing out)
@@ -297,7 +309,7 @@ static std::vector<PackageIndexEntry> ReadIndex(const fs::path &dir) {
       e.Author = n["Author"].as<std::string>("");
       e.Repository = n["Repository"].as<std::string>("");
       e.Path = n["Path"].as<std::string>("");
-      e.AddonFor = n["AddonFor"].as<std::string>("");
+      e.AddonFor = ReadNames(n["AddonFor"]);
       for (const auto &k : n["Keywords"])
         e.Keywords.push_back(k.as<std::string>(""));
       for (const auto &v : n["Versions"])

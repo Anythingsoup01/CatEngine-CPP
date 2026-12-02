@@ -30,7 +30,17 @@ static bool Matches(const std::string &search, std::initializer_list<const std::
   return false;
 }
 
-// An addon (AddonFor) is listed under the package it adds to, when that one is listed too.
+static bool Has(const std::vector<std::string> &names, const std::string &name) {
+  return std::find(names.begin(), names.end(), name) != names.end();
+}
+static std::string Joined(const std::vector<std::string> &names) {
+  std::string out;
+  for (const auto &n : names)
+    out += (out.empty() ? "" : ", ") + n;
+  return out;
+}
+
+// An addon (AddonFor) is listed under each package it adds to that's listed too.
 struct AddonInfo {
   std::string Name, DisplayName, Description, Version; // (Version: installed, else the index's newest)
   bool Installed = false;
@@ -38,10 +48,10 @@ struct AddonInfo {
 static std::vector<AddonInfo> AddonsOf(const std::string &host, const std::vector<InstalledPackage> &installed) {
   std::vector<AddonInfo> out;
   for (const auto &p : installed)
-    if (p.Manifest.AddonFor == host)
+    if (Has(p.Manifest.AddonFor, host))
       out.push_back({p.Manifest.Name, p.Manifest.DisplayName, p.Manifest.Description, p.Manifest.Version, true});
   for (const auto &e : PackageManager::GetIndex())
-    if (e.AddonFor == host && std::none_of(out.begin(), out.end(), [&](const AddonInfo &a) { return a.Name == e.Name; }))
+    if (Has(e.AddonFor, host) && std::none_of(out.begin(), out.end(), [&](const AddonInfo &a) { return a.Name == e.Name; }))
       out.push_back({e.Name, e.DisplayName, e.Description, e.Versions.front().Version, false});
   return out;
 }
@@ -62,7 +72,7 @@ void PackageManagerPanel::DrawList() {
         if (ImGui::Selectable(label.c_str(), m_Selected == p.Manifest.Name))
           m_Selected = p.Manifest.Name;
         if (depth && ImGui::IsItemHovered())
-          ImGui::SetTooltip("An addon to %s", p.Manifest.AddonFor.c_str());
+          ImGui::SetTooltip("An addon to %s", Joined(p.Manifest.AddonFor).c_str());
         if (depth)
           ImGui::Unindent(14.0f);
         ImGui::SameLine(ImGui::GetContentRegionAvail().x - 50.0f);
@@ -77,11 +87,11 @@ void PackageManagerPanel::DrawList() {
         }
       }
       for (const auto &addon : installed)
-        if (addon.Manifest.AddonFor == p.Manifest.Name)
+        if (Has(addon.Manifest.AddonFor, p.Manifest.Name))
           row(addon, depth + 1);
     };
     for (const auto &p : installed)
-      if (p.Manifest.AddonFor.empty() || !isInstalled(p.Manifest.AddonFor))
+      if (std::none_of(p.Manifest.AddonFor.begin(), p.Manifest.AddonFor.end(), isInstalled))
         row(p, 0);
     for (const auto &m : missing) {
       ImGui::TextColored(EditorTheme::Warning, "%s (missing)", m.Name.c_str());
@@ -101,18 +111,18 @@ void PackageManagerPanel::DrawList() {
       if (ImGui::Selectable(((depth ? "+ " : "") + e.DisplayName + "##" + e.Name).c_str(), m_Selected == e.Name))
         m_Selected = e.Name;
       if (depth && ImGui::IsItemHovered())
-        ImGui::SetTooltip("An addon to %s", e.AddonFor.c_str());
+        ImGui::SetTooltip("An addon to %s", Joined(e.AddonFor).c_str());
       if (depth)
         ImGui::Unindent(14.0f);
       ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70.0f);
       ImGui::TextDisabled("%s%s", e.Versions.front().Version.c_str(), have ? " (in)" : "");
     }
     for (const auto &addon : index)
-      if (addon.AddonFor == e.Name)
+      if (Has(addon.AddonFor, e.Name))
         row(addon, depth + 1);
   };
   for (const auto &e : index)
-    if (e.AddonFor.empty() || !PackageManager::FindInIndex(e.AddonFor))
+    if (std::none_of(e.AddonFor.begin(), e.AddonFor.end(), [](const std::string &h) { return PackageManager::FindInIndex(h) != nullptr; }))
       row(e, 0);
   if (index.empty())
     ImGui::TextDisabled(PackageManager::IsBusy() ? "Fetching the index..." : "The index is empty or not fetched: Refresh.");
@@ -142,13 +152,17 @@ void PackageManagerPanel::DrawDetails() {
   ImGui::TextUnformatted((manifest ? manifest->Description : entry->Description).c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
-  if (const std::string &host = manifest ? manifest->AddonFor : entry->AddonFor; !host.empty()) {
+  if (const std::vector<std::string> hosts = manifest ? manifest->AddonFor : entry->AddonFor; !hosts.empty()) {
     ImGui::TextDisabled("An addon to");
-    ImGui::SameLine();
-    if (ImGui::SmallButton(host.c_str()))
-      m_Selected = host;
-    ImGui::SameLine();
-    ImGui::TextDisabled("(installing it installs what it needs)");
+    for (const std::string &host : hosts) {
+      const bool in = std::any_of(installed.begin(), installed.end(), [&](const auto &p) { return p.Manifest.Name == host; });
+      ImGui::SameLine();
+      if (ImGui::SmallButton((host + (in ? "" : " (not in)")).c_str()))
+        m_Selected = host;
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(in ? "In the project" : "Not in the project: installing this addon installs it");
+    }
+    ImGui::TextDisabled("Installing it installs whichever of them the project doesn't have.");
   }
 
   if (manifest) {
