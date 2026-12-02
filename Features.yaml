@@ -63,7 +63,7 @@ Features:
 
   Physics:
     - {Id: Physics.2D, Description: "2D physics: Box2D"}
-    - {Id: Physics.3D, Description: "3D physics: Jolt, Bullet or PhysX; switched while the game runs"}
+    - {Id: Physics.3D, Description: "3D physics: Jolt or Bullet; switched while the game runs"}
     - {Id: Physics.ScriptedEngines, Description: "A physics engine of the game's own, written as a script"}
 
   Audio:

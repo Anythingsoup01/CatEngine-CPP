@@ -22,7 +22,6 @@
 #   --branch NAME   the branch to follow                  CATENGINE_BRANCH (main)
 #   --debug         a debug build (default: release)
 #   --jobs N        parallel build jobs (default: all cores)
-#   --no-physx      leave the PhysX backend out (it's the slowest to build)
 #   --purge         (uninstall) also delete the source and build
 # ---------------------------------------------------------------------------------------------
 set -euo pipefail
@@ -46,7 +45,6 @@ while [[ $# -gt 0 ]]; do
     --branch) CATENGINE_BRANCH="$2"; shift ;;
     --debug) BUILD_TYPE="Debug" ;;
     --jobs) JOBS="$2"; shift ;;
-    --no-physx) EXTRA_CMAKE+=("-DCATPHYSICS_BUILD_PhysX=OFF") ;;
     --purge) PURGE=1 ;;
     -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
@@ -144,7 +142,7 @@ build() {
   check_tools
   say "Configuring ($BUILD_TYPE)"
   cmake -S "$SOURCE" -B "$BUILD" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" "${EXTRA_CMAKE[@]}"
-  say "Building with $JOBS jobs (the first build takes a while: four physics engines)"
+  say "Building with $JOBS jobs (the first build takes a while: three physics engines)"
   cmake --build "$BUILD" -j "$JOBS"
   # The script core (scripts link it) and every module and physics engine.
   cmake --build "$BUILD" -j "$JOBS" --target CatScriptCore CatModules CatPhysics

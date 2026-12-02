@@ -30,4 +30,4 @@ Later, from the installed copy (`~/.local/share/CatEngine/source/install.sh`):
 | `status` | where it is, which version, what's built, whether there are updates |
 | `uninstall` | removes the command (`--purge`: the source and build too) |
 
-`--help` lists the options (where it installs, the branch, a debug build, leaving PhysX out).
+`--help` lists the options (where it installs, the branch, a debug build).

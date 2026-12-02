@@ -14,11 +14,11 @@ namespace CatEngine {
 // ---------------------------------------------------------------------------------------------
 // Physics: which engine runs the game's physics, changeable while it runs, and your own.
 //
-//   Physics::SetEngine(Physics::Dimension::Three, "PhysX"); // now: the bodies carry on
+//   Physics::SetEngine(Physics::Dimension::Three, "Bullet"); // now: the bodies carry on
 //
 // An in-house engine is a class implementing CatPhysics::Backend (CreateWorld) and
 // CatPhysics::World (bodies, stepping, contacts, rays): see CatPhysics/include/CatPhysics/
-// PhysicsAPI.h, and the Box2D / Jolt / Bullet / PhysX backends for complete examples.
+// PhysicsAPI.h, and the Box2D / Jolt / Bullet backends for complete examples.
 //
 //   static MyEngine s_Engine;                                 // it must outlive its use
 //   Physics::RegisterEngine("MyEngine", &s_Engine);           // (in OnCreate, say)

@@ -8,7 +8,7 @@ namespace CatEngine {
 
 // ---------------------------------------------------------------------------------------------
 // 3D physics: a Rigidbody3D and colliders on the same entity (each collider adds a shape to its
-// body). Run by the project's 3D engine (Project Settings > Physics: Jolt, PhysX, Bullet...).
+// body). Run by the project's 3D engine (Project Settings > Physics: Jolt, Bullet...).
 // Sizes are scaled by the entity's world scale.
 // ---------------------------------------------------------------------------------------------
 struct Rigidbody3DComponent {
