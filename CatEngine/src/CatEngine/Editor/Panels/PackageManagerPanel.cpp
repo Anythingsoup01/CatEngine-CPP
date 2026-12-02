@@ -44,15 +44,16 @@ static std::string Joined(const std::vector<std::string> &names) {
 struct AddonInfo {
   std::string Name, DisplayName, Description, Version; // (Version: installed, else the index's newest)
   bool Installed = false;
+  std::vector<std::string> Hosts; // the packages it adds to (importing it imports them)
 };
 static std::vector<AddonInfo> AddonsOf(const std::string &host, const std::vector<InstalledPackage> &installed) {
   std::vector<AddonInfo> out;
   for (const auto &p : installed)
     if (Has(p.Manifest.AddonFor, host))
-      out.push_back({p.Manifest.Name, p.Manifest.DisplayName, p.Manifest.Description, p.Manifest.Version, true});
+      out.push_back({p.Manifest.Name, p.Manifest.DisplayName, p.Manifest.Description, p.Manifest.Version, true, p.Manifest.AddonFor});
   for (const auto &e : PackageManager::GetIndex())
     if (Has(e.AddonFor, host) && std::none_of(out.begin(), out.end(), [&](const AddonInfo &a) { return a.Name == e.Name; }))
-      out.push_back({e.Name, e.DisplayName, e.Description, e.Versions.front().Version, false});
+      out.push_back({e.Name, e.DisplayName, e.Description, e.Versions.front().Version, false, e.AddonFor});
   return out;
 }
 
@@ -188,28 +189,44 @@ void PackageManagerPanel::DrawDetails() {
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", entry->Repository.c_str());
   }
-  // What other packages add to this one.
+  // Addons: optional imports that add to this package (and maybe others too). Importing one
+  // imports whichever of the packages it needs the project doesn't have.
   if (const std::vector<AddonInfo> addons = AddonsOf(m_Selected, installed); !addons.empty()) {
     ImGui::Spacing();
-    ImGui::TextUnformatted("Addons");
+    ImGui::SeparatorText("Addons (optional)");
     ImGui::BeginDisabled(PackageManager::IsBusy());
     for (const AddonInfo &a : addons) {
       ImGui::PushID(a.Name.c_str());
-      if (ImGui::SmallButton(a.Installed ? "Open" : "Install")) {
+      ImGui::TextUnformatted(a.DisplayName.c_str());
+      ImGui::SameLine();
+      ImGui::TextDisabled("%s%s", a.Version.c_str(), a.Installed ? "  (imported)" : "");
+      ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 8.0f, ImGui::GetContentRegionMax().x - 70.0f));
+      const bool open = ImGui::SmallButton(a.Installed ? "Open" : "Import");
+      if (!a.Installed && ImGui::IsItemHovered())
+        ImGui::SetTooltip("Imports %s and whichever of the packages it works with the project doesn't have", a.DisplayName.c_str());
+      if (!a.Description.empty()) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", a.Description.c_str());
+        ImGui::PopTextWrapPos();
+      }
+      // What it works with: the packages it joins, and which the project still lacks.
+      std::string with, missing;
+      for (const std::string &h : a.Hosts) {
+        const bool in = std::any_of(installed.begin(), installed.end(), [&](const auto &p) { return p.Manifest.Name == h; });
+        with += (with.empty() ? "" : ", ") + h;
+        if (!in)
+          missing += (missing.empty() ? "" : ", ") + h;
+      }
+      ImGui::TextDisabled("Works with: %s%s", with.c_str(), missing.empty() || a.Installed ? "" : ("  (imports " + missing + " too)").c_str());
+      ImGui::Spacing();
+      ImGui::PopID();
+      if (open) {
         if (a.Installed)
           m_Selected = a.Name;
         else
           PackageManager::Install(a.Name);
+        break; // (the rest is drawn again next frame)
       }
-      ImGui::SameLine();
-      ImGui::Text("%s", a.DisplayName.c_str());
-      ImGui::SameLine();
-      ImGui::TextDisabled("%s%s", a.Version.c_str(), a.Installed ? " (in)" : "");
-      if (!a.Description.empty() && ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", a.Description.c_str());
-      ImGui::PopID();
-      if (m_Selected == a.Name) // (opened: the rest is drawn for the addon next frame)
-        break;
     }
     ImGui::EndDisabled();
   }
