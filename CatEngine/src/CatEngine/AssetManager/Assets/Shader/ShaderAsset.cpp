@@ -176,7 +176,7 @@ layout(std140, binding = 4) uniform Lighting {
   vec4 u_CameraPosition;
   vec4 u_Ambient;
   vec4 u_LightDirection; // xyz: where the directional light shines; w: 1 if there is one
-  vec4 u_LightColor;
+  vec4 u_LightColor;     // rgb: the directional light's colour * intensity; w: shadow softness (texels)
   ivec4 u_LightCounts;   // x: point lights
   PointLight u_PointLights[16];
   mat4 u_ShadowMatrix;   // world -> the shadow map
@@ -206,8 +206,25 @@ vec3 CE_ApplyNormalMap(vec3 N, vec3 p, vec2 uv) {
   return dot(result, result) > 1e-12 ? normalize(result) : N;
 }
 
+// Lit (1) or not (0) at a point of the shadow map, blended between its four nearest texels by
+// where it falls among them: edges as sharp as the map allows, without its texels' steps.
+float CE_ShadowTap(vec2 uv, float depth) {
+  ivec2 size = textureSize(u_Textures[5], 0);
+  vec2 st = uv * vec2(size) - 0.5;
+  ivec2 base = ivec2(floor(st));
+  vec2 f = st - vec2(base);
+  float lit[4];
+  for (int i = 0; i < 4; ++i) {
+    ivec2 t = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), size - 1);
+    vec4 encoded = texelFetch(u_Textures[5], t, 0);
+    lit[i] = depth <= dot(encoded.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)) ? 1.0 : 0.0;
+  }
+  return mix(mix(lit[0], lit[1], f.x), mix(lit[2], lit[3], f.x), f.y);
+}
+
 // How much of the directional light reaches p (1 lit .. 0 shadowed): the shadow map (unit 5,
-// depth packed in RGB8), 3 x 3 samples blended so edges are soft.
+// depth packed in RGB8). Shadow softness (u_LightColor.w, texels) blurs the edges: 3 x 3 taps that
+// far apart; at 0, one tap.
 float CE_DirectionalShadow(vec3 p, vec3 N, vec3 L) {
   if (u_ShadowParams.x < 0.5)
     return 1.0;
@@ -218,13 +235,14 @@ float CE_DirectionalShadow(vec3 p, vec3 N, vec3 L) {
     return 1.0;
   // A little nearer the light (more where it grazes the surface): no self-shadowing acne.
   float bias = u_ShadowParams.w * (1.0 + 3.0 * (1.0 - NdotL));
+  float depth = coord.z - bias;
+  float softness = u_LightColor.w;
+  if (softness < 0.01)
+    return mix(1.0, CE_ShadowTap(coord.xy, depth), u_ShadowParams.z);
   float lit = 0.0;
   for (int y = -1; y <= 1; ++y)
-    for (int x = -1; x <= 1; ++x) {
-      vec4 encoded = texture(u_Textures[5], coord.xy + vec2(x, y) * u_ShadowParams.y);
-      float depth = dot(encoded.rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
-      lit += coord.z - bias <= depth ? 1.0 : 0.0;
-    }
+    for (int x = -1; x <= 1; ++x)
+      lit += CE_ShadowTap(coord.xy + vec2(x, y) * u_ShadowParams.y * softness, depth);
   return mix(1.0, lit / 9.0, u_ShadowParams.z);
 }
 

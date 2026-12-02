@@ -55,6 +55,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "AntiAliasing" << YAML::Value << config.Graphics.AntiAliasing;
   out << YAML::Key << "ShadowDistance" << YAML::Value << config.Graphics.ShadowDistance;
   out << YAML::Key << "ShadowResolution" << YAML::Value << config.Graphics.ShadowResolution;
+  out << YAML::Key << "ShadowSoftness" << YAML::Value << config.Graphics.ShadowSoftness;
   out << YAML::EndMap;
   {
     out << YAML::Key << "AudioMixer" << YAML::Value << YAML::BeginSeq;
@@ -252,6 +253,13 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
     gs.AntiAliasing = std::clamp(graphics["AntiAliasing"].as<uint32_t>(defaults.AntiAliasing), 1u, 8u);
     gs.ShadowDistance = std::clamp(graphics["ShadowDistance"].as<float>(defaults.ShadowDistance), 1.0f, 1000.0f);
     gs.ShadowResolution = std::clamp(graphics["ShadowResolution"].as<uint32_t>(defaults.ShadowResolution), 512u, 8192u);
+    gs.ShadowSoftness = std::clamp(graphics["ShadowSoftness"].as<float>(defaults.ShadowSoftness), 0.0f, 4.0f);
+    // Saved before Shadow Softness existed, with the shadow settings of then (2048, 60 m) still
+    // as they came: never chosen, so the sharper defaults of now.
+    if (!graphics["ShadowSoftness"] && gs.ShadowResolution == 2048 && gs.ShadowDistance == 60.0f) {
+      gs.ShadowResolution = defaults.ShadowResolution;
+      gs.ShadowDistance = defaults.ShadowDistance;
+    }
   }
   if (auto renderer = projectNode["Renderer"]) {
     const RenderAPI::API api = RenderAPI::FromName(renderer.as<std::string>(""));

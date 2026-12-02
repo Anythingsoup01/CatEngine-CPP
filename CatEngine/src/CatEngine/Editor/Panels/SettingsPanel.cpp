@@ -553,6 +553,13 @@ void SettingsPanel::DrawGraphicsPage() {
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("How far from the camera directional shadows reach. Shorter: sharper shadows nearby.");
+    float softness = graphics.ShadowSoftness;
+    if (ImGuiDraw::Vec1("Shadow Softness", softness, 0.05f, 0.0f, 4.0f)) {
+      graphics.ShadowSoftness = std::clamp(softness, 0.0f, 4.0f);
+      changed = true;
+    }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("How blurred shadows' edges are, in shadow-map texels. 0: crisp (still smooth).");
     if (changed)
       Project::SaveActive();
   }

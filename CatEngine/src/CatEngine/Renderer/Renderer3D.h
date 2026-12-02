@@ -105,6 +105,8 @@ public:
   // How far from the camera directional shadows reach (the shadow map covers what the camera
   // sees up to there, so its detail doesn't depend on how big the scene is).
   static void SetShadowDistance(float distance);
+  // How blurred shadows' edges are, in shadow-map texels: 0 crisp (still smooth, not stepped).
+  static void SetShadowSoftness(float texels);
   static Statistics GetStats();
 };
 

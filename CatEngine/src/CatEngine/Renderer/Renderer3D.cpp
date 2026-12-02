@@ -50,7 +50,7 @@ struct LightingData {
   glm::vec4 CameraPosition;
   glm::vec4 Ambient;
   glm::vec4 LightDirection;
-  glm::vec4 LightColor;
+  glm::vec4 LightColor;    // w: shadow softness (texels)
   glm::ivec4 LightCounts;
   PointLightData PointLights[LightEnvironment::kMaxPointLights];
   glm::mat4 ShadowMatrix;  // world -> the shadow map's clip space
@@ -123,8 +123,9 @@ struct Renderer3DData {
   // The shadow map (texture unit 5).
   Ref<Shader> ShadowShader;
   Ref<Framebuffer> ShadowMap;
-  uint32_t ShadowResolution = 2048;
-  float ShadowDistance = 60.0f;
+  uint32_t ShadowResolution = 4096;
+  float ShadowDistance = 40.0f;
+  float ShadowSoftness = 0.5f;
   Renderer3D::Statistics Stats;
 };
 
@@ -178,6 +179,11 @@ void Renderer3D::SetShadowDistance(float distance) {
     s_Data->ShadowDistance = std::max(distance, 0.1f);
 }
 
+void Renderer3D::SetShadowSoftness(float texels) {
+  if (s_Data)
+    s_Data->ShadowSoftness = std::clamp(texels, 0.0f, 4.0f);
+}
+
 void Renderer3D::SetShadowResolution(uint32_t size) {
   if (!s_Data || s_Data->ShadowResolution == size)
     return;
@@ -212,7 +218,7 @@ void Renderer3D::BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &ca
   if (lights.Directional) {
     const float len = glm::length(lights.Directional->Direction);
     lighting.LightDirection = glm::vec4(len > 1e-6f ? lights.Directional->Direction / len : glm::vec3(0, -1, 0), 1.0f);
-    lighting.LightColor = glm::vec4(lights.Directional->Color * lights.Directional->Intensity, 1.0f);
+    lighting.LightColor = glm::vec4(lights.Directional->Color * lights.Directional->Intensity, s_Data->ShadowSoftness);
   }
   s_Data->Shadows = lights.Directional && lights.Directional->CastShadows && lights.Directional->ShadowStrength > 0.0f &&
                     lights.Directional->Intensity > 0.0f && s_Data->ShadowShader && s_Data->ShadowResolution > 0;

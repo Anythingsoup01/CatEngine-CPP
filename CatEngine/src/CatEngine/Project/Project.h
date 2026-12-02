@@ -34,8 +34,9 @@ struct PlayerSettings {
 // How the project draws (Settings > Graphics).
 struct GraphicsSettings {
   uint32_t AntiAliasing = 4;       // samples a pixel in the viewports (1: off; 2, 4, 8)
-  float ShadowDistance = 60.0f;    // how far from the camera directional shadows reach
-  uint32_t ShadowResolution = 2048; // the shadow map's size: sharper, and slower, as it grows
+  float ShadowDistance = 40.0f;    // how far from the camera directional shadows reach
+  uint32_t ShadowResolution = 4096; // the shadow map's size: sharper, and slower, as it grows
+  float ShadowSoftness = 0.5f;     // how blurred shadows' edges are, in shadow-map texels (0: crisp)
 };
 
 struct ProjectConfig {

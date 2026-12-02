@@ -592,7 +592,7 @@ void PackageManager::RestoreMissing() {
 bool PackageManager::FinishInstall(const Fetched &f, std::string &error) {
   auto am = Project::GetActive()->GetEditorAssetManager();
   const fs::path target = PackagesFolder() / f.Manifest.Name;
-  if (fs::exists(target) && !Remove(f.Manifest.Name, error)) // (an update: the old one out first)
+  if (fs::exists(target) && !Remove(f.Manifest.Name, error, /*rebuildScripts*/ false)) // (an update: the old one out first)
     return false;
 
   // The scripts' link libraries before its scripts appear (the compiler sees them together).
@@ -647,7 +647,7 @@ bool PackageManager::FinishInstall(const Fetched &f, std::string &error) {
   return true;
 }
 
-bool PackageManager::Remove(const std::string &name, std::string &error) {
+bool PackageManager::Remove(const std::string &name, std::string &error, bool rebuildScripts) {
   if (!ValidName(name)) {
     error = "Not a package name: " + name;
     return false;
@@ -673,8 +673,10 @@ bool PackageManager::Remove(const std::string &name, std::string &error) {
   auto entries = GetProjectEntries();
   std::erase_if(entries, [&](const auto &e) { return e.Name == name; });
   WriteProjectEntries(entries);
-  ApplyScriptBuildFlags();
-  RebuildScripts();
+  if (rebuildScripts) {
+    ApplyScriptBuildFlags();
+    RebuildScripts();
+  }
   return true;
 }
 

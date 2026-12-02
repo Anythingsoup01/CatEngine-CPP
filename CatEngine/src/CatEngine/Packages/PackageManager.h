@@ -108,7 +108,8 @@ public:
   static void InstallFromGit(const std::string &url, const std::string &ref = "", const std::string &path = "");
   static void InstallFromFolder(const std::filesystem::path &folder);
   static void RestoreMissing();
-  static bool Remove(const std::string &name, std::string &error);
+  // `rebuildScripts` false: the caller compiles once it's done (an update putting the new one in).
+  static bool Remove(const std::string &name, std::string &error, bool rebuildScripts = true);
 
   // Once a frame (main thread): finishes what the background work fetched.
   static void Update();

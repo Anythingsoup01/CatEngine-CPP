@@ -2533,6 +2533,7 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     const GraphicsSettings &graphics = Project::GetConfig().Graphics;
     Renderer3D::SetShadowDistance(graphics.ShadowDistance);
     Renderer3D::SetShadowResolution(graphics.ShadowResolution);
+    Renderer3D::SetShadowSoftness(graphics.ShadowSoftness);
   }
   Renderer3D::BeginScene(viewProjection, cameraPosition, lights);
   for (Item &item : items) {

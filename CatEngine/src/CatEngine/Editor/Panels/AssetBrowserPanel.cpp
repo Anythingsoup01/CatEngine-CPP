@@ -903,9 +903,13 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       ImGui::EndDragDropSource();
     }
 
-    if (ImGui::BeginPopupContextItem("AssetContextMenu") && DrawBulkMenu(pathKey)) {
+    // A multi-selection's menu, or this item's. (Not IsPopupOpen("AssetContextMenu") for the second:
+    // inside the popup it looks the name up in the popup's own ID stack and never matches, so
+    // the item's menu was neither drawn nor ended.)
+    const bool menuOpen = ImGui::BeginPopupContextItem("AssetContextMenu");
+    if (menuOpen && DrawBulkMenu(pathKey)) {
       ImGui::EndPopup();
-    } else if (ImGui::IsPopupOpen("AssetContextMenu")) {
+    } else if (menuOpen) {
       if (ImGui::MenuItem("Properties")) {
         Ref<InspectorPanel> inspector =
             PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
@@ -1181,9 +1185,13 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
       }
     }
 
-    if (ImGui::BeginPopupContextItem("RegularFileContextMenu") && DrawBulkMenu(pathKey)) {
+    // A multi-selection's menu, or this item's. (Not IsPopupOpen("RegularFileContextMenu") for the second:
+    // inside the popup it looks the name up in the popup's own ID stack and never matches, so
+    // the item's menu was neither drawn nor ended.)
+    const bool menuOpen = ImGui::BeginPopupContextItem("RegularFileContextMenu");
+    if (menuOpen && DrawBulkMenu(pathKey)) {
       ImGui::EndPopup();
-    } else if (ImGui::IsPopupOpen("RegularFileContextMenu")) {
+    } else if (menuOpen) {
       if (isDirectory) {
         if (ImGui::MenuItem("Open")) {
           NavigateTo(fullPath);
