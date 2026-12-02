@@ -170,6 +170,7 @@ CE_ADD_INTERNAL_CALL(UIPointer_GetHit, bool, uint64_t *, CatEngine::Vector3 *, f
 namespace CatEngine { struct VulkanHandles; }
 CE_ADD_INTERNAL_CALL(Graphics_GetAPI, int32_t)
 CE_ADD_INTERNAL_CALL(Graphics_GetVulkanHandles, bool, CatEngine::VulkanHandles *)
+CE_ADD_INTERNAL_CALL(Graphics_Finish, void)
 CE_ADD_INTERNAL_CALL(RenderTexture_Create, uint32_t, uint32_t, uint32_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_Release, void, uint32_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene, void, uint32_t, CatEngine::Vector3 *, CatEngine::Vector4 *, CatEngine::Vector4 *, float, float)

@@ -212,6 +212,7 @@ static bool Graphics_GetVulkanHandles(ScriptVulkanHandles *out) {
           ctx.GetQueueFamily(), 0};
   return true;
 }
+static void Graphics_Finish() { ExternalRendering::FinishGPUWork(); }
 static uint32_t RenderTexture_Create(uint32_t w, uint32_t h) { return ExternalRendering::CreateTarget(w, h); }
 static void RenderTexture_Release(uint32_t id) { ExternalRendering::ReleaseTarget(id); }
 static void RenderTexture_RenderScene(uint32_t id, glm::vec3 *position, glm::vec4 *rotation, glm::vec4 *fov, float nearClip, float farClip) {
@@ -1449,6 +1450,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Animator_SetController);
   CE_ADD_INTERNAL_CALL(Graphics_GetAPI);
   CE_ADD_INTERNAL_CALL(Graphics_GetVulkanHandles);
+  CE_ADD_INTERNAL_CALL(Graphics_Finish);
   CE_ADD_INTERNAL_CALL(RenderTexture_Create);
   CE_ADD_INTERNAL_CALL(RenderTexture_Release);
   CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);

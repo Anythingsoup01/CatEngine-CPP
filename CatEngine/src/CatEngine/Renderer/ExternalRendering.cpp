@@ -34,6 +34,7 @@ struct Request {
 std::unordered_map<uint32_t, Ref<Framebuffer>> s_Targets;
 uint32_t s_NextID = 1;
 std::vector<Request> s_Queue;
+bool s_ExternalWork = false; // copies into external images recorded since the last FinishGPUWork
 } // namespace
 
 uint32_t CreateTarget(uint32_t width, uint32_t height) {
@@ -92,6 +93,15 @@ bool QueueCopyToVulkanImage(uint32_t target, uint64_t image, uint32_t width, uin
   return true;
 }
 
+void FinishGPUWork() {
+  CE_PROFILE_FUNCTION();
+  if (!s_ExternalWork)
+    return;
+  s_ExternalWork = false;
+  if (RenderAPI::Get() == RenderAPI::API::Vulkan)
+    VulkanContext::Get().Flush(true); // (the queue runs in order: everything before it is done too)
+}
+
 static void Copy(const CopyRequest &c) {
   auto *fb = static_cast<VulkanFramebuffer *>(GetTarget(c.Target).get());
   if (!fb || fb->GetColorImages().empty())
@@ -99,6 +109,7 @@ static void Copy(const CopyRequest &c) {
   VulkanImage &source = fb->GetColorImages()[0];
   if (source.Layout == VK_IMAGE_LAYOUT_UNDEFINED)
     return; // (nothing rendered into it yet)
+  s_ExternalWork = true;
   VulkanContext::Get().RecordOutsideRendering([&](VkCommandBuffer cmd) {
     VulkanUtils::Transition(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     // The destination isn't ours: its contents are replaced, so its old layout doesn't matter.

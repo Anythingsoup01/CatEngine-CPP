@@ -36,6 +36,11 @@ bool QueueCopyToVulkanImage(uint32_t target, uint64_t vkImage, uint32_t width, u
 
 void ExecuteQueued(); // (Application, once a frame after the layers' update)
 
+// Runs the GPU work recorded so far and waits for it: copies into external images included. Call
+// it before those images are given back or destroyed (an XR session ending), or the frame would
+// be submitted writing into images that are gone, and the GPU hangs. Cheap when nothing is pending.
+void FinishGPUWork();
+
 } // namespace ExternalRendering
 
 } // namespace CatEngine

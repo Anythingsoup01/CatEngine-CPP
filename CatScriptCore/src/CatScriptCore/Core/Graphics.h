@@ -21,6 +21,9 @@ struct Graphics {
   static GraphicsAPI GetAPI() { return (GraphicsAPI)Graphics_GetAPI(); }
   // False when the engine isn't running on Vulkan.
   static bool GetVulkanHandles(VulkanHandles &out) { return Graphics_GetVulkanHandles(&out); }
+  // Runs the GPU work recorded so far and waits for it. Call it before giving back or destroying
+  // images the engine has been copying into (CopyToVulkanImage): an XR session ending, say.
+  static void Finish() { Graphics_Finish(); }
 };
 
 // A texture scripts render the scene into, from any pose: mirrors, security cameras, each eye of
