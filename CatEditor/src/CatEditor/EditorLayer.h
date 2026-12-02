@@ -166,7 +166,7 @@ private:
   void StartRuntimeScene(const Ref<Scene> &runtime, AssetHandle handle);
   void ChangeRuntimeScene(AssetHandle scene);
   void RunInPlayer(); // the game in CatRuntime, its own window
-  void BuildGame(bool pickFolder, bool run); // File > Build Game / Build And Run
+  void BuildGame(bool pickFolder, bool run); // the Build panel's Build / Build And Run
   bool m_CursorLockEscaped = false;
   int m_GizmoDrawnFrame = -1; // the ImGui frame the transform gizmo was last drawn in // Escape let go of a script's lock (until the game view is clicked)
   void OpenNewInspector();                    // Window > New Inspector
@@ -191,6 +191,7 @@ private:
   void OpenProject(const std::filesystem::path &filePath);
 
   void NewProject();
+  void CreateProject(const std::filesystem::path &parent, const std::string &name);
 
   void OnScenePlay();
   void OnScenePause(bool isPaused);

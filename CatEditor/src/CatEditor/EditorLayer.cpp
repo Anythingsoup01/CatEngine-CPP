@@ -37,6 +37,7 @@
 #include "CatEngine/Editor/Panels/AnimationPanel.h"
 #include "CatEngine/Editor/Panels/AnimatorPanel.h"
 #include "CatEngine/Editor/Panels/PackageManagerPanel.h"
+#include "CatEngine/Editor/Panels/BuildPanel.h"
 #include "CatEngine/Packages/PackageManager.h"
 #include "CatEngine/Editor/Panels/SettingsPanel.h"
 #include "CatEngine/Editor/EditorPreferences.h"
@@ -93,6 +94,7 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<AnimationPanel>("AnimationPanel", false);
   m_PanelManager->AddPanel<AnimatorPanel>("AnimatorPanel", false);
   m_PanelManager->AddPanel<PackageManagerPanel>("PackageManagerPanel", false);
+  m_PanelManager->AddPanel<BuildPanel>("BuildPanel", false)->OnBuild = [this](bool run) { BuildGame(/*pickFolder*/ false, run); };
   // The enabled modules (Modules.ini) add their panels and hooks, before the saved layout below
   // restores them.
   ModuleManager::LoadEnabled();
@@ -117,7 +119,12 @@ void EditorLayer::OnAttach() {
   m_EditorCamera = EditorCamera(30.f, 1.778f, 0.1f, 1000.f);
 
   auto commandLineArgs = Application::Get().GetSpecification().CommandlineArgs;
-  if (commandLineArgs.Count > 1) {
+  // CatEditor <Project.catproj>, or CatEditor --new-project <folder> <name> (CatHub opens and
+  // makes projects this way).
+  if (commandLineArgs.Count > 3 && std::string(commandLineArgs[1]) == "--new-project") {
+    CreateProject(commandLineArgs[2], commandLineArgs[3]);
+    m_ProjectPromptShown = true;
+  } else if (commandLineArgs.Count > 1) {
     auto projectFilePath = commandLineArgs[1];
     OpenProject(projectFilePath); // sets m_ProjectActive only if it loaded
     m_ProjectPromptShown = true;
@@ -1560,34 +1567,11 @@ void EditorLayer::UI_MenuBar() {
       SaveProject();
     }
     ImGui::Separator();
-    // One entry per build platform (CatBuild-Linux...) and architecture; Ctrl+Shift+B: the last
-    // one used.
-    const auto &platforms = GameBuilder::GetPlatforms();
-    if (ImGui::BeginMenu("Build Game", project && editing)) {
-      if (platforms.empty())
-        ImGui::TextDisabled("No build platforms (build CatBuild-Linux)");
-      for (const GameBuilder::PlatformInfo &platform : platforms) {
-        const std::vector<std::string> archs = platform.Architectures.empty() ? std::vector<std::string>{""} : platform.Architectures;
-        for (const std::string &arch : archs) {
-          const std::string label = platform.DisplayName + (arch.empty() ? "" : " (" + arch + ")") + "...";
-          const PlayerSettings &player = Project::GetConfig().Player;
-          const bool last = player.BuildPlatform == platform.Name && (player.BuildArchitecture == arch || arch.empty());
-          if (ImGui::MenuItem(label.c_str(), last ? "Ctrl+Shift+B" : nullptr)) {
-            Project::GetConfig().Player.BuildPlatform = platform.Name;
-            Project::GetConfig().Player.BuildArchitecture = arch;
-            BuildGame(/*pickFolder*/ true, /*run*/ false);
-          }
-          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s", platform.Description.empty() ? "The game in a folder of its own, to run without the editor"
-                                                                  : platform.Description.c_str());
-        }
-      }
-      ImGui::EndMenu();
-    }
-    if (ImGui::MenuItem("Build And Run", nullptr, false, project && editing && !platforms.empty()))
-      BuildGame(/*pickFolder*/ Project::GetConfig().Player.BuildDirectory.empty(), /*run*/ true);
+    // The Build panel: the project's build platforms, what they build for, and the build.
+    if (ImGui::MenuItem("Build...", "Ctrl+Shift+B", false, project && editing))
+      m_PanelManager->SetPanelOpen("BuildPanel", true);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-      ImGui::SetTooltip("Builds for this computer and starts the game from its folder");
+      ImGui::SetTooltip("The game on its own, for the platforms this project builds for (Linux, Android...)");
     ImGui::Separator();
     if (ImGui::MenuItem("Exit"))
       // Asks about unsaved changes first, like switching scenes does.
@@ -3051,11 +3035,18 @@ void EditorLayer::NewProject() {
   std::string name = chosen.stem().string();
   if (name.empty())
     name = "NewProject";
-
   // Its own folder, unless the user already picked one named after the project.
-  std::filesystem::path dir = chosen.parent_path();
-  if (dir.filename() != name)
-    dir /= name;
+  std::filesystem::path parent = chosen.parent_path();
+  if (parent.filename() == name)
+    parent = parent.parent_path();
+  CreateProject(parent, name);
+}
+
+// <parent>/<name>/<name>.catproj with an Assets folder, then opened (an existing one is just
+// opened). Also from the command line: CatEditor --new-project <parent> <name> (CatHub).
+void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::string &name) {
+  CE_PROFILE_FUNCTION();
+  const std::filesystem::path dir = parent / name;
   const std::filesystem::path projectFile = dir / (name + ".catproj");
   if (std::filesystem::exists(projectFile)) {
     CE_CLI_WARN("A project already exists at {}; opening it instead", projectFile.string());
@@ -3075,6 +3066,7 @@ void EditorLayer::NewProject() {
     YAML::Emitter out;
     out << YAML::BeginMap << YAML::Key << "Project" << YAML::Value << YAML::BeginMap;
     out << YAML::Key << "Name" << YAML::Value << name;
+    out << YAML::Key << "EngineVersion" << YAML::Value << CE_ENGINE_VERSION;
     out << YAML::Key << "AssetDirectory" << YAML::Value << "Assets";
     out << YAML::Key << "LastLoadedAssetPath" << YAML::Value << (dir / "Assets").string();
     out << YAML::Key << "OpenScenes" << YAML::Value << YAML::BeginSeq << YAML::EndSeq;
@@ -3152,34 +3144,28 @@ void EditorLayer::BuildGame(bool pickFolder, bool run) {
   SaveProject();
 
   auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel");
-  // The platform last built for (this computer's, to run it; or the first there is).
-  PlayerSettings &player = Project::GetConfig().Player;
-  if (run || player.BuildPlatform.empty() || !GameBuilder::FindPlatform(player.BuildPlatform)) {
-    const std::string host = GameBuilder::GetHostPlatform();
-    if (run || GameBuilder::FindPlatform(host)) {
-      player.BuildPlatform = host;
-      player.BuildArchitecture = GameBuilder::GetHostArchitecture();
-    } else if (!GameBuilder::GetPlatforms().empty()) {
-      player.BuildPlatform = GameBuilder::GetPlatforms().front().Name;
-      player.BuildArchitecture.clear();
-    }
-  }
-  const GameBuilder::Result result = GameBuilder::Build(player.BuildPlatform, player.BuildArchitecture, directory);
-  if (!result.Succeeded) {
+  auto panel = m_PanelManager->GetPanel<BuildPanel>("BuildPanel");
+  auto log = [&](const std::string &line, bool error) {
     if (console)
-      console->WriteError("Build failed: " + result.Error);
+      error ? console->WriteError(line) : console->WriteLog(line);
+    if (panel)
+      panel->AddLog(line);
+  };
+  // The target chosen in the Build panel.
+  const PlayerSettings &player = Project::GetConfig().Player;
+  const GameBuilder::Result result =
+      GameBuilder::Build(player.BuildPlatform, player.BuildArchitecture, player.BuildDevice, directory);
+  for (const std::string &step : result.Steps)
+    log("Build: " + step, false);
+  if (!result.Succeeded) {
+    log("Build failed: " + result.Error, true);
     return;
   }
-  if (console) {
-    for (const std::string &step : result.Steps)
-      console->WriteLog("Build: " + step);
-    console->WriteLog("Built " + result.Folder.string() + " (run ./" + result.Folder.filename().string() + " there)");
-  }
+  log("Built " + result.Folder.string(), false);
   if (!run)
     return;
   if (result.Launcher.empty()) {
-    if (console)
-      console->WriteError("Build: the game can't be started on this computer");
+    log("Build: the game can't be started on this computer (it's for another one)", true);
     return;
   }
   const std::string launcher = result.Launcher.string();
@@ -3593,7 +3579,7 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
   }
   case KeyCode::B: {
     if (control && m_SceneState == SceneState::Edit && !ImGui::GetIO().WantTextInput)
-      shift ? BuildGame(/*pickFolder*/ true, /*run*/ false) : RunInPlayer();
+      shift ? m_PanelManager->SetPanelOpen("BuildPanel", true) : RunInPlayer();
     break;
   }
   case KeyCode::F7: {

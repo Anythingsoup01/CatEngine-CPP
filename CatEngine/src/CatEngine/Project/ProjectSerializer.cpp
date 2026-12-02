@@ -22,6 +22,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "Project" << YAML::Value;
   out << YAML::BeginMap; // Project
   out << YAML::Key << "Name" << YAML::Value << config.Name;
+  out << YAML::Key << "EngineVersion" << YAML::Value << CE_ENGINE_VERSION; // (the engine that saved it: CatHub reads it)
   out << YAML::Key << "AssetDirectory" << YAML::Value << config.AssetDirectory.string();
   out << YAML::Key << "LastLoadedAssetPath" << YAML::Value << config.LastLoadedAssetPath.string();
   out << YAML::Key << "OpenScenes" << YAML::Value;
@@ -44,6 +45,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "BuildDirectory" << YAML::Value << config.Player.BuildDirectory;
   out << YAML::Key << "BuildPlatform" << YAML::Value << config.Player.BuildPlatform;
   out << YAML::Key << "BuildArchitecture" << YAML::Value << config.Player.BuildArchitecture;
+  out << YAML::Key << "BuildDevice" << YAML::Value << config.Player.BuildDevice;
   out << YAML::EndMap;
   out << YAML::Key << "Scenes" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "StartScene" << YAML::Value << config.Scenes.StartScene;
@@ -252,6 +254,7 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
     p.BuildDirectory = player["BuildDirectory"].as<std::string>("");
     p.BuildPlatform = player["BuildPlatform"].as<std::string>("");
     p.BuildArchitecture = player["BuildArchitecture"].as<std::string>("");
+    p.BuildDevice = player["BuildDevice"].as<std::string>("");
   }
   config.Scenes = {};
   if (auto scenes = projectNode["Scenes"]) {

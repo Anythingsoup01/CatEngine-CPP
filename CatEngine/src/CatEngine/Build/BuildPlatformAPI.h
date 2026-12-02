@@ -7,9 +7,12 @@
 //
 //   Name=Linux
 //   DisplayName=Linux
-//   Architectures=x86_64,aarch64
 //   Description=...
 //   Library=Linux.so
+//
+// The platform says what it can build for (GetTargets): each architecture, and the kind of device
+// when it matters (an Android build for phones or for Meta Quest), and whether it can now (its
+// tools and the engine's binaries for that architecture are there).
 //
 // The editor gathers what a build needs (the project, its scripts built, the engine's binaries,
 // every shader the game uses as GLSL) into a Request; the platform makes the game from it: lays
@@ -35,7 +38,25 @@ namespace CatBuild {
 
 // Raise when Request, Result or Platform change: the engine won't load a platform built for
 // another version.
-constexpr uint32_t kApiVersion = 1;
+constexpr uint32_t kApiVersion = 2;
+
+// The computer building.
+struct Host {
+  std::string OS;                    // "Linux", "Windows"
+  std::string Architecture;          // "x86_64", "aarch64"
+  std::filesystem::path EngineRoot;  // the engine's checkout or install (Resources/ is here)
+  std::filesystem::path EngineBuild; // where it was built (build/: the engine's binaries, its tools)
+};
+
+// What a platform can build for: an architecture, and a kind of device when that changes the
+// build (its manifest, its features).
+struct Target {
+  std::string Architecture;     // as the platform names it: "x86_64", "arm64-v8a"
+  std::string Device;           // "" (any), "Phone", "Quest"...
+  std::string DisplayName;      // for the menu: "Meta Quest (arm64-v8a)"
+  bool Available = true;        // it can build this now
+  std::string Unavailable;      // and if not, why (what to install or build)
+};
 
 // One shader program as the engine compiles it (the exact GLSL: precompiled stages are found by
 // their text).
@@ -58,7 +79,8 @@ struct Request {
   std::string Title;                       // its name as players see it (the window's title)
   std::string Name;                        // safe as a file name: the folder and executable
   std::filesystem::path OutputDirectory;   // the game goes into OutputDirectory/Name
-  std::string Architecture;                // one of the platform's (its first if empty)
+  std::string Architecture;                // a Target's (its first if empty)
+  std::string Device;                      // and its device ("" for none)
   bool Release = true;                     // debug information left out of the engine's binaries
 
   // ---- The project ----
@@ -75,6 +97,7 @@ struct Request {
 
   // ---- The engine ----
   std::filesystem::path EngineRoot;        // Resources/ is here
+  std::filesystem::path EngineBuild;       // the engine's build folder (build/)
   std::string HostOS;                      // "Linux", "Windows"
   std::string HostArchitecture;            // "x86_64", "aarch64"
   // The host's own binaries (the player, the engine, the script core, the physics engines'
@@ -103,6 +126,8 @@ struct Result {
 class Platform {
 public:
   virtual ~Platform() = default;
+  // What it can build for, from this computer (asked when the Build menu opens: keep it quick).
+  virtual std::vector<Target> GetTargets(const Host &host) = 0;
   virtual Result Build(const Request &request) = 0;
 };
 

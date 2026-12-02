@@ -2,6 +2,29 @@
 # copy of the engine, ImGui and the rest.
 add_library(CatEngine SHARED)
 
+# The engine's version, and the APIs it lists: from Features.yaml (what CatHub reads). The APIs
+# there must say what the headers do.
+file(READ "${CMAKE_SOURCE_DIR}/Features.yaml" CE_FEATURES)
+string(REGEX MATCH "\nVersion: *([0-9A-Za-z.+-]+)" _ "${CE_FEATURES}")
+set(CE_ENGINE_VERSION "${CMAKE_MATCH_1}")
+if(NOT CE_ENGINE_VERSION)
+  message(FATAL_ERROR "Features.yaml has no Version")
+endif()
+target_compile_definitions(CatEngine PUBLIC CE_ENGINE_VERSION="${CE_ENGINE_VERSION}")
+foreach(api "ScriptAPI;CatScriptCore/src/CatScriptCore/Core/Version.h;#define CE_SCRIPT_API_VERSION ([0-9]+)"
+            "BuildPlatformAPI;CatEngine/src/CatEngine/Build/BuildPlatformAPI.h;kApiVersion = ([0-9]+);")
+  list(GET api 0 key)
+  list(GET api 1 header)
+  list(GET api 2 pattern)
+  string(REGEX MATCH "\n${key}: *([0-9]+)" _ "${CE_FEATURES}")
+  set(listed "${CMAKE_MATCH_1}")
+  file(READ "${CMAKE_SOURCE_DIR}/${header}" header_text)
+  string(REGEX MATCH "${pattern}" _ "${header_text}")
+  if(NOT listed STREQUAL CMAKE_MATCH_1)
+    message(WARNING "Features.yaml says ${key}: ${listed}, but ${header} has ${CMAKE_MATCH_1}: update Features.yaml")
+  endif()
+endforeach()
+
 set_property(TARGET CatEngine PROPERTY CXX_STANDARD 20)
 target_sources(CatEngine PRIVATE
 src/CatEngine/Renderer/RenderAPI.cpp
@@ -109,6 +132,8 @@ src/CatEngine/Editor/Panels/AnimationPanel.cpp
 src/CatEngine/Editor/Panels/AnimatorPanel.cpp
 src/CatEngine/Editor/EditorLayouts.cpp
 src/CatEngine/Build/GameBuilder.cpp
+src/CatEngine/Core/Process.cpp
+src/CatEngine/Editor/Panels/BuildPanel.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
 src/CatEngine/Scene/SceneSnapshot.cpp
 src/CatEngine/Scene/UI/EventSystem.cpp
@@ -482,8 +507,7 @@ GLFW_INCLUDE_NONE
 CE_DISPLAY_WAYLAND
 )
 # Where ModuleManager looks for modules first: this build's (see CatModules/).
-target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}" CE_PHYSICS_BUILD_DIR="${CATPHYSICS_OUTPUT_DIR}"
-                                              CE_BUILD_PLATFORMS_DIR="${CATBUILD_OUTPUT_DIR}")
+target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}" CE_PHYSICS_BUILD_DIR="${CATPHYSICS_OUTPUT_DIR}")
 
 if(CMAKE_BUILD_TYPE STREQUAL Debug)
 

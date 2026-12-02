@@ -1547,6 +1547,11 @@ static void InputText_EndEdit(UUID id, bool submit) {
     EventSystem::Get().EndInputEdit(submit);
 }
 
+static void InputText_SetOnScreenKeyboard(UUID root, bool isKeyboard) {
+  CE_PROFILE_FUNCTION();
+  EventSystem::Get().SetOnScreenKeyboard(root, isKeyboard);
+}
+
 static void Dropdown_GetOptionCount(UUID id, int32_t *out) {
   CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
@@ -1829,6 +1834,7 @@ void ScriptGlue::RegisterUIFunctions() {
   CE_ADD_UI_INTERNAL_CALL(Selectable_IsSelected);
   CE_ADD_UI_INTERNAL_CALL(InputText_BeginEdit);
   CE_ADD_UI_INTERNAL_CALL(InputText_EndEdit);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetOnScreenKeyboard);
   CE_ADD_UI_INTERNAL_CALL(Object_IsActive);
   CE_ADD_UI_INTERNAL_CALL(Object_IsActiveSelf);
   CE_ADD_UI_INTERNAL_CALL(Object_SetActive);

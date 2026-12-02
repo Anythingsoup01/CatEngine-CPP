@@ -4,6 +4,14 @@ This version is meant to be as cross platform as possible, using my own Mono sty
 
 ## Installing
 
+[CatHub](https://github.com/Anythingsoup01/CatHub) installs CatEngine releases (this repository's
+tags) and opens your projects with the right one. It can hold several installs of one version,
+each with its own build platforms (CatBuild-Linux...). [`Features.yaml`](Features.yaml) lists what
+each version has.
+
+Without CatHub:
+
+
 `install.sh` downloads CatEngine (with its submodules: CatModules, CatPhysics and the physics engines), builds it,
 and adds a `cateditor` command and a desktop entry:
 

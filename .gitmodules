@@ -27,7 +27,3 @@
 	path = CatPhysics
 	url = https://github.com/Anythingsoup01/CatPhysics
 	branch = main
-[submodule "CatBuild-Linux"]
-	path = CatBuild-Linux
-	url = https://github.com/Anythingsoup01/CatBuild-Linux
-	branch = main

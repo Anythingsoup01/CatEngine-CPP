@@ -5,6 +5,7 @@
 #include "CatEngine/Scene/Components/UI/InputTextComponent.h"
 
 #include <cmath>
+#include <unordered_set>
 
 namespace CatEngine {
 
@@ -64,6 +65,14 @@ public:
   UUID GetEditingInput() const { return m_EditingInput; }
   void BeginInputEdit(UUID id, bool selectAll);
   void EndInputEdit(bool submit, bool cancel = false);
+  // UI that types into the Input Text being edited (an on-screen keyboard): a press on it, or on
+  // anything under it, neither ends the typing nor changes the selection. Kept while playing.
+  void SetOnScreenKeyboard(UUID root, bool isKeyboard) {
+    if (isKeyboard)
+      m_Keyboards.insert(root);
+    else
+      m_Keyboards.erase(root);
+  }
   bool IsCaretShown() const { return std::fmod(m_Time - m_EditTime, 1.0f) < 0.55f; } // (blinking)
 
   void SetContext(Scene *context) { m_Context = context; }
@@ -146,6 +155,7 @@ private:
   int m_DropdownPressItem = -2; // option pressed on (-1 = list background), -2 = no press in the list
 
   UUID m_EditingInput = 0;
+  std::unordered_set<UUID> m_Keyboards; // (SetOnScreenKeyboard)
   std::string m_EditStartText; // (Escape puts it back)
   bool m_EditChanged = false;  // since the last OnValueChanged (Update On: Return)
   float m_EditTime = 0.0f;     // when the caret last moved (it shows, solid, then blinks)

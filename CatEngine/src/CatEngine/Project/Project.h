@@ -31,6 +31,7 @@ struct PlayerSettings {
   std::string BuildDirectory; // where File > Build Game last put it ("": asks)
   std::string BuildPlatform;  // what it last built for ("Linux": a build platform's name)
   std::string BuildArchitecture; // ("x86_64"; "": the platform's first)
+  std::string BuildDevice;       // ("Quest", "Phone"; "": any)
 };
 
 // How the project draws (Settings > Graphics).

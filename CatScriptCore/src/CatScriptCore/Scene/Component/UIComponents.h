@@ -398,6 +398,12 @@ public:
   void BeginEdit(bool selectAll = false) { InputText_BeginEdit(m_EntityID, selectAll); }
   // Stops typing into it: submit runs OnSubmit, as Return does.
   void EndEdit(bool submit = false) { InputText_EndEdit(m_EntityID, submit); }
+  // `root` (and everything under it) types into the Input Text being edited: an on-screen
+  // keyboard. Pressing it doesn't end the typing or change the selection. Lasts while playing.
+  static void SetOnScreenKeyboard(uint64_t root, bool isKeyboard = true) {
+    if (InputText_SetOnScreenKeyboard)
+      InputText_SetOnScreenKeyboard(root, isKeyboard);
+  }
 
   static constexpr const char *TypeName = "InputText";
   uint64_t GetEntityID() const { return m_EntityID; }

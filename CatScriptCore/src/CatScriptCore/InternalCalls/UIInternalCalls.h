@@ -228,6 +228,7 @@ CE_ADD_INTERNAL_CALL(Selectable_IsPressed, bool, uint64_t);
 CE_ADD_INTERNAL_CALL(Selectable_IsSelected, bool, uint64_t);
 CE_ADD_INTERNAL_CALL(InputText_BeginEdit, void, uint64_t, bool);
 CE_ADD_INTERNAL_CALL(InputText_EndEdit, void, uint64_t, bool);
+CE_ADD_INTERNAL_CALL(InputText_SetOnScreenKeyboard, void, uint64_t, bool);
 
 // Object
 CE_ADD_INTERNAL_CALL(Object_IsActive, bool, uint64_t);

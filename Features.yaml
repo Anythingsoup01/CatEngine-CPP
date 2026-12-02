@@ -1,0 +1,93 @@
+# What this version of CatEngine has. Everything listed works; what isn't listed, it doesn't
+# have. CatHub reads it: to show what an engine version can do, and to check a project's needs
+# (and its own: the Hub features below) before using an engine.
+#
+# Add a feature here in the commit that makes it work; take one out in the commit that breaks or
+# removes it. Ids never change meaning: a new behaviour is a new id.
+#
+# BuildPlatforms: the build platforms made for this version, and the ref of each that works with
+# it. CatHub offers them as it installs the engine, and installs the ones picked into
+# build/BuildPlatforms (GameBuilder::GetInstalledFolder).
+#
+# Version is the engine's version (CMake reads it from here: CE_ENGINE_VERSION). ScriptAPI and
+# BuildPlatformAPI must match CatScriptCore/Core/Version.h and CatEngine/Build/BuildPlatformAPI.h
+# (CMake checks).
+
+Engine: CatEngine
+Version: 0.1.0
+ScriptAPI: 12
+BuildPlatformAPI: 2
+
+BuildPlatforms:
+  - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: v0.1.0, Description: "Games for Linux (x86_64, aarch64)"}
+
+Features:
+  Rendering:
+    - {Id: Rendering.Vulkan, Description: "Vulkan 1.3 renderer"}
+    - {Id: Rendering.OpenGL, Description: "OpenGL 4.5 renderer"}
+    - {Id: Rendering.2D, Description: "Batched sprites, circles and lines; sprite atlases"}
+    - {Id: Rendering.3D, Description: "Lit meshes: directional, point and spot lights; PBR materials with normal, metallic-roughness, occlusion and emission maps"}
+    - {Id: Rendering.Shadows, Description: "Directional shadows (distance, resolution and softness per project)"}
+    - {Id: Rendering.CustomShaders, Description: "Shaders written as code or built from nodes (.catshader): sprite, lit mesh and unlit mesh targets"}
+    - {Id: Rendering.AntiAliasing, Description: "MSAA (1, 2, 4 or 8 samples)"}
+    - {Id: Rendering.ExternalImages, Description: "Scripts draw into engine images and share GPU images (Graphics, RenderTexture, DynamicTexture)"}
+
+  Scene:
+    - {Id: Scene.Hierarchy, Description: "Entities with parents and children; active state reaching every child"}
+    - {Id: Scene.Prefabs, Description: "Prefabs: instances keep a link, their overrides and their scripts' field values"}
+    - {Id: Scene.MultipleScenes, Description: "Scenes changed by scripts at run time; a start scene per project"}
+    - {Id: Scene.Cameras, Description: "Perspective and orthographic cameras; a background colour or none (passthrough)"}
+
+  Assets:
+    - {Id: Assets.Textures, Description: "PNG and JPEG textures"}
+    - {Id: Assets.Meshes, Description: "glTF, GLB and OBJ meshes; .blend files through an installed Blender (Linux)"}
+    - {Id: Assets.Audio, Description: "WAV, MP3 and FLAC audio"}
+    - {Id: Assets.Fonts, Description: "TrueType and OpenType fonts"}
+    - {Id: Assets.Materials, Description: "Material assets"}
+    - {Id: Assets.HotReload, Description: "Assets changed on disk are imported again while the editor runs"}
+
+  UI:
+    - {Id: UI.Canvas, Description: "Screen-space and world-space canvases with rect transforms, canvas groups and grid layouts"}
+    - {Id: UI.Elements, Description: "Panels, text, buttons, selectables, sliders and dropdowns"}
+    - {Id: UI.InputText, Description: "Text input: selection, clipboard, a caret; submit on Return or every edit; on-screen keyboards (InputText::SetOnScreenKeyboard)"}
+    - {Id: UI.Events, Description: "UI events calling scripts' methods, passed the event's value"}
+    - {Id: UI.Navigation, Description: "Keyboard navigation between selectables"}
+    - {Id: UI.WorldPointers, Description: "Rays and fingertips pressing world-space UI (UIPointer)"}
+
+  Scripting:
+    - {Id: Scripting.Cpp, Description: "C++ scripts compiled and reloaded while the editor runs (Capybara)"}
+    - {Id: Scripting.Fields, Description: "Script fields in the Inspector: headers, ranges, tooltips, option dropdowns"}
+    - {Id: Scripting.EditorScripts, Description: "Scripts that run in the editor: OnEditorUpdate, editor windows, context menus"}
+    - {Id: Scripting.Packages, Description: "Packages from the package index, Git or a folder, installed into the project's assets"}
+    - {Id: Scripting.PackageSettings, Description: "A package's settings per project (Settings > <package>)"}
+
+  Physics:
+    - {Id: Physics.2D, Description: "2D physics: Box2D"}
+    - {Id: Physics.3D, Description: "3D physics: Jolt, Bullet or PhysX; switched while the game runs"}
+    - {Id: Physics.ScriptedEngines, Description: "A physics engine of the game's own, written as a script"}
+
+  Audio:
+    - {Id: Audio.Sources, Description: "Audio sources and a listener; 3D sound"}
+    - {Id: Audio.Mixer, Description: "Mixer groups with volumes"}
+
+  Animation:
+    - {Id: Animation.Clips, Description: "Animation clips of any component's values"}
+    - {Id: Animation.Animator, Description: "Animators: state machines of clips with transitions and parameters"}
+
+  Input:
+    - {Id: Input.KeyboardMouse, Description: "Keyboard, mouse, wheel, typed text, cursor shapes, the clipboard"}
+
+  Editor:
+    - {Id: Editor.Modules, Description: "Editor modules loaded at start-up (CatModules): code, shader, mesh and texture editors"}
+    - {Id: Editor.PlayInEditor, Description: "Play, pause and simulate in the editor; the game in its own window (Run In Player)"}
+    - {Id: Editor.OpenProjectArgument, Description: "CatEditor <Project.catproj> opens that project"}
+    - {Id: Editor.NewProjectArgument, Description: "CatEditor --new-project <folder> <name> makes a project there and opens it"}
+
+  Build:
+    - {Id: Build.EnginePlatforms, Description: "Build platforms (CatBuild-<Platform>) installed with the engine into build/BuildPlatforms; the editor shows those BuildPlatforms.yaml flags Visible (File > Build)"}
+    - {Id: Build.TargetQuery, Description: "Build platforms say what they build for: architectures and devices, and what's missing"}
+    - {Id: Build.ShaderPack, Description: "A built game's shaders compiled ahead of time and carried in its executable"}
+    - {Id: Build.Platform.Linux, Description: "Games for Linux, through CatBuild-Linux"}
+
+  Hub:
+    - {Id: Hub.EngineVersionInProject, Description: "Projects record the engine version that saved them (EngineVersion in the .catproj)"}

@@ -2,6 +2,8 @@
 
 #include "GameBuilder.h"
 
+#include <yaml-cpp/yaml.h>
+
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
 #include "CatEngine/Build/BuildPlatformAPI.h"
@@ -97,7 +99,9 @@ std::string ReadText(const fs::path &path) {
 struct PlatformState {
   std::vector<GameBuilder::PlatformInfo> Platforms;
   std::unordered_map<std::string, std::unique_ptr<CatBuild::Platform>> Loaded;
+  std::vector<void *> Libraries; // (closed by Reset, after the platforms they made)
   bool Discovered = false;
+  uint32_t Generation = 0;
 };
 
 PlatformState &State() {
@@ -105,6 +109,13 @@ PlatformState &State() {
   return s_State;
 }
 
+// Any in $CE_BUILD_PLATFORMS_PATH (one being worked on), then the engine's own: installed with it
+// (by CatHub) into <build>/BuildPlatforms/<Name>/bin and listed in BuildPlatforms.yaml there,
+// those flagged Visible only:
+//
+//   BuildPlatforms:
+//     - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: main,
+//        Commit: ef21c04, Visible: true}
 std::vector<fs::path> SearchPaths() {
   std::vector<fs::path> paths;
   if (const char *env = std::getenv("CE_BUILD_PLATFORMS_PATH"); env && *env) {
@@ -118,12 +129,15 @@ std::vector<fs::path> SearchPaths() {
       if (!dir.empty())
         paths.emplace_back(dir);
   }
-#ifdef CE_BUILD_PLATFORMS_DIR
-  paths.emplace_back(CE_BUILD_PLATFORMS_DIR); // where this build put them
-#endif
-  const fs::path exe = ExecutablePath().parent_path();
-  paths.push_back(exe / "BuildPlatforms");
-  paths.push_back(exe.parent_path() / "BuildPlatforms");
+  const fs::path installed = GameBuilder::GetInstalledFolder();
+  try {
+    if (fs::exists(installed / "BuildPlatforms.yaml"))
+      for (const YAML::Node &entry : YAML::LoadFile((installed / "BuildPlatforms.yaml").string())["BuildPlatforms"])
+        if (const std::string name = entry["Name"].as<std::string>(""); !name.empty() && entry["Visible"].as<bool>(true))
+          paths.push_back(installed / name / "bin");
+  } catch (const std::exception &e) {
+    CE_CLI_ERROR("{} didn't read: {}", (installed / "BuildPlatforms.yaml").string(), e.what());
+  }
   return paths;
 }
 
@@ -154,12 +168,6 @@ void Discover() {
           info.Description = value;
         else if (key == "Library")
           info.Library = it->path().parent_path() / value;
-        else if (key == "Architectures") {
-          std::stringstream list(value);
-          for (std::string arch; std::getline(list, arch, ',');)
-            if (!arch.empty())
-              info.Architectures.push_back(arch);
-        }
       }
       if (info.Name.empty() || GameBuilder::FindPlatform(info.Name))
         continue; // (the first found wins: CE_BUILD_PLATFORMS_PATH, then the build's)
@@ -190,6 +198,7 @@ CatBuild::Platform *LoadPlatform(GameBuilder::PlatformInfo &info) {
 #endif
   if (!library)
     return nullptr;
+  s.Libraries.push_back(library);
   auto version = (uint32_t (*)())symbol("CatBuildApiVersion");
   auto create = (CatBuild::Platform * (*)()) symbol("CatBuildCreatePlatform");
   if (!version || !create) {
@@ -249,6 +258,48 @@ void GatherShaders(CatBuild::Request &request, std::vector<std::string> &notes) 
 
 } // namespace
 
+// (The engine's build folder: where its library is, build/CatEngine/libCatEngine.so.)
+std::filesystem::path GameBuilder::GetInstalledFolder() { return EngineLibrary().parent_path().parent_path() / "BuildPlatforms"; }
+
+CatBuild::Host GameBuilder::GetHost() {
+  CatBuild::Host host;
+  host.OS = GetHostPlatform();
+  host.Architecture = GetHostArchitecture();
+  host.EngineRoot = Application::Get().GetMainPath();
+  // The engine's build folder: where its library is (build/CatEngine/libCatEngine.so).
+  host.EngineBuild = EngineLibrary().parent_path().parent_path();
+  return host;
+}
+
+void GameBuilder::RefreshTargets() {
+  CE_PROFILE_FUNCTION();
+  Discover();
+  const CatBuild::Host host = GetHost();
+  for (PlatformInfo &info : State().Platforms) {
+    info.Targets.clear();
+    if (CatBuild::Platform *platform = LoadPlatform(info))
+      info.Targets = platform->GetTargets(host);
+  }
+}
+
+void GameBuilder::Reset() {
+  PlatformState &s = State();
+  s.Loaded.clear(); // (the platforms first: their code is in the libraries)
+  for (void *library : s.Libraries) {
+#if defined(_WIN32)
+    FreeLibrary((HMODULE)library);
+#else
+    dlclose(library);
+#endif
+  }
+  s.Libraries.clear();
+  s.Platforms.clear();
+  s.Discovered = false;
+  ++s.Generation;
+}
+
+uint32_t GameBuilder::GetGeneration() { return State().Generation; }
+
 const std::vector<GameBuilder::PlatformInfo> &GameBuilder::GetPlatforms() {
   Discover();
   return State().Platforms;
@@ -282,7 +333,8 @@ std::string GameBuilder::GetHostArchitecture() {
 }
 
 GameBuilder::Result GameBuilder::Build(const std::string &platformName, const std::string &architecture,
-                                       const fs::path &outputDirectory, const std::string &requestedName) {
+                                       const std::string &device, const fs::path &outputDirectory,
+                                       const std::string &requestedName) {
   CE_PROFILE_FUNCTION();
   Result result;
   auto fail = [&](const std::string &why) {
@@ -298,17 +350,30 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
     if (candidate.Name == platformName)
       info = &candidate;
   if (!info)
-    return fail("there's no " + platformName + " build platform (build CatBuild-" + platformName + ")");
-  const std::string arch = architecture.empty() && !info->Architectures.empty() ? info->Architectures.front() : architecture;
-
-  const ProjectConfig &config = Project::GetConfig();
-  const std::string title = requestedName.empty() ? (config.Player.Title.empty() ? config.Name : config.Player.Title) : requestedName;
-  LoadingScreen::Scope loading("Building " + title + " for " + info->DisplayName + " (" + arch + ")");
-  LoadingScreen::SetPlan(10);
-
+    return fail("this engine has no " + platformName + " build platform to show (CatHub installs them with it, and flags which show)");
   CatBuild::Platform *platform = LoadPlatform(*info);
   if (!platform)
     return fail("the " + info->DisplayName + " build platform didn't load: " + info->Error);
+  // The target: the one asked for (its first architecture / device if not said), as the platform
+  // sees it now.
+  const CatBuild::Host host = GetHost();
+  info->Targets = platform->GetTargets(host);
+  const CatBuild::Target *target = nullptr;
+  for (const CatBuild::Target &t : info->Targets)
+    if ((architecture.empty() || t.Architecture == architecture) && (device.empty() || t.Device == device)) {
+      target = &t;
+      break;
+    }
+  if (!target)
+    return fail(info->DisplayName + " doesn't build for " + architecture + (device.empty() ? "" : " " + device));
+  if (!target->Available)
+    return fail("can't build for " + target->DisplayName + ": " + target->Unavailable);
+  const std::string arch = target->Architecture;
+
+  const ProjectConfig &config = Project::GetConfig();
+  const std::string title = requestedName.empty() ? (config.Player.Title.empty() ? config.Name : config.Player.Title) : requestedName;
+  LoadingScreen::Scope loading("Building " + title + " for " + target->DisplayName);
+  LoadingScreen::SetPlan(10);
 
   // ---- What goes in: everything must be there before anything is written ----
   CatBuild::Request request;
@@ -316,13 +381,15 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
   request.Name = SafeName(title);
   request.OutputDirectory = outputDirectory;
   request.Architecture = arch;
+  request.Device = target->Device;
   request.ProjectFile = Project::GetProjectFilePath();
   request.ProjectDirectory = Project::GetProjectDirectory();
   request.AssetDirectory = Project::GetAssetDirectory();
-  request.EngineRoot = Application::Get().GetMainPath();
+  request.EngineRoot = host.EngineRoot;
+  request.EngineBuild = host.EngineBuild;
   request.ScriptCoreHeaders = request.EngineRoot / "CatScriptCore/src";
-  request.HostOS = GetHostPlatform();
-  request.HostArchitecture = GetHostArchitecture();
+  request.HostOS = host.OS;
+  request.HostArchitecture = host.Architecture;
   request.Runtime = RuntimeExecutable();
   request.EngineLibrary = EngineLibrary();
   request.ScriptCoreLibrary = request.EngineRoot / "build/CatScriptCore" / (std::string(kLibPrefix) + "CatScriptCore" + kLibSuffix);
@@ -378,7 +445,7 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
   result.Succeeded = true;
   result.Folder = built.Folder;
   result.Launcher = built.Launcher;
-  CE_API_INFO("Build: {} ({} {}) -> {}", title, info->DisplayName, arch, built.Folder.string());
+  CE_API_INFO("Build: {} ({}) -> {}", title, target->DisplayName, built.Folder.string());
   return result;
 }
 

@@ -42,6 +42,7 @@ void EventSystem::Reset() {
   m_EditingInput = 0;
   m_EditStartText.clear();
   m_EditChanged = false;
+  m_Keyboards.clear();
   m_HoverChain.clear();
   m_PressChain.clear();
   m_Btn = {};
@@ -957,9 +958,14 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
       return;
     }
 
+    // A press on an on-screen keyboard (SetOnScreenKeyboard) types: the edit and the selection
+    // stay where they are.
+    bool onKeyboard = false;
     if (b == 0) {
       BuildChain(m_RawHit, m_PressChain);
-      if (m_EditingInput != 0 && !Has(m_PressChain, m_EditingInput))
+      for (UUID id : m_PressChain)
+        onKeyboard |= m_Keyboards.contains(id);
+      if (m_EditingInput != 0 && !Has(m_PressChain, m_EditingInput) && !onKeyboard)
         EndInputEdit(false); // a press anywhere else ends typing
     }
 
@@ -970,7 +976,7 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
     s.Dragging = false;
 
     const UUID sel = FindSelectable(m_RawHit);
-    if (sel != 0 || m_Settings.DeselectOnEmptyClick)
+    if (!onKeyboard && (sel != 0 || m_Settings.DeselectOnEmptyClick))
       SetSelected(sel);
 
     Send(UIEventType::PointerDown, s.PressTarget, b);

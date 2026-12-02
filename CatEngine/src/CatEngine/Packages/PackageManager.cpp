@@ -4,6 +4,7 @@
 
 #include "CatEngine/AssetManager/AssetTypeInfo.h"
 #include "CatEngine/AssetManager/EditorAssetManager.h"
+#include "CatEngine/Core/Process.h"
 #include "CatEngine/Project/Project.h"
 
 #include <CatScriptCore/Core/Version.h>
@@ -28,42 +29,7 @@ int PackageManager::ScriptAPIVersion() { return CE_SCRIPT_API_VERSION; }
 // ---- Helpers ----------------------------------------------------------------------------------
 
 // Runs a program (no shell: arguments are passed as they are), its output collected.
-static int Run(const std::vector<std::string> &args, std::string &output) {
-  int pipeFds[2];
-  if (pipe(pipeFds) != 0)
-    return -1;
-  const pid_t pid = fork();
-  if (pid < 0) {
-    close(pipeFds[0]);
-    close(pipeFds[1]);
-    return -1;
-  }
-  if (pid == 0) {
-    dup2(pipeFds[1], STDOUT_FILENO);
-    dup2(pipeFds[1], STDERR_FILENO);
-    close(pipeFds[0]);
-    close(pipeFds[1]);
-    const int devNull = open("/dev/null", O_RDONLY);
-    if (devNull >= 0)
-      dup2(devNull, STDIN_FILENO);
-    setenv("GIT_TERMINAL_PROMPT", "0", 1); // (a private repository fails instead of waiting for a password)
-    std::vector<char *> argv;
-    for (const std::string &a : args)
-      argv.push_back(const_cast<char *>(a.c_str()));
-    argv.push_back(nullptr);
-    execvp(argv[0], argv.data());
-    _exit(127);
-  }
-  close(pipeFds[1]);
-  char buffer[4096];
-  ssize_t n;
-  while ((n = read(pipeFds[0], buffer, sizeof(buffer))) > 0)
-    output.append(buffer, (size_t)n);
-  close(pipeFds[0]);
-  int status = 0;
-  waitpid(pid, &status, 0);
-  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
+static int Run(const std::vector<std::string> &args, std::string &output) { return Process::Run(args, output); }
 
 static std::string LastLine(const std::string &text) {
   std::string t = text;
