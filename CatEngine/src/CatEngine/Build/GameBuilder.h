@@ -27,6 +27,9 @@ public:
     std::string DisplayName;
     std::string Description;
     std::filesystem::path Library;
+    // Which build of it: its manifest's Version and its library's time. A new one (CatHub
+    // updated it, or it was rebuilt) means the project is compiled again for it.
+    std::string Version;
     std::string Error;                      // why it couldn't be loaded (once tried)
     std::vector<CatBuild::Target> Targets;  // what it builds for (RefreshTargets)
   };

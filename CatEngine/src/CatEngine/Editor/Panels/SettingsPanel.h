@@ -28,7 +28,8 @@ public:
   void SaveState(YAML::Emitter &out) const override;
   void LoadState(const YAML::Node &state) override;
 
-  static void Open();
+  // Opens it (on `page`, by name, if given: "Player", "Graphics"...).
+  static void Open(const std::string &page = "");
 
 private:
   void DrawSceneViewPage();
@@ -46,6 +47,7 @@ private:
 
 private:
   std::string m_Page = "Scene View"; // by name: modules add pages (EditorExtensions)
+  static inline std::string s_RequestedPage; // (Open's, taken on the next draw)
   std::string m_FontSearch;
   bool m_FocusFontSearch = false;
   std::vector<InstalledPackage> m_Packages; // the ones with settings (re-read now and then)

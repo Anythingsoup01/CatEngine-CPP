@@ -12,6 +12,19 @@ set(CATMODULES_OUTPUT_DIR "${CMAKE_BINARY_DIR}/Modules")
 set(CATPHYSICS_OUTPUT_DIR "${CMAKE_BINARY_DIR}/Physics")
 add_subdirectory(CatPhysics)
 
+# Android (the NDK's toolchain: see build-android.sh): the player only, as libCatRuntime.so, the
+# engine inside it. No editor, modules or file dialogs; yaml-cpp from its source.
+if(ANDROID)
+  add_subdirectory(vendor/yaml)
+  add_subdirectory(vendor/Glad)
+  add_subdirectory(vendor/imgui)
+  add_subdirectory(vendor/Capybara)
+  add_subdirectory(CatEngine)
+  add_subdirectory(CatRuntime)
+  add_dependencies(CatRuntime CatPhysics)
+  return()
+endif()
+
 add_subdirectory(CatEngine)
 
 add_subdirectory(CatModules)

@@ -52,6 +52,10 @@ std::vector<std::filesystem::path> SearchPaths() {
 
 bool LoadLibrary(PhysicsBackends::Info &info) {
   void *handle = dlopen(info.Library.c_str(), RTLD_NOW | RTLD_LOCAL); // (kept open: worlds live in it)
+  // Not beside its manifest: by its name, where the system finds an app's libraries (Android
+  // installs them in a folder of its own).
+  if (!handle)
+    handle = dlopen(info.Library.filename().c_str(), RTLD_NOW | RTLD_LOCAL);
   if (!handle) {
     info.Error = dlerror();
     return false;

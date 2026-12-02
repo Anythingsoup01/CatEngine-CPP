@@ -10,6 +10,7 @@
 #include "CatEngine/Editor/EditorHistory.h"
 
 #include "CatEngine/Editor/PanelManager.h"
+#include "CatEngine/Editor/Panels/BuildPanel.h"
 
 namespace CatEngine {
 class EditorLayer : public Layer {
@@ -283,6 +284,16 @@ private:
   bool m_MouseInUseFlag = false;
   bool m_IsScenePaused = false;
   bool m_ProjectActive = false;
+  // The command line's --build (see OnAttach).
+  struct CommandLineBuild {
+    bool Pending = false;
+    int Frames = 0;
+    std::string Platform, Architecture, Device, Output;
+  } m_CommandLineBuild;
+  void RunCommandLineBuild();
+  void SwitchBuildPlatform(const BuildPanel::Switch &to);
+  void ClearCompiledCaches();
+  bool CheckBuildPlatformVersion(); // (true: it restarts, to compile everything for the new version)
   bool m_ProjectPromptShown = false; // the Open dialog is offered once at start-up, not every frame
   ProjectTemplate m_NewProjectTemplate = ProjectTemplate::TwoD; // (while a new project opens)
   bool m_PendingXRRig = false;

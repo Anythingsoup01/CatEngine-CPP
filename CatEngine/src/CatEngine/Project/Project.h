@@ -32,6 +32,9 @@ struct PlayerSettings {
   std::string BuildPlatform;  // what it last built for ("Linux": a build platform's name)
   std::string BuildArchitecture; // ("x86_64"; "": the platform's first)
   std::string BuildDevice;       // ("Quest", "Phone"; "": any)
+  // The active platform's version when it was switched to (GameBuilder::PlatformInfo::Version).
+  // When it changes, everything is compiled again for it (Build Settings).
+  std::string BuildPlatformVersion;
 };
 
 // How the project draws (Settings > Graphics).

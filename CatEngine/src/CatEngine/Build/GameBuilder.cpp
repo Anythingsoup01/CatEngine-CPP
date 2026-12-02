@@ -2,6 +2,7 @@
 
 #include "GameBuilder.h"
 
+#include <chrono>
 #include <yaml-cpp/yaml.h>
 
 #include "CatEngine/AssetManager/AssetManager.h"
@@ -168,7 +169,13 @@ void Discover() {
           info.Description = value;
         else if (key == "Library")
           info.Library = it->path().parent_path() / value;
+        else if (key == "Version")
+          info.Version = value;
       }
+      std::error_code timeError;
+      if (const auto time = fs::last_write_time(info.Library, timeError); !timeError)
+        info.Version += (info.Version.empty() ? "" : " ") + std::string("built ") +
+                        std::to_string(std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count());
       if (info.Name.empty() || GameBuilder::FindPlatform(info.Name))
         continue; // (the first found wins: CE_BUILD_PLATFORMS_PATH, then the build's)
       if (info.DisplayName.empty())

@@ -31,7 +31,7 @@
   * it has __linux__ defined */
 #elif defined(__ANDROID__)
 #	define CE_PLATFORM_ANDROID
-#	error "Android is not supported!"
+#	define CE_PLATFORM_LINUX // (Linux underneath: POSIX, dlopen; what's Android's own checks CE_PLATFORM_ANDROID)
 #elif defined(__linux__)
 #	define CE_PLATFORM_LINUX
 #else

@@ -16,10 +16,11 @@
 Engine: CatEngine
 Version: 0.1.1
 ScriptAPI: 12
-BuildPlatformAPI: 2
+BuildPlatformAPI: 3
 
 BuildPlatforms:
-  - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: v0.1.0, Description: "Games for Linux (x86_64, aarch64)"}
+  - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: main, Description: "Games for Linux (x86_64, aarch64)"}
+  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: main, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
 
 Features:
   Rendering:

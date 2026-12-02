@@ -39,7 +39,12 @@ std::filesystem::path FindProject(const ApplicationCommandLineArgs &args) {
 bool FindShippedGame(std::filesystem::path &root, std::map<std::string, std::string> &manifest) {
   std::error_code ec;
   const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+#ifdef CE_PLATFORM_ANDROID
+  // (Unpacked into the app's storage, the working directory: see Platform/Android/AndroidApp.cpp.)
+  for (const std::filesystem::path &dir : {std::filesystem::current_path()}) {
+#else
   for (const std::filesystem::path &dir : {exe.parent_path().parent_path(), exe.parent_path()}) {
+#endif
     std::ifstream in(dir / "CatGame.yaml");
     if (!in)
       continue;
@@ -73,7 +78,8 @@ Application *CreateApplication(const ApplicationCommandLineArgs &args) {
     // was started from. Its scripts are already built: no compiler or sources.
     std::filesystem::current_path(shippedRoot);
     project = shippedRoot / manifest["Project"];
-    ScriptEngine::UsePrebuilt(shippedRoot / manifest["ScriptCore"],
+    if (manifest.contains("ScriptCore")) // (a game without one has no scripts: Android's, for now)
+      ScriptEngine::UsePrebuilt(shippedRoot / manifest["ScriptCore"],
                               manifest.contains("Scripts") ? shippedRoot / manifest["Scripts"] : std::filesystem::path(),
                               shippedRoot / manifest["ScriptCoreHeaders"]);
   } else {

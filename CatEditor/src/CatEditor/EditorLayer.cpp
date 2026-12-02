@@ -97,7 +97,11 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<AnimationPanel>("AnimationPanel", false);
   m_PanelManager->AddPanel<AnimatorPanel>("AnimatorPanel", false);
   m_PanelManager->AddPanel<PackageManagerPanel>("PackageManagerPanel", false);
-  m_PanelManager->AddPanel<BuildPanel>("BuildPanel", false)->OnBuild = [this](bool run) { BuildGame(/*pickFolder*/ false, run); };
+  {
+    auto build = m_PanelManager->AddPanel<BuildPanel>("BuildPanel", false);
+    build->OnBuild = [this](bool run) { BuildGame(/*pickFolder*/ false, run); };
+    build->OnSwitchPlatform = [this](const BuildPanel::Switch &to) { SwitchBuildPlatform(to); };
+  }
   // The enabled modules (Modules.ini) add their panels and hooks, before the saved layout below
   // restores them.
   ModuleManager::LoadEnabled();
@@ -136,7 +140,127 @@ void EditorLayer::OnAttach() {
     auto projectFilePath = commandLineArgs[1];
     OpenProject(projectFilePath); // sets m_ProjectActive only if it loaded
     m_ProjectPromptShown = true;
+    // CatEditor <Project.catproj> --build <Platform> [--arch A] [--device D] [--out DIR]: builds
+    // the game, says how it went (stdout), and quits. (For scripts and CI: no clicking.)
+    for (int i = 2; i < (int)commandLineArgs.Count; ++i) {
+      const std::string arg = commandLineArgs[i];
+      const bool hasValue = i + 1 < (int)commandLineArgs.Count;
+      if (arg == "--build" && hasValue)
+        m_CommandLineBuild.Platform = commandLineArgs[++i];
+      else if (arg == "--arch" && hasValue)
+        m_CommandLineBuild.Architecture = commandLineArgs[++i];
+      else if (arg == "--device" && hasValue)
+        m_CommandLineBuild.Device = commandLineArgs[++i];
+      else if (arg == "--out" && hasValue)
+        m_CommandLineBuild.Output = commandLineArgs[++i];
+    }
+    m_CommandLineBuild.Pending = !m_CommandLineBuild.Platform.empty();
   }
+}
+
+// Build Settings' Switch Platform (or Recompile Now, the platform having been updated): the
+// project made to fit the platform, then everything compiled and loaded again for it. What's
+// compiled is thrown away (the scripts' build, imported caches) and the editor restarts on the
+// project, so nothing made for the last platform, or the last version of this one, stays.
+void EditorLayer::SwitchBuildPlatform(const BuildPanel::Switch &to) {
+  if (m_SceneState != SceneState::Edit || !Project::GetActive())
+    return;
+  ProjectConfig &config = Project::GetConfig();
+  config.Player.BuildPlatform = to.Platform;
+  config.Player.BuildArchitecture = to.Architecture;
+  config.Player.BuildDevice = to.Device;
+  config.Player.BuildPlatformVersion = to.Version;
+  // A renderer the platform doesn't run: its first.
+  const std::string renderer = RenderAPI::GetName(config.Renderer);
+  if (!to.Renderers.empty() && std::find(to.Renderers.begin(), to.Renderers.end(), renderer) == to.Renderers.end()) {
+    const RenderAPI::API api = RenderAPI::FromName(to.Renderers.front());
+    if (api != RenderAPI::API::None) {
+      CE_CLI_INFO("Build platform: the renderer is now {} ({} doesn't run {})", to.Renderers.front(), to.Platform, renderer);
+      config.Renderer = api;
+    }
+  }
+  CE_CLI_INFO("Build platform: {} ({} {}{}): compiling and loading everything again", to.Reason, to.Platform,
+              to.Architecture, to.Device.empty() ? "" : ", " + to.Device);
+  if (!m_LoadedPrefab)
+    SaveScene();
+  SaveProject();
+  ClearCompiledCaches();
+  Application::Get().Restart({Project::GetProjectFilePath().string()});
+}
+
+// What's been compiled or imported for the project (made again when it's next opened): the
+// scripts' build (.capy) and every imported cache (.cache), packages' included.
+void EditorLayer::ClearCompiledCaches() {
+  std::error_code ec;
+  const std::filesystem::path assets = Project::GetAssetDirectory();
+  std::vector<std::filesystem::path> caches;
+  for (auto it = std::filesystem::recursive_directory_iterator(assets, ec);
+       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    if (!it->is_directory())
+      continue;
+    const std::string name = it->path().filename().string();
+    if (name == ".capy" || name == ".cache") {
+      caches.push_back(it->path());
+      it.disable_recursion_pending();
+    } else if (name == ".git") {
+      it.disable_recursion_pending();
+    }
+  }
+  for (const auto &cache : caches) {
+    std::filesystem::remove_all(cache, ec);
+    CE_CLI_INFO("Build platform: cleared {}", cache.string());
+  }
+}
+
+// On opening a project: its active build platform, if it moved on to another version since the
+// project switched to it (CatHub updated it), is switched to again: everything compiled anew.
+bool EditorLayer::CheckBuildPlatformVersion() {
+  if (!Project::GetActive())
+    return false;
+  PlayerSettings &player = Project::GetConfig().Player;
+  const GameBuilder::PlatformInfo *platform = player.BuildPlatform.empty() ? nullptr : GameBuilder::FindPlatform(player.BuildPlatform);
+  if (!platform || platform->Version == player.BuildPlatformVersion)
+    return false;
+  if (player.BuildPlatformVersion.empty()) { // (a project from before versions were kept: this one)
+    player.BuildPlatformVersion = platform->Version;
+    Project::SaveActive();
+    return false;
+  }
+  GameBuilder::RefreshTargets();
+  platform = GameBuilder::FindPlatform(player.BuildPlatform);
+  BuildPanel::Switch to{player.BuildPlatform, player.BuildArchitecture, player.BuildDevice, platform->Version, {},
+                        platform->DisplayName + " was updated"};
+  for (const CatBuild::Target &target : platform->Targets)
+    if (target.Architecture == player.BuildArchitecture && target.Device == player.BuildDevice)
+      to.Renderers = target.Renderers;
+  SwitchBuildPlatform(to);
+  return true;
+}
+
+// The command line's --build, once the project is open and its scripts are built.
+void EditorLayer::RunCommandLineBuild() {
+  CommandLineBuild &b = m_CommandLineBuild;
+  if (!b.Pending || ++b.Frames < 3 || ScriptEngine::IsCompiling())
+    return;
+  b.Pending = false;
+  if (!m_ProjectActive || !Project::GetActive()) {
+    std::printf("BUILD FAILED: the project didn't open\n");
+  } else {
+    const std::filesystem::path out = b.Output.empty()
+                                          ? (Project::GetConfig().Player.BuildDirectory.empty()
+                                                 ? Project::GetProjectDirectory() / "Build"
+                                                 : std::filesystem::path(Project::GetConfig().Player.BuildDirectory))
+                                          : std::filesystem::path(b.Output);
+    const GameBuilder::Result result = GameBuilder::Build(b.Platform, b.Architecture, b.Device, out);
+    for (const std::string &step : result.Steps)
+      std::printf("Build: %s\n", step.c_str());
+    if (result.Succeeded)
+      std::printf("BUILD SUCCEEDED: %s\n", result.Folder.string().c_str());
+    else
+      std::printf("BUILD FAILED: %s\n", result.Error.c_str());
+  }
+  std::fflush(stdout);
+  Application::Get().Close();
 }
 
 void EditorLayer::OnDetach() {
@@ -161,6 +285,7 @@ void EditorLayer::OnDetach() {
 void EditorLayer::OnUpdate(Time deltaTime) {
   CE_PROFILE_FUNCTION();
   m_DeltaTime = deltaTime;
+  RunCommandLineBuild();
   // The code editors follow the open project's settings (Settings > Code Editor).
   ModuleManager::Update(deltaTime);
 
@@ -1588,7 +1713,7 @@ void EditorLayer::UI_MenuBar() {
     }
     ImGui::Separator();
     // The Build panel: the project's build platforms, what they build for, and the build.
-    if (ImGui::MenuItem("Build...", "Ctrl+Shift+B", false, project && editing))
+    if (ImGui::MenuItem("Build Settings...", "Ctrl+Shift+B", false, project && editing))
       m_PanelManager->SetPanelOpen("BuildPanel", true);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
       ImGui::SetTooltip("The game on its own, for the platforms this project builds for (Linux, Android...)");
@@ -3043,6 +3168,9 @@ void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
       else
         NewSampleScene3D(sceneDir);
     }
+    // Its build platform updated since: everything is compiled again for it (a restart).
+    if (CheckBuildPlatformVersion())
+      return;
     LoadingScreen::Status("Starting the script engine");
     ScriptEngine::GetMutable().Init();
   }

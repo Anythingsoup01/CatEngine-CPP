@@ -55,8 +55,10 @@ void BrowseForFont(int target) {
 
 } // namespace
 
-void SettingsPanel::Open() {
+void SettingsPanel::Open(const std::string &page) {
   CE_PROFILE_FUNCTION();
+  if (!page.empty())
+    s_RequestedPage = page;
   PanelManager::Get().SetPanelOpen(kPanelID, true);
   ImGui::SetWindowFocus("Settings");
 }
@@ -73,6 +75,8 @@ void SettingsPanel::LoadState(const YAML::Node &state) {
 
 void SettingsPanel::OnImGuiRender(bool &isOpen) {
   CE_PROFILE_FUNCTION();
+  if (!s_RequestedPage.empty())
+    m_Page = std::exchange(s_RequestedPage, std::string());
   ImGui::SetNextWindowSize(ImVec2(820.0f, 540.0f), ImGuiCond_FirstUseEver);
   if (!ImGui::Begin("Settings", &isOpen)) {
     ImGui::End();

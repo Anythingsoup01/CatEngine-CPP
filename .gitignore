@@ -23,3 +23,4 @@ Resources/Tools/LanguageServers/*/
 
 # Per-user editor preferences (fonts), written by Settings > Fonts
 EditorPreferences.yaml
+build-android/

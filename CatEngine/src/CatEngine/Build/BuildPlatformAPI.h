@@ -38,7 +38,7 @@ namespace CatBuild {
 
 // Raise when Request, Result or Platform change: the engine won't load a platform built for
 // another version.
-constexpr uint32_t kApiVersion = 2;
+constexpr uint32_t kApiVersion = 3;
 
 // The computer building.
 struct Host {
@@ -56,6 +56,13 @@ struct Target {
   std::string DisplayName;      // for the menu: "Meta Quest (arm64-v8a)"
   bool Available = true;        // it can build this now
   std::string Unavailable;      // and if not, why (what to install or build)
+
+  // What a game for it needs of the project. Build Settings' Switch Platform applies them (a
+  // renderer it doesn't run is changed to its first), and the editor restarts with everything
+  // compiled again for it.
+  std::vector<std::string> Renderers; // the renderers its games run, best first ("Vulkan", "OpenGL"); empty: any
+  bool Scripts = true;                // a project's scripts build for it
+  std::vector<std::string> Requirements; // what a device needs to run them, for the window ("A Vulkan 1.3 GPU")
 };
 
 // One shader program as the engine compiles it (the exact GLSL: precompiled stages are found by

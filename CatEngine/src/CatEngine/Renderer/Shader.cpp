@@ -12,6 +12,10 @@
 #include <windows.h>
 #endif
 
+#ifdef CE_PLATFORM_ANDROID
+#include <dlfcn.h>
+#endif
+
 namespace CatEngine {
 
 namespace {
@@ -21,6 +25,13 @@ std::filesystem::path OwnExecutable() {
   wchar_t path[32768];
   const DWORD length = GetModuleFileNameW(nullptr, path, 32768);
   return length ? std::filesystem::path(std::wstring(path, length)) : std::filesystem::path();
+#elif defined(CE_PLATFORM_ANDROID)
+  // The app is the system's (app_process): the shaders are in the library the engine is in,
+  // libCatRuntime.so.
+  Dl_info info{};
+  if (dladdr((void *)&OwnExecutable, &info) && info.dli_fname)
+    return info.dli_fname;
+  return {};
 #else
   std::error_code ec;
   return std::filesystem::read_symlink("/proc/self/exe", ec);

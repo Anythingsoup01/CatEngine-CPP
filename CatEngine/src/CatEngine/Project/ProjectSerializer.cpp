@@ -46,6 +46,7 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "BuildPlatform" << YAML::Value << config.Player.BuildPlatform;
   out << YAML::Key << "BuildArchitecture" << YAML::Value << config.Player.BuildArchitecture;
   out << YAML::Key << "BuildDevice" << YAML::Value << config.Player.BuildDevice;
+  out << YAML::Key << "BuildPlatformVersion" << YAML::Value << config.Player.BuildPlatformVersion;
   out << YAML::EndMap;
   out << YAML::Key << "Scenes" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "StartScene" << YAML::Value << config.Scenes.StartScene;
@@ -255,6 +256,7 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
     p.BuildPlatform = player["BuildPlatform"].as<std::string>("");
     p.BuildArchitecture = player["BuildArchitecture"].as<std::string>("");
     p.BuildDevice = player["BuildDevice"].as<std::string>("");
+    p.BuildPlatformVersion = player["BuildPlatformVersion"].as<std::string>("");
   }
   config.Scenes = {};
   if (auto scenes = projectNode["Scenes"]) {

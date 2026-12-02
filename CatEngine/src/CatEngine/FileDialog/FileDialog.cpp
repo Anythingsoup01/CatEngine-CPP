@@ -1,5 +1,14 @@
 #include "FileDialog.h"
 
+#ifdef CE_NO_FILE_DIALOGS
+// Nowhere to show one (Android): every dialog is cancelled.
+namespace CatEngine {
+std::string FileDialog::OpenFile(const std::initializer_list<FilterElements> &) { return {}; }
+std::string FileDialog::SaveFile(const std::initializer_list<FilterElements> &) { return {}; }
+std::string FileDialog::PickFolder(const std::string &) { return {}; }
+} // namespace CatEngine
+#else
+
 #include <GLFW/glfw3.h>
 
 #include <nfd.hpp>
@@ -66,3 +75,4 @@ std::string FileDialog::PickFolder(const std::string &start) {
 }
 
 } // namespace CatEngine
+#endif

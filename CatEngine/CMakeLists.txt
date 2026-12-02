@@ -1,6 +1,11 @@
 # A shared library: the editor and the modules (CatModules, loaded at start-up) all use this one
 # copy of the engine, ImGui and the rest.
-add_library(CatEngine SHARED)
+# (Android: a static library, inside the player's libCatRuntime.so, the app NativeActivity loads.)
+if(ANDROID)
+  add_library(CatEngine STATIC)
+else()
+  add_library(CatEngine SHARED)
+endif()
 
 # The engine's version, and the APIs it lists: from Features.yaml (what CatHub reads). The APIs
 # there must say what the headers do.
@@ -487,6 +492,23 @@ src
 target_link_libraries(CatEngine PRIVATE
 $<LINK_LIBRARY:WHOLE_ARCHIVE,ImGui>
 )
+if(ANDROID)
+# Android: GLFW is Platform/Android's (the calls the engine and ImGui make, on NativeActivity);
+# Vulkan only (OpenGL compiles, but there's no desktop GL to run it on); no file dialogs, and no
+# shader compiler (a game's shaders are compiled when it's built). yaml-cpp and Capybara are built
+# here, Capybara with the libffi build-android.sh makes.
+target_sources(CatEngine PRIVATE
+src/CatEngine/Platform/Android/AndroidGLFW.cpp
+src/CatEngine/Platform/Android/AndroidApp.cpp
+${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c
+)
+target_include_directories(CatEngine PUBLIC ${ANDROID_NDK}/sources/android/native_app_glue)
+set_source_files_properties(${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c
+                            PROPERTIES SKIP_PRECOMPILE_HEADERS ON) # (C: the engine's header is C++)
+target_link_libraries(CatEngine PUBLIC yaml-cpp Capybara CatPhysicsAPI)
+target_link_libraries(CatEngine PRIVATE Glad vulkan android log)
+target_compile_definitions(CatEngine PUBLIC CE_NO_SHADERC CE_NO_FILE_DIALOGS)
+else()
 target_link_libraries(CatEngine PUBLIC
 yaml-cpp # (the system's shared library: one copy for everyone)
 ffi      # (Capybara's headers call it inline: whoever includes them needs it)
@@ -501,6 +523,7 @@ vulkan
 shaderc_shared
 Capybara
 )
+endif()
 
 target_compile_definitions(CatEngine PUBLIC
 GLFW_INCLUDE_NONE
@@ -523,7 +546,7 @@ CE_RELEASE
 )
 
 endif()
-if (UNIX AND NOT APPLE)
+if (UNIX AND NOT APPLE AND NOT ANDROID)
 
 target_link_libraries(CatEngine PRIVATE
 X11

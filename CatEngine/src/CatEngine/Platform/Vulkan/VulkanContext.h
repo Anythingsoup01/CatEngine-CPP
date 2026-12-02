@@ -55,6 +55,10 @@ public:
   // Whether this machine can run the Vulkan renderer (a Vulkan 1.3 GPU), checked without a window.
   static bool IsSupported(std::string *why = nullptr);
 
+  // The window's surface was replaced (Android takes it away while the app is in the
+  // background, and gives a new one back): a new surface and swapchain before the next frame.
+  void OnWindowSurfaceReplaced() { m_SurfaceReplaced = true; }
+
   // ---- GraphicsContext ----
   void MakeContextCurrent(GLFWwindow *window) override;
   void Init() override;
@@ -186,6 +190,7 @@ private:
   static VulkanContext *s_Instance;
 
   GLFWwindow *m_Window = nullptr;
+  bool m_SurfaceReplaced = false;
   VkInstance m_Instance = VK_NULL_HANDLE;
   VkDebugUtilsMessengerEXT m_Messenger = VK_NULL_HANDLE;
   VkSurfaceKHR m_Surface = VK_NULL_HANDLE;

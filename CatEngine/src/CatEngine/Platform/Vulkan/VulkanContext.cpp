@@ -361,7 +361,20 @@ void VulkanContext::CreateSwapchain() {
   info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
   info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   info.preTransform = caps.currentTransform;
+#ifdef CE_PLATFORM_ANDROID
+  // Unrotated: the compositor turns it to the screen (the game draws as if the screen were
+  // never turned).
+  if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+    info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+#endif
+  // Opaque where the platform offers it (Android's often offer only "inherit").
   info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+  for (VkCompositeAlphaFlagBitsKHR alpha : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                                            VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+    if (caps.supportedCompositeAlpha & alpha) {
+      info.compositeAlpha = alpha;
+      break;
+    }
   info.presentMode = mode;
   info.clipped = VK_TRUE;
   info.oldSwapchain = m_Swapchain;
@@ -1210,6 +1223,17 @@ void VulkanContext::CheckSwapchainSize() {
 bool VulkanContext::AcquireImage() {
   if (m_ImageAcquired)
     return true;
+  // A new window (Android, back from the background): everything on the old one goes.
+  if (m_SurfaceReplaced) {
+    m_SurfaceReplaced = false;
+    Flush(true);
+    vkDeviceWaitIdle(m_Device);
+    DestroySwapchain();
+    vkDestroySurfaceKHR(m_Instance, m_Surface, nullptr);
+    m_Surface = VK_NULL_HANDLE;
+    CE_VK_CHECK(glfwCreateWindowSurface(m_Instance, m_Window, nullptr, &m_Surface));
+    m_SwapchainDirty = true;
+  }
   // The window's size changed (or the swapchain went out of date): a new swapchain.
   CheckSwapchainSize();
   if (m_SwapchainDirty || !m_Swapchain) {

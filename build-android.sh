@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------------------------
+# Builds CatEngine's player for Android: build-android/<abi>/, what CatBuild-Android packs into
+# a game's APK (CatRuntime/libCatRuntime.so: the engine and the player; Physics/: the physics
+# engines). CatHub runs it when an engine is installed with the Android build platform.
+#
+#   ./build-android.sh                    every ABI (arm64-v8a, x86_64)
+#   ./build-android.sh arm64-v8a          one
+#
+# It needs the Android NDK, found like CatBuild-Android finds it: $ANDROID_NDK_HOME,
+# $ANDROID_NDK_ROOT, else the newest in <SDK>/ndk ($ANDROID_HOME, $ANDROID_SDK_ROOT, ~/Android/Sdk).
+# What the NDK hasn't (libffi) it downloads and builds once, into build-android/<abi>/deps.
+#
+# Options (or the environment variables after them):
+#   --debug         a debug build (default: release)
+#   --jobs N        parallel build jobs (default: 75% of the cores)       JOBS
+#   --clean         start each ABI's build over
+# ---------------------------------------------------------------------------------------------
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD_TYPE="Release"
+CORES="$(nproc 2>/dev/null || echo 4)"
+JOBS="${JOBS:-$(( CORES * 3 / 4 > 0 ? CORES * 3 / 4 : 1 ))}"
+CLEAN=0
+ABIS=()
+MIN_SDK=29 # Android 10 (CatBuild-Android's minimum)
+FFI_VERSION=3.4.6
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    arm64-v8a|x86_64) ABIS+=("$1") ;;
+    --debug) BUILD_TYPE="Debug" ;;
+    --jobs) JOBS="$2"; shift ;;
+    --clean) CLEAN=1 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+[[ ${#ABIS[@]} -gt 0 ]] || ABIS=(arm64-v8a x86_64)
+
+say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
+
+# ---- The NDK ----
+find_ndk() {
+  for dir in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}"; do
+    [[ -n "$dir" && -f "$dir/build/cmake/android.toolchain.cmake" ]] && { echo "$dir"; return; }
+  done
+  for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk"; do
+    [[ -n "$sdk" && -d "$sdk/ndk" ]] || continue
+    local newest
+    newest="$(ls -1 "$sdk/ndk" | sort -V | tail -n1)"
+    [[ -n "$newest" && -f "$sdk/ndk/$newest/build/cmake/android.toolchain.cmake" ]] && { echo "$sdk/ndk/$newest"; return; }
+  done
+}
+NDK="$(find_ndk)"
+[[ -n "$NDK" ]] || fail "No Android NDK: install one with Android Studio's SDK Manager (SDK Tools > NDK), or set ANDROID_NDK_HOME"
+case "$(uname -s)" in
+  Linux) HOST_TAG=linux-x86_64 ;;
+  Darwin) HOST_TAG=darwin-x86_64 ;;
+  *) HOST_TAG=windows-x86_64 ;;
+esac
+TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG"
+command -v cmake >/dev/null || fail "cmake isn't installed"
+say "NDK: $NDK"
+
+triple() { case "$1" in arm64-v8a) echo aarch64-linux-android ;; x86_64) echo x86_64-linux-android ;; esac; }
+
+# ---- libffi (Capybara's: scripts' methods are called through it) ----
+build_ffi() {
+  local abi="$1" prefix="$2" host
+  host="$(triple "$abi")"
+  [[ -f "$prefix/lib/libffi.a" ]] && return
+  say "libffi $FFI_VERSION for $abi"
+  local src="$ROOT/build-android/.sources/libffi-$FFI_VERSION"
+  if [[ ! -d "$src" ]]; then
+    mkdir -p "$ROOT/build-android/.sources"
+    local tarball="$ROOT/build-android/.sources/libffi-$FFI_VERSION.tar.gz"
+    curl -fsSL -o "$tarball" "https://github.com/libffi/libffi/releases/download/v$FFI_VERSION/libffi-$FFI_VERSION.tar.gz" ||
+      fail "Couldn't download libffi"
+    tar -xzf "$tarball" -C "$ROOT/build-android/.sources"
+  fi
+  local work="$ROOT/build-android/$abi/libffi-build"
+  rm -rf "$work" && mkdir -p "$work"
+  (
+    cd "$work"
+    CC="$TOOLCHAIN/bin/$host$MIN_SDK-clang" CXX="$TOOLCHAIN/bin/$host$MIN_SDK-clang++" \
+      AR="$TOOLCHAIN/bin/llvm-ar" RANLIB="$TOOLCHAIN/bin/llvm-ranlib" STRIP="$TOOLCHAIN/bin/llvm-strip" \
+      CFLAGS="-fPIC -O2" \
+      "$src/configure" --host="$host" --prefix="$prefix" --enable-static --disable-shared \
+      --disable-docs --disable-multi-os-directory >configure.log 2>&1 || { tail -20 configure.log; exit 1; }
+    make -j"$JOBS" >make.log 2>&1 || { tail -30 make.log; exit 1; }
+    make install >>make.log 2>&1
+  ) || fail "libffi didn't build for $abi"
+  rm -rf "$work"
+}
+
+# ---- The engine ----
+for abi in "${ABIS[@]}"; do
+  out="$ROOT/build-android/$abi"
+  [[ $CLEAN -eq 1 ]] && rm -rf "$out"
+  mkdir -p "$out"
+  build_ffi "$abi" "$out/deps"
+  say "CatEngine for Android $abi ($BUILD_TYPE)"
+  cmake -S "$ROOT" -B "$out" \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$MIN_SDK" -DANDROID_STL=c++_shared \
+    -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCAPYBARA_FFI_DIR="$out/deps" \
+    -DCATPHYSICS_BUILD_TESTS=OFF >/dev/null
+  cmake --build "$out" --target CatRuntime -j"$JOBS"
+  say "Built: $out/CatRuntime/libCatRuntime.so"
+done

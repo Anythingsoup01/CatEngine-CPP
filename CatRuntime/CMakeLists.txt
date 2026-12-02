@@ -1,5 +1,12 @@
 # CatRuntime: plays a project as a game (no editor), from its start scene.
-add_executable(CatRuntime)
+# (Android: libCatRuntime.so, the app: NativeActivity loads it and calls ANativeActivity_onCreate,
+# from the engine's android_native_app_glue.)
+if(ANDROID)
+  add_library(CatRuntime SHARED)
+  target_link_options(CatRuntime PRIVATE -u ANativeActivity_onCreate)
+else()
+  add_executable(CatRuntime)
+endif()
 
 set_property(TARGET CatRuntime PROPERTY CXX_STANDARD 20)
 target_sources(CatRuntime PRIVATE

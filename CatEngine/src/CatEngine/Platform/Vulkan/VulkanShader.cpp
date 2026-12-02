@@ -4,7 +4,9 @@
 
 #include "VulkanContext.h"
 
+#ifndef CE_NO_SHADERC
 #include <shaderc/shaderc.hpp>
+#endif
 
 namespace CatEngine {
 
@@ -80,6 +82,15 @@ VulkanShader::~VulkanShader() {
 
 void VulkanShader::Build(const std::string &vertexSource, const std::string &fragmentSource) {
   CE_PROFILE_FUNCTION();
+#ifdef CE_NO_SHADERC
+  // No shader compiler here (Android): only what the game's build compiled.
+  std::vector<uint32_t> spirv[2];
+  const std::string *sources[2] = {&vertexSource, &fragmentSource};
+  for (int s = 0; s < 2; ++s)
+    if (!FindPrecompiled(s == 0 ? 'v' : 'f', *sources[s], spirv[s]))
+      m_Log += std::string("the ") + (s == 0 ? "vertex" : "fragment") +
+               " stage wasn't compiled when the game was built (this platform has no shader compiler)\n";
+#else
   shaderc::Compiler compiler;
   shaderc::CompileOptions options;
   options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
@@ -104,6 +115,7 @@ void VulkanShader::Build(const std::string &vertexSource, const std::string &fra
     }
     spirv[s].assign(result.cbegin(), result.cend());
   }
+#endif
   if (spirv[0].empty() || spirv[1].empty())
     return;
   m_Vertex = CreateModule(spirv[0]);
