@@ -21,8 +21,10 @@ struct Graphics {
   static GraphicsAPI GetAPI() { return (GraphicsAPI)Graphics_GetAPI(); }
   // False when the engine isn't running on Vulkan.
   static bool GetVulkanHandles(VulkanHandles &out) { return Graphics_GetVulkanHandles(&out); }
-  // Runs the GPU work recorded so far and waits for it. Call it before giving back or destroying
-  // images the engine has been copying into (CopyToVulkanImage): an XR session ending, say.
+  // Runs the GPU work recorded so far and waits until the GPU is idle: that work, and whatever
+  // else was submitted on the engine's device (an XR runtime's own frames). Call it before giving
+  // back or destroying images the engine has been copying into (CopyToVulkanImage), or before
+  // destroying an XR session, whose runtime frees what its last frames still use.
   static void Finish() { Graphics_Finish(); }
 };
 

@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "EventSystem.h"
 
+#include "CatEngine/Core/Input.h"
 #include "CatEngine/Scene/Components/Components.h" // IWYU pragma: keep
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scene/Scene.h"
@@ -38,6 +39,9 @@ void EventSystem::Reset() {
   m_OpenDropdown = 0;
   m_DropdownHover = -1;
   m_DropdownPressItem = -2;
+  m_EditingInput = 0;
+  m_EditStartText.clear();
+  m_EditChanged = false;
   m_HoverChain.clear();
   m_PressChain.clear();
   m_Btn = {};
@@ -57,7 +61,8 @@ bool EventSystem::IsRaycastTarget(Entity e) {
   if (e.HasComponent<PanelComponent>() && e.GetComponent<PanelComponent>().RaycastTarget) return true;
   if (e.HasComponent<ButtonVisualComponent>() && e.GetComponent<ButtonVisualComponent>().RaycastTarget) return true;
   if (e.HasComponent<TextComponent>() && e.GetComponent<TextComponent>().RaycastTarget) return true;
-  if (e.HasComponent<SliderComponent>() || e.HasComponent<DropdownComponent>()) return true; // the whole control is clickable
+  if (e.HasComponent<SliderComponent>() || e.HasComponent<DropdownComponent>() || e.HasComponent<InputTextComponent>())
+    return true; // the whole control is clickable
   return ScriptEngine::GetMutable().HasUIHandler(e, kAllBits); // invisible hit zone
 }
 
@@ -351,6 +356,51 @@ bool EventSystem::HandleBuiltin(Entity e, const UIEvent &ev) {
       default: break;
     }
   }
+  if (e.HasComponent<InputTextComponent>()) {
+    const UUID id = e.GetUUID();
+    auto caretToPointer = [&](bool extend) {
+      auto &it = e.GetComponent<InputTextComponent>();
+      const int at = m_Context->GetInputTextIndexAt(id, PointerFor(id));
+      if (at < 0)
+        return;
+      it.Caret = at;
+      if (!extend)
+        it.Anchor = at;
+      m_EditTime = m_Time;
+    };
+    switch (ev.Type) {
+      case UIEventType::PointerDown:
+        if (ev.Button == 0) {
+          const bool focusing = m_EditingInput != id;
+          const bool selectAll = focusing && e.GetComponent<InputTextComponent>().SelectAllOnFocus;
+          BeginInputEdit(id, selectAll);
+          if (!selectAll && m_EditingInput == id)
+            caretToPointer(!focusing && Input::IsModifierDown(KeyMod::Shift));
+        }
+        return false;
+      case UIEventType::Drag:
+        if (ev.Button == 0 && m_EditingInput == id)
+          caretToPointer(true);
+        return false;
+      case UIEventType::PointerClick:
+        if (ev.Button == 0 && ev.ClickCount >= 2 && m_EditingInput == id) { // double click: all of it
+          auto &it = e.GetComponent<InputTextComponent>();
+          it.Anchor = 0;
+          it.Caret = (int32_t)it.Text.size();
+        }
+        return false;
+      case UIEventType::Submit: // (selected with the keyboard, not typing yet)
+        BeginInputEdit(id, true);
+        return true;
+      case UIEventType::Move:
+        return m_EditingInput == id;
+      case UIEventType::Deselect:
+        if (m_EditingInput == id)
+          EndInputEdit(false);
+        return false;
+      default: break;
+    }
+  }
   if (e.HasComponent<DropdownComponent>()) {
     switch (ev.Type) {
       case UIEventType::PointerClick:
@@ -385,6 +435,229 @@ bool EventSystem::HandleBuiltin(Entity e, const UIEvent &ev) {
     }
   }
   return false;
+}
+
+// ---------------------------------------------------------------- input text
+
+void EventSystem::BeginInputEdit(UUID id, bool selectAll) {
+  CE_PROFILE_FUNCTION();
+  if (m_EditingInput == id || !m_Context || !m_Context->IsRunning())
+    return;
+  Entity e = id ? m_Context->GetEntityByUUID(id) : Entity{};
+  if (!e || !e.HasComponent<InputTextComponent>() || !m_Context->FindUIDrawItem(id) || !CanInteract(e))
+    return;
+  EndInputEdit(false);
+  m_EditingInput = id;
+  auto &it = e.GetComponent<InputTextComponent>();
+  m_EditStartText = it.Text;
+  m_EditChanged = false;
+  m_EditTime = m_Time;
+  it.Caret = (int32_t)it.Text.size();
+  it.Anchor = selectAll ? 0 : it.Caret;
+  if (e.HasComponent<SelectableComponent>() && m_Selected != id)
+    SetSelected(id);
+}
+
+void EventSystem::EndInputEdit(bool submit, bool cancel) {
+  CE_PROFILE_FUNCTION();
+  const UUID id = std::exchange(m_EditingInput, UUID(0));
+  Entity e = id && m_Context ? m_Context->GetEntityByUUID(id) : Entity{};
+  if (!e || !e.HasComponent<InputTextComponent>())
+    return;
+  {
+    auto &it = e.GetComponent<InputTextComponent>();
+    it.Anchor = it.Caret;
+    if (cancel && it.Text != m_EditStartText) {
+      it.Text = m_EditStartText;
+      it.Caret = it.Anchor = (int32_t)it.Text.size();
+      // Listeners that saw the edits as they were typed see it go back.
+      if (it.UpdateOn == UIInputTextUpdate::OnEdit)
+        InvokeInputEvent(e, UIInputTextEvent::OnValueChanged);
+      m_EditChanged = false;
+    }
+  }
+  if (!m_Context->GetEntityByUUID(id))
+    return;
+  if (submit) {
+    if (m_EditChanged && e.GetComponent<InputTextComponent>().UpdateOn == UIInputTextUpdate::OnReturn)
+      InvokeInputEvent(e, UIInputTextEvent::OnValueChanged);
+    if (m_Context->GetEntityByUUID(id))
+      InvokeInputEvent(e, UIInputTextEvent::OnSubmit);
+  }
+  m_EditChanged = false;
+  if (m_Context->GetEntityByUUID(id))
+    InvokeInputEvent(e, UIInputTextEvent::OnEndEdit);
+}
+
+void EventSystem::InvokeInputEvent(Entity e, UIInputTextEvent which) {
+  CE_PROFILE_FUNCTION();
+  if (!e || !e.HasComponent<InputTextComponent>())
+    return;
+  const auto &it = e.GetComponent<InputTextComponent>();
+  UIArgument value;
+  value.Type = UIArgType::String;
+  value.String = it.Text;
+  const UIEventList list = it.Events[(size_t)which]; // (a call may change the component)
+  UIEvents::Invoke(e, list, &value);
+}
+
+void EventSystem::InputTextChanged(Entity e) {
+  CE_PROFILE_FUNCTION();
+  m_EditChanged = true;
+  if (e.GetComponent<InputTextComponent>().UpdateOn == UIInputTextUpdate::OnEdit) {
+    m_EditChanged = false;
+    InvokeInputEvent(e, UIInputTextEvent::OnValueChanged);
+  }
+}
+
+static int PrevCharacter(const std::string &t, int i) {
+  if (i <= 0)
+    return 0;
+  --i;
+  while (i > 0 && ((unsigned char)t[i] & 0xC0) == 0x80)
+    --i;
+  return i;
+}
+
+static int NextCharacter(const std::string &t, int i) {
+  if (i >= (int)t.size())
+    return (int)t.size();
+  ++i;
+  while (i < (int)t.size() && ((unsigned char)t[i] & 0xC0) == 0x80)
+    ++i;
+  return i;
+}
+
+// Ctrl+arrows: to the start of the word before / the end of the word after.
+static int WordBoundary(const std::string &t, int i, bool forward) {
+  auto space = [&](int k) { return std::isspace((unsigned char)t[k]) || std::ispunct((unsigned char)t[k]); };
+  if (forward) {
+    while (i < (int)t.size() && space(i)) ++i;
+    while (i < (int)t.size() && !space(i)) i = NextCharacter(t, i);
+    return i;
+  }
+  while (i > 0 && space(i - 1)) --i;
+  while (i > 0 && !space(i - 1)) i = PrevCharacter(t, i);
+  return i;
+}
+
+static size_t CountCharacters(const std::string &t) {
+  size_t n = 0;
+  for (unsigned char c : t)
+    n += (c & 0xC0) != 0x80;
+  return n;
+}
+
+void EventSystem::ProcessInputTyping() {
+  CE_PROFILE_FUNCTION();
+  const UUID id = m_EditingInput;
+  Entity e = m_Context->GetEntityByUUID(id);
+  if (!e || !e.HasComponent<InputTextComponent>()) {
+    m_EditingInput = 0;
+    return;
+  }
+  Input::CaptureKeyboard(); // (the editor's shortcuts leave its keys alone)
+
+  auto &it = e.GetComponent<InputTextComponent>();
+  std::string &t = it.Text;
+  it.Caret = std::clamp(it.Caret, 0, (int32_t)t.size());
+  it.Anchor = std::clamp(it.Anchor, 0, (int32_t)t.size());
+  const bool ctrl = Input::IsModifierDown(KeyMod::Ctrl) || Input::IsModifierDown(KeyMod::Super);
+  const bool shift = Input::IsModifierDown(KeyMod::Shift);
+  bool changed = false, moved = false;
+
+  auto selection = [&] { return std::pair<int, int>(std::min(it.Caret, it.Anchor), std::max(it.Caret, it.Anchor)); };
+  auto eraseSelection = [&] {
+    const auto [lo, hi] = selection();
+    if (lo == hi)
+      return false;
+    t.erase(lo, hi - lo);
+    it.Caret = it.Anchor = lo;
+    changed = true;
+    return true;
+  };
+  auto insert = [&](std::string text) {
+    std::erase_if(text, [](char c) { return c == '\n' || c == '\r' || c == '\t'; }); // (one line)
+    eraseSelection();
+    if (it.CharacterLimit > 0) {
+      const size_t room = (size_t)std::max<int64_t>(0, (int64_t)it.CharacterLimit - (int64_t)CountCharacters(t));
+      size_t keep = 0, chars = 0;
+      while (keep < text.size() && chars < room) {
+        keep = (size_t)NextCharacter(text, (int)keep);
+        ++chars;
+      }
+      text.resize(keep);
+    }
+    if (text.empty())
+      return;
+    t.insert((size_t)it.Caret, text);
+    it.Caret += (int32_t)text.size();
+    it.Anchor = it.Caret;
+    changed = true;
+  };
+  auto moveTo = [&](int to) {
+    it.Caret = to;
+    if (!shift)
+      it.Anchor = to;
+    moved = true;
+  };
+
+  // (Ctrl+Alt is AltGr on some layouts: it types)
+  if (const std::string &typed = Input::GetTypedText(); !typed.empty() && (!ctrl || Input::IsModifierDown(KeyMod::Alt)))
+    insert(typed);
+
+  if (Input::WasKeyTyped(KeyCode::Backspace) && !eraseSelection() && it.Caret > 0) {
+    const int from = ctrl ? WordBoundary(t, it.Caret, false) : PrevCharacter(t, it.Caret);
+    t.erase(from, it.Caret - from);
+    it.Caret = it.Anchor = from;
+    changed = true;
+  }
+  if (Input::WasKeyTyped(KeyCode::Delete) && !eraseSelection() && it.Caret < (int)t.size()) {
+    const int to = ctrl ? WordBoundary(t, it.Caret, true) : NextCharacter(t, it.Caret);
+    t.erase(it.Caret, to - it.Caret);
+    changed = true;
+  }
+  if (Input::WasKeyTyped(KeyCode::Left)) {
+    const auto [lo, hi] = selection();
+    if (lo != hi && !shift) moveTo(lo);
+    else moveTo(ctrl ? WordBoundary(t, it.Caret, false) : PrevCharacter(t, it.Caret));
+  }
+  if (Input::WasKeyTyped(KeyCode::Right)) {
+    const auto [lo, hi] = selection();
+    if (lo != hi && !shift) moveTo(hi);
+    else moveTo(ctrl ? WordBoundary(t, it.Caret, true) : NextCharacter(t, it.Caret));
+  }
+  if (Input::WasKeyTyped(KeyCode::Home) || Input::WasKeyTyped(KeyCode::Up))
+    moveTo(0);
+  if (Input::WasKeyTyped(KeyCode::End) || Input::WasKeyTyped(KeyCode::Down))
+    moveTo((int)t.size());
+  if (ctrl && Input::WasKeyTyped(KeyCode::A)) {
+    it.Anchor = 0;
+    it.Caret = (int32_t)t.size();
+    moved = true;
+  }
+  if (ctrl && (Input::WasKeyTyped(KeyCode::C) || Input::WasKeyTyped(KeyCode::X))) {
+    const auto [lo, hi] = selection();
+    if (lo != hi) {
+      Input::SetClipboardText(t.substr(lo, hi - lo));
+      if (Input::WasKeyTyped(KeyCode::X))
+        eraseSelection();
+    }
+  }
+  if (ctrl && Input::WasKeyTyped(KeyCode::V))
+    insert(Input::GetClipboardText());
+
+  if (changed || moved)
+    m_EditTime = m_Time; // (the caret shows while it moves)
+  if (changed)
+    InputTextChanged(e);
+  if (m_EditingInput != id)
+    return; // (a call ended it)
+
+  if (Input::WasKeyTyped(KeyCode::Enter) || Input::WasKeyTyped(KeyCode::KPEnter))
+    EndInputEdit(true);
+  else if (Input::WasKeyTyped(KeyCode::Escape))
+    EndInputEdit(false, true);
 }
 
 // While a dropdown is open it is modal, like Unity's blocker: a press in its list picks an
@@ -558,6 +831,11 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
     f.Move = UINavDirection::None;
     f.Submit = f.Cancel = f.TabNext = f.TabPrev = false;
   }
+  // Typing into an Input Text: its arrows, Return and Escape are its own (Tab still moves on).
+  if (m_EditingInput != 0) {
+    f.Move = UINavDirection::None;
+    f.Submit = f.Cancel = false;
+  }
 
   Validate();
 
@@ -599,6 +877,8 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
     ScrollWheel(f.Scroll);
   }
 
+  if (m_EditingInput != 0)
+    ProcessInputTyping();
   ProcessNavigation(f);
 }
 
@@ -612,6 +892,14 @@ void EventSystem::Validate() {
     Entity d = m_Context->GetEntityByUUID(m_OpenDropdown);
     if (!d || !d.HasComponent<DropdownComponent>() || !m_Context->FindUIDrawItem(m_OpenDropdown) || !CanInteract(d))
       CloseDropdown();
+  }
+
+  if (m_EditingInput != 0) {
+    Entity in = m_Context->GetEntityByUUID(m_EditingInput);
+    if (!in || !in.HasComponent<InputTextComponent>())
+      m_EditingInput = 0;
+    else if (!m_Context->FindUIDrawItem(m_EditingInput) || !CanInteract(in))
+      EndInputEdit(false);
   }
 
   if (m_Selected != 0) {
@@ -663,11 +951,17 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
   if (pressedNow) {
     // A press that starts outside the game view is never ours, even if it drags in.
     s.Ignored = !inside;
-    if (s.Ignored)
+    if (s.Ignored) {
+      if (b == 0)
+        EndInputEdit(false); // (clicked away from the game)
       return;
+    }
 
-    if (b == 0)
+    if (b == 0) {
       BuildChain(m_RawHit, m_PressChain);
+      if (m_EditingInput != 0 && !Has(m_PressChain, m_EditingInput))
+        EndInputEdit(false); // a press anywhere else ends typing
+    }
 
     s.PressTarget = FindHandler(m_RawHit, Bit(UIEventType::PointerDown) | Bit(UIEventType::PointerUp));
     s.ClickTarget = FindHandler(m_RawHit, Bit(UIEventType::PointerClick));
@@ -692,7 +986,9 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
 
     // Sliders follow the pointer straight away instead of waiting out the drag threshold.
     Entity dragEntity = s.DragTarget ? m_Context->GetEntityByUUID(s.DragTarget) : Entity{};
-    const float threshold = (dragEntity && dragEntity.HasComponent<SliderComponent>()) ? 0.0f : m_Settings.DragThreshold;
+    const float threshold = (dragEntity && (dragEntity.HasComponent<SliderComponent>() ||
+                                            dragEntity.HasComponent<InputTextComponent>()))
+                                ? 0.0f : m_Settings.DragThreshold;
     if (!s.Dragging && s.DragTarget != 0 && glm::distance(pos, s.PressPos) > threshold) {
       s.Dragging = true;
       Send(UIEventType::BeginDrag, s.DragTarget, b);
@@ -818,6 +1114,8 @@ bool EventSystem::HandlesEvent(Entity e, uint32_t eventBits) {
   if (e.HasComponent<SliderComponent>() && (eventBits & (kSelectableBits | kDragBits)))
     return true;
   if (e.HasComponent<DropdownComponent>() && (eventBits & kSelectableBits))
+    return true;
+  if (e.HasComponent<InputTextComponent>() && (eventBits & (kSelectableBits | kDragBits)))
     return true;
   if (e.HasComponent<ButtonVisualComponent>() && (eventBits & kSelectableBits))
     return true; // a button's own events need its pointer events even without a Selectable

@@ -222,6 +222,7 @@ private:
   void UpdateUIDrag();
   void EndUIDrag() { m_UIDrag = {}; }
   void UpdateUICursor(); // resize cursors over handles; call during the ImGui frame
+  void ApplyScriptCursor(); // the shape scripts asked for (Input::SetCursorShape), over the game
 
   void DrawUnsavedChangesPopup();
 

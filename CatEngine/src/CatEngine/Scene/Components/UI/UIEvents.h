@@ -33,6 +33,9 @@ struct UIPersistentCall {
   UICallKind Kind = UICallKind::SetProperty;
   std::string Member;       // empty = not configured yet
   UIArgument Argument;      // its Type follows the chosen property / method
+  // Given the event's own value instead of Argument (an Input Text's text), when the event has
+  // one of Argument's type.
+  bool Dynamic = false;
 };
 
 struct UIEventList {

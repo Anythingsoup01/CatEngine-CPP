@@ -259,6 +259,18 @@ void Editor_FieldSetting(int32_t kind, float a, float b, const char *text) {
   case 7: s->Hidden = true; break;
   case 8: s->DisplayName = Str(text); break;
   case 9: s->MaxLength = std::max((int)a, 0); break;
+  case 10: { // "A|B|C"
+    s->Options.clear();
+    const std::string list = Str(text);
+    for (size_t start = 0; start <= list.size();) {
+      size_t end = list.find('|', start);
+      if (end == std::string::npos)
+        end = list.size();
+      s->Options.push_back(list.substr(start, end - start));
+      start = end + 1;
+    }
+    break;
+  }
   default: break;
   }
 }

@@ -41,6 +41,7 @@ bool DrawPanelComponent(Entity selection);
 bool DrawTextComponent(Entity selection);
 bool DrawSliderComponent(Entity selection);
 bool DrawDropdownComponent(Entity selection);
+bool DrawInputTextComponent(Entity selection);
 bool DrawButtonComponent(Entity selection);
 bool DrawRectTransformComponent(Entity selection);
 bool DrawSelectableComponent(Entity selection);

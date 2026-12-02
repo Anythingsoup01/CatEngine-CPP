@@ -79,6 +79,78 @@ void SceneSerializer::SerializeEntityScriptVector(YAML::Emitter &out,
   }
 }
 
+// A control's persistent events, by name; only the ones with calls.
+template <size_t N>
+static void SerializeUIEvents(YAML::Emitter &out, const std::array<UIEventList, N> &events, const char *(*name)(size_t)) {
+  if (std::any_of(events.begin(), events.end(), [](const UIEventList &l) { return !l.Empty(); })) {
+    out << YAML::Key << "Events" << YAML::Value << YAML::BeginMap;
+    for (size_t i = 0; i < events.size(); ++i) {
+      if (events[i].Empty())
+        continue;
+      out << YAML::Key << name(i) << YAML::Value << YAML::BeginSeq;
+      for (const UIPersistentCall &call : events[i].Calls) {
+        out << YAML::BeginMap;
+        out << YAML::Key << "Enabled" << YAML::Value << call.Enabled;
+        out << YAML::Key << "Target" << YAML::Value << call.Target;
+        out << YAML::Key << "Kind" << YAML::Value << (call.Kind == UICallKind::CallScript ? "CallScript" : "SetProperty");
+        out << YAML::Key << "Member" << YAML::Value << call.Member;
+        if (call.Dynamic)
+          out << YAML::Key << "Dynamic" << YAML::Value << true;
+        const UIArgument &a = call.Argument;
+        out << YAML::Key << "ArgType" << YAML::Value << (int)a.Type;
+        switch (a.Type) {
+          case UIArgType::Bool:   out << YAML::Key << "Value" << YAML::Value << a.Bool; break;
+          case UIArgType::Int:    out << YAML::Key << "Value" << YAML::Value << a.Int; break;
+          case UIArgType::Float:  out << YAML::Key << "Value" << YAML::Value << a.Float; break;
+          case UIArgType::String: out << YAML::Key << "Value" << YAML::Value << a.String; break;
+          case UIArgType::Vec2: case UIArgType::Vec3: case UIArgType::Color:
+            out << YAML::Key << "Value" << YAML::Value << a.Vec; break;
+          default: break;
+        }
+        out << YAML::EndMap;
+      }
+      out << YAML::EndSeq;
+    }
+    out << YAML::EndMap;
+  }
+}
+
+template <size_t N>
+static void DeserializeUIEvents(const YAML::Node &node, std::array<UIEventList, N> &events, const char *(*name)(size_t)) {
+  for (auto &list : events)
+    list.Calls.clear();
+  if (node && node.IsMap()) {
+    for (size_t i = 0; i < events.size(); ++i) {
+      const YAML::Node calls = node[name(i)];
+      if (!calls || !calls.IsSequence())
+        continue;
+      for (const YAML::Node &entry : calls) {
+        UIPersistentCall call;
+        call.Enabled = entry["Enabled"].as<bool>(true);
+        call.Target = entry["Target"].as<AssetHandle>(AssetHandle(0));
+        call.Kind = entry["Kind"].as<std::string>("SetProperty") == "CallScript" ? UICallKind::CallScript
+                                                                                : UICallKind::SetProperty;
+        call.Member = entry["Member"].as<std::string>("");
+        call.Dynamic = entry["Dynamic"].as<bool>(false);
+        UIArgument &a = call.Argument;
+        a.Type = (UIArgType)std::clamp(entry["ArgType"].as<int>(0), 0, (int)UIArgType::Color);
+        if (const YAML::Node v = entry["Value"]) {
+          switch (a.Type) {
+            case UIArgType::Bool:   a.Bool = v.as<bool>(false); break;
+            case UIArgType::Int:    a.Int = v.as<int32_t>(0); break;
+            case UIArgType::Float:  a.Float = v.as<float>(0.0f); break;
+            case UIArgType::String: a.String = v.as<std::string>(""); break;
+            case UIArgType::Vec2: case UIArgType::Vec3: case UIArgType::Color:
+              a.Vec = v.as<glm::vec4>(glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)); break;
+            default: break;
+          }
+        }
+        events[i].Calls.push_back(std::move(call));
+      }
+    }
+  }
+}
+
 void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool includeChildren) {
   CE_PROFILE_FUNCTION();
 
@@ -363,6 +435,31 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::EndMap; // DropdownComponent
   }
 
+  if (entity.HasComponent<InputTextComponent>()) {
+    auto &it = entity.GetComponent<InputTextComponent>();
+    out << YAML::Key << "InputTextComponent";
+    out << YAML::BeginMap; // InputTextComponent
+
+    out << YAML::Key << "Text" << YAML::Value << it.Text;
+    out << YAML::Key << "Placeholder" << YAML::Value << it.Placeholder;
+    out << YAML::Key << "UpdateOn" << YAML::Value << (it.UpdateOn == UIInputTextUpdate::OnReturn ? "OnReturn" : "OnEdit");
+    out << YAML::Key << "CharacterLimit" << YAML::Value << it.CharacterLimit;
+    out << YAML::Key << "SelectAllOnFocus" << YAML::Value << it.SelectAllOnFocus;
+    out << YAML::Key << "Font" << YAML::Value << it.Font;
+    out << YAML::Key << "FontSize" << YAML::Value << it.FontSize;
+    out << YAML::Key << "Alignment" << YAML::Value << (int)it.Alignment;
+    out << YAML::Key << "TextColor" << YAML::Value << it.TextColor;
+    out << YAML::Key << "PlaceholderColor" << YAML::Value << it.PlaceholderColor;
+    out << YAML::Key << "CaretColor" << YAML::Value << it.CaretColor;
+    out << YAML::Key << "SelectionColor" << YAML::Value << it.SelectionColor;
+    out << YAML::Key << "Padding" << YAML::Value << it.Padding;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << it.PrefabDirty;
+    SerializeUIEvents(out, it.Events, [](size_t i) { return UIInputTextEventName((UIInputTextEvent)i); });
+
+    if (s_ClearEditFlags) it.EditDirty = false;
+    out << YAML::EndMap; // InputTextComponent
+  }
+
   if (entity.HasComponent<ButtonVisualComponent>()) {
     auto &bv = entity.GetComponent<ButtonVisualComponent>();
     out << YAML::Key << "ButtonVisualComponent";
@@ -376,35 +473,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "PrefabDirty" << YAML::Value << bv.PrefabDirty;
 
     if (s_ClearEditFlags) bv.EditDirty = false;
-    if (std::any_of(bv.Events.begin(), bv.Events.end(), [](const UIEventList &l) { return !l.Empty(); })) {
-      out << YAML::Key << "Events" << YAML::Value << YAML::BeginMap;
-      for (size_t i = 0; i < bv.Events.size(); ++i) {
-        if (bv.Events[i].Empty())
-          continue;
-        out << YAML::Key << UIButtonEventName((UIButtonEvent)i) << YAML::Value << YAML::BeginSeq;
-        for (const UIPersistentCall &call : bv.Events[i].Calls) {
-          out << YAML::BeginMap;
-          out << YAML::Key << "Enabled" << YAML::Value << call.Enabled;
-          out << YAML::Key << "Target" << YAML::Value << call.Target;
-          out << YAML::Key << "Kind" << YAML::Value << (call.Kind == UICallKind::CallScript ? "CallScript" : "SetProperty");
-          out << YAML::Key << "Member" << YAML::Value << call.Member;
-          const UIArgument &a = call.Argument;
-          out << YAML::Key << "ArgType" << YAML::Value << (int)a.Type;
-          switch (a.Type) {
-            case UIArgType::Bool:   out << YAML::Key << "Value" << YAML::Value << a.Bool; break;
-            case UIArgType::Int:    out << YAML::Key << "Value" << YAML::Value << a.Int; break;
-            case UIArgType::Float:  out << YAML::Key << "Value" << YAML::Value << a.Float; break;
-            case UIArgType::String: out << YAML::Key << "Value" << YAML::Value << a.String; break;
-            case UIArgType::Vec2: case UIArgType::Vec3: case UIArgType::Color:
-              out << YAML::Key << "Value" << YAML::Value << a.Vec; break;
-            default: break;
-          }
-          out << YAML::EndMap;
-        }
-        out << YAML::EndSeq;
-      }
-      out << YAML::EndMap;
-    }
+    SerializeUIEvents(out, bv.Events, [](size_t i) { return UIButtonEventName((UIButtonEvent)i); });
 
     out << YAML::EndMap; // ButtonVisualComponent
   }
@@ -1194,43 +1263,34 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     dc.PrefabDirty = dropdownComponent["PrefabDirty"].as<bool>(false);
   }
 
+  if (auto node = entity["InputTextComponent"]) {
+    auto &it = deserializedEntity.GetOrAddComponent<InputTextComponent>();
+    const InputTextComponent defaults;
+    it.Text = node["Text"].as<std::string>("");
+    it.Placeholder = node["Placeholder"].as<std::string>(defaults.Placeholder);
+    it.UpdateOn = node["UpdateOn"].as<std::string>("OnEdit") == "OnReturn" ? UIInputTextUpdate::OnReturn
+                                                                           : UIInputTextUpdate::OnEdit;
+    it.CharacterLimit = node["CharacterLimit"].as<int32_t>(0);
+    it.SelectAllOnFocus = node["SelectAllOnFocus"].as<bool>(false);
+    it.Font = node["Font"].as<AssetHandle>(AssetHandle(0));
+    it.FontSize = node["FontSize"].as<float>(defaults.FontSize);
+    it.Alignment = (TextAlignment)std::clamp(node["Alignment"].as<int>(0), 0, 2);
+    it.TextColor = node["TextColor"].as<glm::vec4>(defaults.TextColor);
+    it.PlaceholderColor = node["PlaceholderColor"].as<glm::vec4>(defaults.PlaceholderColor);
+    it.CaretColor = node["CaretColor"].as<glm::vec4>(defaults.CaretColor);
+    it.SelectionColor = node["SelectionColor"].as<glm::vec4>(defaults.SelectionColor);
+    it.Padding = node["Padding"].as<glm::vec2>(defaults.Padding);
+    it.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+    DeserializeUIEvents(node["Events"], it.Events, [](size_t i) { return UIInputTextEventName((UIInputTextEvent)i); });
+  }
+
   auto buttonVisualComponent = entity["ButtonVisualComponent"];
   if (buttonVisualComponent) {
     auto &bv = deserializedEntity.GetOrAddComponent<ButtonVisualComponent>();
     bv.NormalColor = buttonVisualComponent["NormalColor"].as<glm::vec4>(glm::vec4{1.0f});
     bv.Texture = buttonVisualComponent["Texture"].as<AssetHandle>(AssetHandle(0));
     bv.RaycastTarget = buttonVisualComponent["RaycastTarget"].as<bool>(true);
-    for (auto &list : bv.Events)
-      list.Calls.clear();
-    if (auto events = buttonVisualComponent["Events"]; events && events.IsMap()) {
-      for (size_t i = 0; i < bv.Events.size(); ++i) {
-        auto calls = events[UIButtonEventName((UIButtonEvent)i)];
-        if (!calls || !calls.IsSequence())
-          continue;
-        for (const auto &node : calls) {
-          UIPersistentCall call;
-          call.Enabled = node["Enabled"].as<bool>(true);
-          call.Target = node["Target"].as<AssetHandle>(AssetHandle(0));
-          call.Kind = node["Kind"].as<std::string>("SetProperty") == "CallScript" ? UICallKind::CallScript
-                                                                                  : UICallKind::SetProperty;
-          call.Member = node["Member"].as<std::string>("");
-          UIArgument &a = call.Argument;
-          a.Type = (UIArgType)std::clamp(node["ArgType"].as<int>(0), 0, (int)UIArgType::Color);
-          if (auto v = node["Value"]) {
-            switch (a.Type) {
-              case UIArgType::Bool:   a.Bool = v.as<bool>(false); break;
-              case UIArgType::Int:    a.Int = v.as<int32_t>(0); break;
-              case UIArgType::Float:  a.Float = v.as<float>(0.0f); break;
-              case UIArgType::String: a.String = v.as<std::string>(""); break;
-              case UIArgType::Vec2: case UIArgType::Vec3: case UIArgType::Color:
-                a.Vec = v.as<glm::vec4>(glm::vec4(0.0f, 0.0f, 0.0f, 1.0f)); break;
-              default: break;
-            }
-          }
-          bv.Events[i].Calls.push_back(std::move(call));
-        }
-      }
-    }
+    DeserializeUIEvents(buttonVisualComponent["Events"], bv.Events, [](size_t i) { return UIButtonEventName((UIButtonEvent)i); });
     bv.Atlas = buttonVisualComponent["Atlas"].as<AssetHandle>(AssetHandle(0));
     bv.AtlasRegion = buttonVisualComponent["AtlasRegion"].as<std::string>("");
     bv.PrefabDirty = buttonVisualComponent["PrefabDirty"].as<bool>(false);
@@ -1627,6 +1687,7 @@ bool SceneSerializer::Deserialize(const std::filesystem::path &filepath, Ref<Sce
   }
   LoadingScreen::Status("Linking the hierarchy");
   scene->RegisterParents();
+  scene->RefreshActiveStates();
   return true;
 }
 

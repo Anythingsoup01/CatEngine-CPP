@@ -31,6 +31,8 @@ CE_ADD_INTERNAL_CALL(Input_IsCursorVisible, bool);
 CE_ADD_INTERNAL_CALL(Input_GetTypedText, const char *);
 CE_ADD_INTERNAL_CALL(Input_WasKeyTyped, bool, CatEngine::KeyCode);
 CE_ADD_INTERNAL_CALL(Input_CaptureKeyboard, void);
+CE_ADD_INTERNAL_CALL(Input_GetMouseWheel, void, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(Input_SetCursorShape, void, int32_t);
 
 CE_ADD_INTERNAL_CALL(Object_HasComponent, bool, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_HasScript, bool, uint64_t, const char *);

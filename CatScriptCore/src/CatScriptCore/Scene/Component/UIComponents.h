@@ -20,6 +20,8 @@ enum class TextAlignment : int32_t { Left, Center, Right };
 enum class TextVerticalAlignment : int32_t { Top, Middle, Bottom };
 enum class SliderDirection : int32_t { LeftToRight, RightToLeft, BottomToTop, TopToBottom };
 enum class Transition : int32_t { None, ColorTint };
+// When an Input Text's OnValueChanged runs: as it's typed, or once Return is pressed.
+enum class InputTextUpdate : int32_t { OnEdit, OnReturn };
 
 // Enum names, for printing (see Core/Formatter.h).
 inline const char *ToString(AnchorPreset value) {
@@ -97,6 +99,15 @@ inline const char *ToString(TextVerticalAlignment value) {
     return "Middle";
   case TextVerticalAlignment::Bottom:
     return "Bottom";
+  }
+  return "?";
+}
+inline const char *ToString(InputTextUpdate value) {
+  switch (value) {
+  case InputTextUpdate::OnEdit:
+    return "OnEdit";
+  case InputTextUpdate::OnReturn:
+    return "OnReturn";
   }
   return "?";
 }
@@ -358,6 +369,59 @@ private:
   uint64_t m_EntityID = 0;
 };
 
+// A line of text the user types into (click it, type, Return). Its events (OnValueChanged,
+// OnSubmit, OnEndEdit) are set up in the inspector; a script can also poll it.
+struct InputText {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
+public:
+  InputText() = default;
+  InputText(uint64_t entityID) : m_EntityID(entityID) {}
+
+  StringProperty text() const { return {m_EntityID, InputText_GetText, InputText_SetText}; }
+  StringProperty placeholder() const { return {m_EntityID, InputText_GetPlaceholder, InputText_SetPlaceholder}; }
+  EnumProperty<InputTextUpdate> updateOn() const { return {m_EntityID, InputText_GetUpdateOn, InputText_SetUpdateOn}; }
+  Property<int32_t> characterLimit() const { return {m_EntityID, InputText_GetCharacterLimit, InputText_SetCharacterLimit}; }
+  Property<bool> selectAllOnFocus() const { return {m_EntityID, InputText_GetSelectAllOnFocus, InputText_SetSelectAllOnFocus}; }
+  Property<uint64_t> font() const { return {m_EntityID, InputText_GetFont, InputText_SetFont}; }
+  Property<float> fontSize() const { return {m_EntityID, InputText_GetFontSize, InputText_SetFontSize}; }
+  EnumProperty<TextAlignment> alignment() const { return {m_EntityID, InputText_GetAlignment, InputText_SetAlignment}; }
+  Property<Vector4> textColor() const { return {m_EntityID, InputText_GetTextColor, InputText_SetTextColor}; }
+  Property<Vector4> placeholderColor() const { return {m_EntityID, InputText_GetPlaceholderColor, InputText_SetPlaceholderColor}; }
+  Property<Vector4> caretColor() const { return {m_EntityID, InputText_GetCaretColor, InputText_SetCaretColor}; }
+  Property<Vector4> selectionColor() const { return {m_EntityID, InputText_GetSelectionColor, InputText_SetSelectionColor}; }
+  Property<Vector2> padding() const { return {m_EntityID, InputText_GetPadding, InputText_SetPadding}; }
+
+  // Being typed into now.
+  bool IsEditing() const { return InputText_IsEditing(m_EntityID); }
+  // Starts typing into it (selectAll: all of its text selected; otherwise the caret at the end).
+  void BeginEdit(bool selectAll = false) { InputText_BeginEdit(m_EntityID, selectAll); }
+  // Stops typing into it: submit runs OnSubmit, as Return does.
+  void EndEdit(bool submit = false) { InputText_EndEdit(m_EntityID, submit); }
+
+  static constexpr const char *TypeName = "InputText";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  // Every field as (name, value), for printing (see Core/Formatter.h).
+  template <typename F> void ForEachField(F &&field) const {
+    field("text", text());
+    field("placeholder", placeholder());
+    field("updateOn", updateOn());
+    field("characterLimit", characterLimit());
+    field("selectAllOnFocus", selectAllOnFocus());
+    field("font", font());
+    field("fontSize", fontSize());
+    field("alignment", alignment());
+    field("textColor", textColor());
+    field("placeholderColor", placeholderColor());
+    field("caretColor", caretColor());
+    field("selectionColor", selectionColor());
+    field("padding", padding());
+  }
+
+private:
+  uint64_t m_EntityID = 0;
+};
+
 // A button that opens a list of options to pick from.
 struct Dropdown {
   // Whether it belongs to an object (one from a missing component or field is empty).
@@ -444,6 +508,11 @@ public:
   Selectable(uint64_t entityID) : m_EntityID(entityID) {}
 
   Property<bool> interactable() const { return {m_EntityID, Selectable_GetInteractable, Selectable_SetInteractable}; }
+
+  // The pointer is over it (or something inside it), it's held down on it, it's the selected one.
+  bool IsHovered() const { return Selectable_IsHovered(m_EntityID); }
+  bool IsPressed() const { return Selectable_IsPressed(m_EntityID); }
+  bool IsSelected() const { return Selectable_IsSelected(m_EntityID); }
   Property<bool> navigable() const { return {m_EntityID, Selectable_GetNavigable, Selectable_SetNavigable}; }
   Property<bool> draggable() const { return {m_EntityID, Selectable_GetDraggable, Selectable_SetDraggable}; }
   EnumProperty<Transition> transition() const { return {m_EntityID, Selectable_GetTransition, Selectable_SetTransition}; }

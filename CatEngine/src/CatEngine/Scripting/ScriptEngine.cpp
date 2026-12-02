@@ -500,8 +500,10 @@ bool ScriptEngine::InvokeUICall(Entity e, const std::string &className, const st
                                 const UIArgument &arg) {
   CE_PROFILE_FUNCTION();
   Ref<ScriptInstance> s = FindScript(e, className);
-  if (!s || !s->HasMethod(method))
+  if (!s || !s->HasMethod(method)) {
+    CE_API_WARN("UI event: '{}' has no {} script with a method {}; call skipped", e.GetName(), className, method);
     return false;
+  }
 
   // The saved call must still match the method's real signature; calling with the wrong
   // argument shape would be undefined behaviour.
@@ -779,6 +781,9 @@ void ScriptEngine::OnUpdateEntity(Entity e, float ts) {
       continue;
     auto &instances = s_ScriptData->EntityInstances;
     if (instances.find(entityUUID) == instances.end()) {
+      // (destroyed: its scripts went first, the object itself goes at the end of the frame)
+      if (s_ScriptData->SceneContext && s_ScriptData->SceneContext->IsBeingDeleted(entityUUID))
+        break;
       ScriptConsole::Write(ScriptConsole::Level::Critical, "Failed to find script instance " + std::to_string(entityUUID));
       CE_API_ERROR("Could not find script instance {}", (uint64_t)entityUUID);
       continue;
@@ -801,6 +806,9 @@ void ScriptEngine::OnFixedUpdateEntity(Entity e, float ts) {
       continue;
     auto &instances = s_ScriptData->EntityInstances;
     if (instances.find(entityUUID) == instances.end()) {
+      // (destroyed: its scripts went first, the object itself goes at the end of the frame)
+      if (s_ScriptData->SceneContext && s_ScriptData->SceneContext->IsBeingDeleted(entityUUID))
+        break;
       ScriptConsole::Write(ScriptConsole::Level::Critical, "Failed to find script instance " + std::to_string(entityUUID));
       CE_API_ERROR("Could not find script instance {}", (uint64_t)entityUUID);
       continue;
@@ -829,9 +837,10 @@ void ScriptEngine::ExecuteCommandQueue() {
 
 void ScriptEngine::DeleteEntity(Entity entity) {
   CE_PROFILE_FUNCTION();
+  // By UUID, read now: the scene may destroy the entity itself before this runs.
+  const UUID id = entity.GetUUID();
   std::scoped_lock<std::mutex> lock(m_CommandQueueMutex);
-  m_CommandQueue.push_back([this, entity]() {
-    const UUID id = entity.GetUUID();
+  m_CommandQueue.push_back([this, id]() {
     auto it = s_ScriptData->EntityInstances.find(id);
     if (it != s_ScriptData->EntityInstances.end()) {
       ExternalRendering::FinishGPUWork(); // (as when play stops)
@@ -948,22 +957,27 @@ ScriptFieldMap &ScriptEngine::GetScriptFieldMap(UUID uuid) {
   CE_API_ASSERT(uuid, "Invalid Entity!");
   return s_ScriptData->EntityScriptFields[uuid];
 }
-void ScriptEngine::CopyScriptFields(Entity src, Entity dst) {
+void ScriptEngine::CopyScriptFields(Entity src, Entity dst, bool keepEdits) {
   CE_PROFILE_FUNCTION();
   if (!s_ScriptData->EntityScriptFields.contains(src.GetUUID())) {
     return;
   }
 
+  // The prefab's values win unless the instance's own script was edited (its PrefabDirty, not
+  // the prefab's), and they overwrite: an instance saved with no values (or stale ones) kept
+  // them for good with emplace.
+  const auto *dstScripts = dst.HasComponent<ScriptComponentContainer>()
+                               ? &dst.GetComponent<ScriptComponentContainer>().Scripts : nullptr;
   for (auto &[scriptID, scriptFields] : s_ScriptData->EntityScriptFields[src.GetUUID()]) {
     bool dirty = false;
-    for (auto &script : src.GetComponent<ScriptComponentContainer>().Scripts) {
-      if (script.ScriptID == scriptID && script.PrefabDirty) {
-        dirty = true;
-        break;
-      }
-    }
+    if (keepEdits && dstScripts)
+      for (auto &script : *dstScripts)
+        if (script.ScriptID == scriptID && script.PrefabDirty) {
+          dirty = true;
+          break;
+        }
     if (!dirty)
-      s_ScriptData->EntityScriptFields[dst.GetUUID()].emplace(scriptID, scriptFields);
+      s_ScriptData->EntityScriptFields[dst.GetUUID()][scriptID] = scriptFields;
   }
 }
 
@@ -1170,7 +1184,11 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
     scriptClass->Destroy(scratch);
   }
 
-  // 2. Clean up and synchronize entity field instances across all entities
+  // 2. Clean up and synchronize entity field instances across all entities. Not when no library
+  // loaded (it failed to load, or a compile broke it): every class would look deleted and every
+  // script's saved values would go, to be saved over the scene.
+  if (capyClasses.empty())
+    return;
   for (auto entityIt = s_ScriptData->EntityScriptFields.begin();
        entityIt != s_ScriptData->EntityScriptFields.end();) {
     auto &[entityUUID, scriptFieldMap] = *entityIt;

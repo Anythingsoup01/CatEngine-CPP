@@ -71,6 +71,21 @@ static std::string s_HeaderRequiredBy;
 // the whole inspector is drawn, so nothing is reordered mid-loop.
 namespace {
 
+// Editor::Options("A|B|C"): an int field shown as a dropdown, the int being the option's index.
+// Draws it when the field has options (returning true on a change); false and nothing drawn else.
+static bool DrawOptionsField(const std::string &label, const ScriptFieldSettings &settings, int32_t &value) {
+  if (settings.Options.empty())
+    return false;
+  std::vector<const char *> list;
+  for (const std::string &o : settings.Options)
+    list.push_back(o.c_str());
+  int selection = std::clamp((int)value, 0, (int)list.size() - 1);
+  if (!ImGuiDraw::Combo(label, selection, list) || selection == value)
+    return false;
+  value = selection;
+  return true;
+}
+
 // Editor::MaxLength(n): at most n characters (UTF-8 aware, so a character is never cut in half).
 void ClampToMaxLength(std::string &text, int maxCharacters) {
   CE_PROFILE_FUNCTION();
@@ -481,6 +496,7 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"Text", DrawTextComponent, HasComponentOf<TextComponent>},
       {"Slider", DrawSliderComponent, HasComponentOf<SliderComponent>},
       {"Dropdown", DrawDropdownComponent, HasComponentOf<DropdownComponent>},
+      {"InputText", DrawInputTextComponent, HasComponentOf<InputTextComponent>},
       {"Button", DrawButtonComponent, HasComponentOf<ButtonVisualComponent>},
       {"Selectable", DrawSelectableComponent, HasComponentOf<SelectableComponent>},
       {"EventSystem", DrawEventListenerComponent, HasComponentOf<EventSystemComponent>},
@@ -1391,6 +1407,69 @@ bool DrawSliderComponent(Entity selection) {
   return FinishComponent(selection, component, edited, header, "Slider");
 }
 
+static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list, UIArgType valueType,
+                            const char *valueName); // (below, with the Button's)
+
+bool DrawInputTextComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<InputTextComponent>())
+    return false;
+
+  auto &component = selection.GetComponent<InputTextComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Input Text", component, edited);
+
+  if (header.Open) {
+    ImGui::Spacing();
+
+    if (ImGuiDraw::TextEdit("Text", component.Text))
+      edited = true;
+    if (ImGuiDraw::TextEdit("Placeholder", component.Placeholder))
+      edited = true;
+    static std::vector<const char *> updates = {"On Edit", "On Return"};
+    int update = (int)component.UpdateOn;
+    if (DrawEnumCombo("Update On", update, updates)) {
+      component.UpdateOn = (UIInputTextUpdate)update;
+      edited = true;
+    }
+    ImGui::TextDisabled(component.UpdateOn == UIInputTextUpdate::OnEdit ? "OnValueChanged runs as it's typed."
+                                                                        : "OnValueChanged runs when Return is pressed.");
+    if (ImGuiDraw::Int1("Character Limit", component.CharacterLimit, 1, 0, 100000))
+      edited = true;
+    if (ImGuiDraw::CheckBox("Select All On Focus", component.SelectAllOnFocus))
+      edited = true;
+
+    if (ImGui::TreeNodeEx("Style", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+      if (DrawFontSlot("Font", component.Font)) edited = true;
+      if (ImGuiDraw::Vec1("Font Size", component.FontSize, 0.5f, 1.0f, 512.0f)) edited = true;
+      static std::vector<const char *> horizontal = {"Left", "Center", "Right"};
+      int h = (int)component.Alignment;
+      if (DrawEnumCombo("Alignment", h, horizontal)) {
+        component.Alignment = (TextAlignment)h;
+        edited = true;
+      }
+      if (ImGuiDraw::Vec2("Padding", component.Padding, 0.5f, 0.0f, 512.0f)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Text", component.TextColor)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Placeholder", component.PlaceholderColor)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Caret", component.CaretColor)) edited = true;
+      if (ImGuiDraw::ColorEdit4("Selection", component.SelectionColor)) edited = true;
+      ImGui::TreePop();
+    }
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("Events");
+    for (size_t i = 0; i < component.Events.size(); ++i)
+      if (DrawUIEventList(selection, UIInputTextEventName((UIInputTextEvent)i), component.Events[i], UIArgType::String,
+                          "text"))
+        edited = true;
+
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+
+  return FinishComponent(selection, component, edited, header, "Input Text");
+}
+
 bool DrawDropdownComponent(Entity selection) {
   CE_PROFILE_FUNCTION();
   if (!selection.HasComponent<DropdownComponent>())
@@ -1689,7 +1768,10 @@ static bool DrawEventArgument(UIArgument &a) {
 }
 
 // One event: a collapsible list of calls, each "[x] target | function | argument".
-static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list) {
+// `valueType`/`valueName`: the event carries a value of its own (an Input Text's text) that a
+// call taking that type can be given instead of a fixed argument.
+static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list,
+                            UIArgType valueType, const char *valueName) {
   CE_PROFILE_FUNCTION();
   bool changed = false;
   ImGui::PushID(name);
@@ -1718,7 +1800,14 @@ static bool DrawUIEventList(Entity owner, const char *name, UIEventList &list) {
       Entity target = UIEvents::ResolveTarget(owner, call);
       if (DrawEventMemberPicker(target, call))
         changed = true;
-      if (call.Argument.Type != UIArgType::None && !call.Member.empty() && DrawEventArgument(call.Argument))
+      const bool canTakeValue = valueType != UIArgType::None && call.Argument.Type == valueType && !call.Member.empty();
+      if (canTakeValue) {
+        const std::string label = std::string("Pass the ") + (valueName ? valueName : "value");
+        if (ImGui::Checkbox(label.c_str(), &call.Dynamic))
+          changed = true;
+      }
+      if (call.Argument.Type != UIArgType::None && !call.Member.empty() && !(canTakeValue && call.Dynamic) &&
+          DrawEventArgument(call.Argument))
         changed = true;
       ImGui::EndChild();
       ImGui::SameLine();
@@ -1765,7 +1854,7 @@ bool DrawButtonComponent(Entity selection) {
     ImGui::Spacing();
     ImGui::SeparatorText("Events");
     for (size_t i = 0; i < component.Events.size(); ++i)
-      if (DrawUIEventList(selection, UIButtonEventName((UIButtonEvent)i), component.Events[i]))
+      if (DrawUIEventList(selection, UIButtonEventName((UIButtonEvent)i), component.Events[i], UIArgType::None, nullptr))
         edited = true;
 
     ImGui::Spacing();
@@ -2713,6 +2802,12 @@ bool DrawRuntimeScriptComponents(const ScriptField &field,
     }
     case DataType::Int: {
       int32_t data = scriptInstance->GetFieldData<int32_t>(field.Name);
+      if (DrawOptionsField(field.Settings.DisplayName.empty() ? field.Name : field.Settings.DisplayName, field.Settings, data)) {
+        scriptInstance->SetFieldData(field.Name, data);
+        return true;
+      }
+      if (!field.Settings.Options.empty())
+        break;
       if (ImGuiDraw::Int1(field.Name, data)) {
         scriptInstance->SetFieldData(field.Name, data);
         return true;
@@ -3251,6 +3346,12 @@ static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &fiel
         : (!field.DefaultValue.empty()
         ? *(int32_t *)field.DefaultValue.data()
         : 0);
+      if (DrawOptionsField(fieldLabel, settings, data)) {
+        getOrCreateInstance().SetValue(data);
+        return true;
+      }
+      if (!settings.Options.empty())
+        break;
       if (ImGuiDraw::Int1(fieldLabel, (int &)data, 1, settings.HasRange ? (int)settings.RangeMin : 0, settings.HasRange ? (int)settings.RangeMax : 0)) {
         getOrCreateInstance().SetValue(data);
         return true;

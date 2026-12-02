@@ -752,6 +752,7 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
     if (ImGui::MenuItem("Button"))     FinishCreate(m_Context->CreateButton(parent), 0);
     if (ImGui::MenuItem("Slider"))     FinishCreate(m_Context->CreateSlider(parent), 0);
     if (ImGui::MenuItem("Dropdown"))   FinishCreate(m_Context->CreateDropdown(parent), 0);
+    if (ImGui::MenuItem("Input Text")) FinishCreate(m_Context->CreateInputText(parent), 0);
     if (ImGui::MenuItem("Grid Layout")) FinishCreate(m_Context->CreateGridLayout(parent), 0);
     ImGui::EndMenu();
   }

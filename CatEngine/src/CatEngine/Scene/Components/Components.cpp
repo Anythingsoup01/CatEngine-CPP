@@ -37,6 +37,7 @@ namespace CatEngine
     REGISTER_COMPONENT_TYPE(TextComponent);
     REGISTER_COMPONENT_TYPE(SliderComponent);
     REGISTER_COMPONENT_TYPE(DropdownComponent);
+    REGISTER_COMPONENT_TYPE(InputTextComponent);
     REGISTER_COMPONENT_TYPE(CanvasComponent);
     REGISTER_COMPONENT_TYPE(CanvasGroupComponent);
     REGISTER_COMPONENT_TYPE(GridLayoutComponent);

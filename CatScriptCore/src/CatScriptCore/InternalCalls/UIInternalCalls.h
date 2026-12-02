@@ -195,6 +195,40 @@ CE_ADD_INTERNAL_CALL(Dropdown_AddOption, void, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Dropdown_RemoveOption, void, uint64_t, int32_t);
 CE_ADD_INTERNAL_CALL(Dropdown_ClearOptions, void, uint64_t);
 
+// InputText
+CE_ADD_INTERNAL_CALL(InputText_GetText, const char *, uint64_t);
+CE_ADD_INTERNAL_CALL(InputText_SetText, void, uint64_t, const char *);
+CE_ADD_INTERNAL_CALL(InputText_GetPlaceholder, const char *, uint64_t);
+CE_ADD_INTERNAL_CALL(InputText_SetPlaceholder, void, uint64_t, const char *);
+CE_ADD_INTERNAL_CALL(InputText_GetUpdateOn, void, uint64_t, int32_t *);
+CE_ADD_INTERNAL_CALL(InputText_SetUpdateOn, void, uint64_t, int32_t *);
+CE_ADD_INTERNAL_CALL(InputText_GetCharacterLimit, void, uint64_t, int32_t *);
+CE_ADD_INTERNAL_CALL(InputText_SetCharacterLimit, void, uint64_t, int32_t *);
+CE_ADD_INTERNAL_CALL(InputText_GetSelectAllOnFocus, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(InputText_SetSelectAllOnFocus, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(InputText_GetFont, void, uint64_t, uint64_t *);
+CE_ADD_INTERNAL_CALL(InputText_SetFont, void, uint64_t, uint64_t *);
+CE_ADD_INTERNAL_CALL(InputText_GetFontSize, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(InputText_SetFontSize, void, uint64_t, float *);
+CE_ADD_INTERNAL_CALL(InputText_GetAlignment, void, uint64_t, int32_t *);
+CE_ADD_INTERNAL_CALL(InputText_SetAlignment, void, uint64_t, int32_t *);
+CE_ADD_INTERNAL_CALL(InputText_GetTextColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_SetTextColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_GetPlaceholderColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_SetPlaceholderColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_GetCaretColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_SetCaretColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_GetSelectionColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_SetSelectionColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(InputText_GetPadding, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(InputText_SetPadding, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(InputText_IsEditing, bool, uint64_t);
+CE_ADD_INTERNAL_CALL(Selectable_IsHovered, bool, uint64_t);
+CE_ADD_INTERNAL_CALL(Selectable_IsPressed, bool, uint64_t);
+CE_ADD_INTERNAL_CALL(Selectable_IsSelected, bool, uint64_t);
+CE_ADD_INTERNAL_CALL(InputText_BeginEdit, void, uint64_t, bool);
+CE_ADD_INTERNAL_CALL(InputText_EndEdit, void, uint64_t, bool);
+
 // Object
 CE_ADD_INTERNAL_CALL(Object_IsActive, bool, uint64_t);
 CE_ADD_INTERNAL_CALL(Object_IsActiveSelf, bool, uint64_t);

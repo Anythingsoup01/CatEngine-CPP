@@ -56,6 +56,7 @@ namespace CatEngine {
     X(Text)                      \
     X(Slider)                    \
     X(Dropdown)                  \
+    X(InputText)                 \
     X(Button)                    \
     X(Selectable)                \
     X(EventSystem)

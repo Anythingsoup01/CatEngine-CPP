@@ -40,6 +40,9 @@ void ExecuteQueued(); // (Application, once a frame after the layers' update)
 // it before those images are given back or destroyed (an XR session ending), or the frame would
 // be submitted writing into images that are gone, and the GPU hangs. Cheap when nothing is pending.
 void FinishGPUWork();
+// FinishGPUWork, then waits for the whole GPU: the work others submitted on the engine's device
+// too (an XR runtime's own, from xrEndFrame), before what it uses is destroyed.
+void WaitForGPU();
 
 } // namespace ExternalRendering
 

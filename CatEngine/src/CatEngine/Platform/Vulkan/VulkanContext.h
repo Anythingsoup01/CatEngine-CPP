@@ -79,6 +79,9 @@ public:
   // Submits what's recorded; `wait`: until the GPU has run it. Recording continues afterwards
   // (rendering resumes on the bound target with its contents kept).
   void Flush(bool wait);
+  // Waits until the GPU has finished everything submitted to this device, by anyone (an XR
+  // runtime records and submits work of its own on the engine's queue).
+  void WaitIdle() const { vkDeviceWaitIdle(m_Device); }
   // Records `fn` outside any rendering (copies, image transitions).
   void RecordOutsideRendering(const std::function<void(VkCommandBuffer)> &fn);
 

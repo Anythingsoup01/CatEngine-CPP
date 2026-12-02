@@ -21,6 +21,15 @@ bool Input::IsKeyReleased(KeyCode keycode) {
   return state == GLFW_RELEASE;
 }
 
+std::string Input::GetClipboardText() {
+  const char *text = glfwGetClipboardString(Application::Get().GetWindow().Get());
+  return text ? std::string(text) : std::string();
+}
+
+void Input::SetClipboardText(const std::string &utf8) {
+  glfwSetClipboardString(Application::Get().GetWindow().Get(), utf8.c_str());
+}
+
 KeyMod Input::GetHeldModifiers() {
   CE_PROFILE_FUNCTION();
   KeyMod held = KeyMod::None;
@@ -183,30 +192,5 @@ float Input::GetMouseY() {
   CE_PROFILE_FUNCTION();
   auto [x, y] = GetMousePosition();
   return y;
-}
-float Input::GetMouseXOffset() {
-  CE_PROFILE_FUNCTION();
-  float offset = 0;
-
-  if (m_MouseOffsetX == 0) {
-    m_MouseOffsetX = GetMouseX();
-  } else if (m_MouseOffsetX != GetMouseX()) {
-    offset = m_MouseOffsetX - GetMouseX();
-    m_MouseOffsetX = 0;
-  }
-
-  return offset;
-}
-float Input::GetMouseYOffset() {
-  CE_PROFILE_FUNCTION();
-  float offset = 0;
-
-  if (m_MouseOffsetY == 0) {
-    m_MouseOffsetY = GetMouseY();
-  } else if (m_MouseOffsetY != GetMouseY()) {
-    offset = m_MouseOffsetY - GetMouseY();
-    m_MouseOffsetY = 0;
-  }
-  return offset;
 }
 } // namespace CatEngine

@@ -34,6 +34,7 @@
 #include "UI/TextComponent.h"
 #include "UI/SliderComponent.h"
 #include "UI/DropdownComponent.h"
+#include "UI/InputTextComponent.h"
 
 namespace CatEngine {
 
@@ -46,7 +47,7 @@ using AllComponents = ComponentGroup<
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
     Rigidbody3DComponent, BoxCollider3DComponent, SphereCollider3DComponent, CapsuleCollider3DComponent, MeshCollider3DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
-    ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, CanvasComponent, CanvasGroupComponent, GridLayoutComponent,
+    ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, InputTextComponent, CanvasComponent, CanvasGroupComponent, GridLayoutComponent,
     EventSystemComponent, SelectableComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent>;
 
 template <typename T> const char *ComponentToString() { return "NULL"; }
@@ -80,6 +81,7 @@ template <> const char *ComponentToString<PanelComponent>();
 template <> const char *ComponentToString<TextComponent>();
 template <> const char *ComponentToString<SliderComponent>();
 template <> const char *ComponentToString<DropdownComponent>();
+template <> const char *ComponentToString<InputTextComponent>();
 template <> const char *ComponentToString<CanvasComponent>();
 template <> const char *ComponentToString<CanvasGroupComponent>();
 template <> const char *ComponentToString<GridLayoutComponent>();

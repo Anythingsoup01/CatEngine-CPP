@@ -64,6 +64,13 @@ static bool Input_IsKeyReleased(KeyCode keyCode) {
 static const char *Input_GetTypedText() { return Input::GetTypedText().c_str(); }
 static bool Input_WasKeyTyped(KeyCode key) { return Input::WasKeyTyped(key); }
 static void Input_CaptureKeyboard() { Input::CaptureKeyboard(); }
+static void Input_GetMouseWheel(glm::vec2 *out) {
+  const auto [x, y] = Input::GetMouseWheel();
+  *out = {x, y};
+}
+static void Input_SetCursorShape(int32_t shape) {
+  Input::SetCursorShape(shape == 1 ? Input::CursorShape::Hand : shape == 2 ? Input::CursorShape::Text : Input::CursorShape::Arrow);
+}
 
 static bool Input_IsMouseButtonPressed(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonPressed((MouseCode)button); }
 static bool Input_IsMouseButtonReleased(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonReleased((MouseCode)button); }
@@ -243,7 +250,7 @@ static bool Graphics_GetVulkanHandles(ScriptVulkanHandles *out) {
           ctx.GetQueueFamily(), 0};
   return true;
 }
-static void Graphics_Finish() { ExternalRendering::FinishGPUWork(); }
+static void Graphics_Finish() { ExternalRendering::WaitForGPU(); }
 static uint32_t RenderTexture_Create(uint32_t w, uint32_t h) { return ExternalRendering::CreateTarget(w, h); }
 static void RenderTexture_Release(uint32_t id) { ExternalRendering::ReleaseTarget(id); }
 static void RenderTexture_RenderScene(uint32_t id, glm::vec3 *position, glm::vec4 *rotation, glm::vec4 *fov, float nearClip, float farClip) {
@@ -1581,6 +1588,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Input_GetTypedText);
   CE_ADD_INTERNAL_CALL(Input_WasKeyTyped);
   CE_ADD_INTERNAL_CALL(Input_CaptureKeyboard);
+  CE_ADD_INTERNAL_CALL(Input_GetMouseWheel);
+  CE_ADD_INTERNAL_CALL(Input_SetCursorShape);
   CE_ADD_INTERNAL_CALL(UIPointer_GetHit);
   CE_ADD_INTERNAL_CALL(Application_Quit);
   CE_ADD_INTERNAL_CALL(Application_IsEditor);

@@ -2,6 +2,9 @@
 
 #include "CatEngine/Scene/Components/UI/UITypes.h"
 #include "CatEngine/Scene/Components/UI/EventListenerComponent.h"
+#include "CatEngine/Scene/Components/UI/InputTextComponent.h"
+
+#include <cmath>
 
 namespace CatEngine {
 
@@ -56,6 +59,13 @@ public:
   void OpenDropdown(UUID id);
   void CloseDropdown();
 
+  // The Input Text being typed into (0: none). Begin: from scripts too (selecting all of it, or
+  // the caret at the end). End: submit runs its OnSubmit; cancel puts back the text it had.
+  UUID GetEditingInput() const { return m_EditingInput; }
+  void BeginInputEdit(UUID id, bool selectAll);
+  void EndInputEdit(bool submit, bool cancel = false);
+  bool IsCaretShown() const { return std::fmod(m_Time - m_EditTime, 1.0f) < 0.55f; } // (blinking)
+
   void SetContext(Scene *context) { m_Context = context; }
 
   static EventSystem &Get() { static EventSystem s_System; return s_System; }
@@ -93,6 +103,10 @@ private:
   // Bubbles a ValueChanged / OptionSelected from the control to the first script handling it.
   void Notify(Entity source, UIEventType type, float value, int index);
   bool ProcessDropdownPointer(int b, bool pressedNow, bool releasedNow, bool inside);
+  // The keys typed into the Input Text being edited (each frame it is).
+  void ProcessInputTyping();
+  void InputTextChanged(Entity e); // OnValueChanged, as its UpdateOn says
+  void InvokeInputEvent(Entity e, UIInputTextEvent which);
   // Grid Layouts: the wheel scrolls the innermost one under the pointer that can move that way;
   // a press on a scrollbar drags it (a press on its track jumps there first).
   bool ScrollWheel(glm::vec2 wheel);
@@ -130,6 +144,11 @@ private:
   float m_ScrollbarGrab = 0.0f; // pointer to the thumb's leading edge (left / top)
   int m_DropdownHover = -1;
   int m_DropdownPressItem = -2; // option pressed on (-1 = list background), -2 = no press in the list
+
+  UUID m_EditingInput = 0;
+  std::string m_EditStartText; // (Escape puts it back)
+  bool m_EditChanged = false;  // since the last OnValueChanged (Update On: Return)
+  float m_EditTime = 0.0f;     // when the caret last moved (it shows, solid, then blinks)
 };
 
 } // namespace CatEngine

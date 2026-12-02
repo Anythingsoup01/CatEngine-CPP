@@ -30,6 +30,10 @@ struct CanvasComponent;
 
 class Scene : public Asset {
 public:
+  // Destroyed while running, and going at the end of the frame (its scripts already gone).
+  bool IsBeingDeleted(UUID id) const {
+    return std::find(m_DeletedEntities.begin(), m_DeletedEntities.end(), id) != m_DeletedEntities.end();
+  }
   Scene();
   ~Scene();
 
@@ -43,6 +47,7 @@ public:
   Entity CreateText(UUID parent = 0);
   Entity CreateSlider(UUID parent = 0);
   Entity CreateDropdown(UUID parent = 0);
+  Entity CreateInputText(UUID parent = 0);
   Entity CreateGridLayout(UUID parent = 0); // a scrolling, masked grid on a dark panel
 
   void DeleteEntity(Entity entity);
@@ -56,6 +61,7 @@ public:
   void SetEntityChildLockedRecursive(Entity child, bool parentLocked);
 
   void SetEntityActive(Entity entity, bool active);
+  void ApplyActiveState(Entity entity, bool active); // (physics and OnStart, while playing)
   void SetEntityChildActiveRecursive(Entity child, bool parentActive);
 
   Entity InstantiatePrefab(const UUID &prefabID, const UUID &parentID = 0);
@@ -132,6 +138,11 @@ public:
   bool GetDropdownListRect(UUID dropdown, UIScreenRect &out) const;
   // Index of the option under `p`, or -1.
   int GetDropdownItemAt(UUID dropdown, const glm::vec2 &p) const;
+  // An Input Text's text: the character boundary nearest a point in its canvas (a byte offset
+  // into its Text; -1 when it isn't laid out), and how far along its text a boundary is (canvas
+  // pixels from the text's start).
+  int GetInputTextIndexAt(UUID inputText, const glm::vec2 &p) const;
+  float GetInputTextAdvance(UUID inputText, int index) const;
 
   Entity GetPrimaryCameraEntity();
 
@@ -149,6 +160,9 @@ public:
   void MoveEntityAfter(Entity e, Entity targetEntity);
 
   void RegisterParents();
+  // Every object's Active / HierarchyActive worked out again from its own toggle and its parents'
+  // (a scene saved while a change didn't reach every child loads right).
+  void RefreshActiveStates();
 
   void UpdateAllPrefabs();
 
@@ -247,6 +261,8 @@ private:
 
 
   void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld);
+  void DrawInputText(Entity e, const UIScreenRect &rect, const UIDrawItem &item, const glm::vec4 &tint, int id,
+                     const glm::mat4 &toWorld);
   void DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
                   const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld);
   void DrawOpenDropdown(UIDrawPass pass);

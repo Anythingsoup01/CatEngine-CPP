@@ -64,6 +64,9 @@ inline FieldSetting Hide() { return {7}; }
 inline FieldSetting DisplayName(const char *name) { return {8, 0, 0, name}; }
 // Strings: at most this many characters can be typed in.
 inline FieldSetting MaxLength(int32_t characters) { return {9, (float)characters}; }
+// int32_t fields: a dropdown of these options ("None|Above|Below"), the int being the chosen
+// one's index (cast it to an enum of your own in that order).
+inline FieldSetting Options(const char *optionsSeparatedByBars) { return {10, 0, 0, optionsSeparatedByBars}; }
 
 namespace Detail {
 inline void ApplyFieldSettings(std::initializer_list<FieldSetting> settings) {

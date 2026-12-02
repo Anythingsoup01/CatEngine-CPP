@@ -136,7 +136,8 @@ void AddComponentWithDependencies(Entity e) {
                        std::is_same_v<T, TextComponent>) {
     EnsureRectTransform(e, false);
   } else if constexpr (std::is_same_v<T, SliderComponent> ||
-                       std::is_same_v<T, DropdownComponent>) {
+                       std::is_same_v<T, DropdownComponent> ||
+                       std::is_same_v<T, InputTextComponent>) {
     EnsureRectTransform(e, false);
     EnsureComponent<SelectableComponent>(e); // focus, tinting and keyboard input come from it
   } else if constexpr (std::is_same_v<T, BoxCollider2DComponent> ||
@@ -1598,6 +1599,7 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     component(std::type_identity<TextComponent>{}, "Text", "UI");
     component(std::type_identity<SliderComponent>{}, "Slider", "UI");
     component(std::type_identity<DropdownComponent>{}, "Dropdown", "UI");
+    component(std::type_identity<InputTextComponent>{}, "Input Text", "UI");
     component(std::type_identity<ButtonVisualComponent>{}, "Button", "UI");
     component(std::type_identity<SelectableComponent>{}, "Selectable", "UI");
     component(std::type_identity<EventSystemComponent>{}, "Event System", "UI");

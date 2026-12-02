@@ -300,7 +300,9 @@ public:
   ScriptFieldMap &GetScriptFieldMap(Entity entity);
   ScriptFieldMap &GetScriptFieldMap(UUID entity);
 
-  void CopyScriptFields(Entity src, Entity dst);
+  // keepEdits: not over a script the destination itself edited (its PrefabDirty): prefab to
+  // instance. Without: every value (an instance applied to its prefab).
+  void CopyScriptFields(Entity src, Entity dst, bool keepEdits = true);
   // Replaces dst's field values for one script with src's (same ScriptID, as prefab instances keep).
   void CopyScriptFieldsFor(Entity src, Entity dst, UUID scriptID);
 

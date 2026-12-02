@@ -135,15 +135,17 @@ void RuntimeLayer::PushUIInput() {
   f.PointerPos = {x, (float)m_Height - y};
   f.Buttons = {Input::IsMouseButtonPressed(MouseCode::ButtonLeft), Input::IsMouseButtonPressed(MouseCode::ButtonRight),
                Input::IsMouseButtonPressed(MouseCode::ButtonMiddle)};
-  f.Scroll = f.PointerValid ? glm::vec2(Input::GetMouseXOffset(), Input::GetMouseYOffset()) : glm::vec2(0.0f);
-  if (Input::IsKeyPressed(KeyCode::Up)) f.Move = UINavDirection::Up;
-  if (Input::IsKeyPressed(KeyCode::Down)) f.Move = UINavDirection::Down;
-  if (Input::IsKeyPressed(KeyCode::Left)) f.Move = UINavDirection::Left;
-  if (Input::IsKeyPressed(KeyCode::Right)) f.Move = UINavDirection::Right;
-  f.Submit = Input::IsKeyPressed(KeyCode::Enter);
-  f.Cancel = Input::IsKeyPressed(KeyCode::Escape);
-  f.TabNext = Input::IsKeyPressed(KeyCombo(KeyCode::Tab));
-  f.TabPrev = Input::IsKeyPressed(KeyCombo(KeyMod::Shift, KeyCode::Tab));
+  // The wheel (not the mouse's movement: that scrolled whatever the pointer passed over).
+  const auto [wheelX, wheelY] = Input::GetMouseWheel();
+  f.Scroll = f.PointerValid ? glm::vec2(wheelX, wheelY) : glm::vec2(0.0f);
+  if (Input::WasKeyTyped(KeyCode::Up)) f.Move = UINavDirection::Up;
+  if (Input::WasKeyTyped(KeyCode::Down)) f.Move = UINavDirection::Down;
+  if (Input::WasKeyTyped(KeyCode::Left)) f.Move = UINavDirection::Left;
+  if (Input::WasKeyTyped(KeyCode::Right)) f.Move = UINavDirection::Right;
+  f.Submit = Input::WasKeyTyped(KeyCode::Enter) || Input::WasKeyTyped(KeyCode::KPEnter);
+  f.Cancel = Input::WasKeyTyped(KeyCode::Escape);
+  f.TabNext = Input::WasKeyTyped(KeyCode::Tab) && !Input::IsModifierDown(KeyMod::Shift);
+  f.TabPrev = Input::WasKeyTyped(KeyCode::Tab) && Input::IsModifierDown(KeyMod::Shift);
   m_Scene->SetUIInput(f);
 }
 
@@ -165,6 +167,10 @@ void RuntimeLayer::OnImGuiDraw() {
   CE_PROFILE_FUNCTION();
   ImGuiViewport *viewport = ImGui::GetMainViewport();
   ImDrawList *draw = ImGui::GetBackgroundDrawList(viewport);
+  // The cursor shape a script asked for (a link under a web page's pointer).
+  if (!Input::IsCursorOverridden() && Input::GetCursorShape() != Input::CursorShape::Arrow)
+    ImGui::SetMouseCursor(Input::GetCursorShape() == Input::CursorShape::Hand ? ImGuiMouseCursor_Hand
+                                                                              : ImGuiMouseCursor_TextInput);
   if (m_Scene && m_Framebuffer) {
     // The game's image over the whole window (stored bottom row first: flipped).
     draw->AddImage((ImTextureID)m_Framebuffer->GetColorAttachmentImGuiID(0), viewport->Pos,

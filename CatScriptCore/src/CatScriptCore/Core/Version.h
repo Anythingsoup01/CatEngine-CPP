@@ -14,4 +14,7 @@
 //      Editor::SetPackageSetting, OpenWindow, PushID / PopID; DynamicTexture
 //   8: Input::GetTypedText, WasKeyTyped; UIPointer::GetPosition, Raycast
 //   9: Input::CaptureKeyboard
-#define CE_SCRIPT_API_VERSION 9
+//  10: Input::GetMouseWheel, SetCursorShape
+//  11: the InputText component (UI); a call on a UI event can be passed the event's value;
+//      Selectable::IsHovered, IsPressed, IsSelected
+#define CE_SCRIPT_API_VERSION 11

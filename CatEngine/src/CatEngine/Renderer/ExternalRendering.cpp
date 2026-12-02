@@ -93,6 +93,13 @@ bool QueueCopyToVulkanImage(uint32_t target, uint64_t image, uint32_t width, uin
   return true;
 }
 
+void WaitForGPU() {
+  CE_PROFILE_FUNCTION();
+  FinishGPUWork();
+  if (RenderAPI::Get() == RenderAPI::API::Vulkan)
+    VulkanContext::Get().WaitIdle();
+}
+
 void FinishGPUWork() {
   CE_PROFILE_FUNCTION();
   if (!s_ExternalWork)

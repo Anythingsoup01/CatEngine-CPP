@@ -26,6 +26,7 @@ class ScriptInstance;
   X(Text, TextComponent)                                                                           \
   X(Slider, SliderComponent)                                                                       \
   X(Dropdown, DropdownComponent)                                                                   \
+  X(InputText, InputTextComponent)                                                                 \
   X(Button, ButtonVisualComponent)                                                                 \
   X(Selectable, SelectableComponent)                                                               \
   X(EventSystem, EventSystemComponent)
@@ -206,6 +207,7 @@ struct ScriptFieldSettings {
   bool Hidden = false;
   std::string DisplayName;        // instead of the variable name
   int MaxLength = 0;              // strings: > 0 caps the characters typed in
+  std::vector<std::string> Options; // ints: a dropdown of these, the int being the index
 };
 
 struct ScriptField {

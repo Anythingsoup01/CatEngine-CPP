@@ -11,6 +11,7 @@
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Core/Input.h"
 #include "CatEngine/Event/KeyEvent.h"
+#include "CatEngine/Event/MouseEvent.h"
 
 #include <imgui.h>
 
@@ -83,6 +84,7 @@ void Application::Run() {
 
     Input::UpdateCursor(); // (the lock's mode, and this frame's mouse movement)
     Input::PublishTyping(); // (what was typed since the last frame)
+    Input::PublishPointer(); // (the wheel, and the cursor shape scripts asked for)
     AudioEngine::Update(); // (mixer changes; finished one-shots)
     if (!m_Minimized) {
       for (Layer *layer : m_LayerStack)
@@ -127,6 +129,13 @@ void Application::OnEvent(Event &e) {
       Input::AddTyped((uint32_t)static_cast<KeyTypedEvent &>(e).GetKeyCode());
     else if (e.GetEventType() == EventType::KeyPressed)
       Input::AddTypedKey(static_cast<KeyPressedEvent &>(e).GetKeyCode());
+  }
+
+  // The wheel, for the game's UI and scripts (Input::GetMouseWheel): taken before the layers,
+  // since the editor's panels (the game view is one) mark it handled.
+  if (e.GetEventType() == EventType::MouseScrolled) {
+    auto &scrolled = static_cast<MouseScrolledEvent &>(e);
+    Input::AddWheel(scrolled.GetXOffset(), scrolled.GetYOffset());
   }
 
   for (auto it = m_LayerStack.rbegin(); it != m_LayerStack.rend(); ++it) {

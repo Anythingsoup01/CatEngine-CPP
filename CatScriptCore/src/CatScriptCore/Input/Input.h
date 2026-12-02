@@ -13,6 +13,9 @@ namespace CatEngine {
 
 enum class MouseButton : int32_t { Left = 0, Right = 1, Middle = 2 };
 
+// What the cursor looks like over the game (Input::SetCursorShape).
+enum class CursorShape : int32_t { Arrow = 0, Hand = 1, Text = 2 };
+
 class Input {
 public:
   // This is a continuos check to see if the user is pressing a key
@@ -30,6 +33,20 @@ public:
   // How far the mouse moved since the last frame, in pixels (while the cursor is locked too:
   // that's how a locked cursor is read, e.g. to turn a first-person camera).
   static Vector2 GetMouseDelta();
+  // How far the wheel turned since the last frame, in notches: +Y away from the user (up), +X
+  // right (a tilting wheel, a touchpad).
+  static Vector2 GetMouseWheel() {
+    Vector2 wheel(0.0f, 0.0f);
+    if (Input_GetMouseWheel)
+      Input_GetMouseWheel(&wheel);
+    return wheel;
+  }
+  // The cursor's shape over the game: call every frame it should show (a link under the pointer:
+  // Hand; text that can be selected or typed in: Text). Not asked for, it's the arrow.
+  static void SetCursorShape(CursorShape shape) {
+    if (Input_SetCursorShape)
+      Input_SetCursorShape((int32_t)shape);
+  }
 
   // ---- Typing (a text field of the game's own, a web page) ----
   // What was typed during the last frame, UTF-8, as the keyboard layout made it ("" for none).

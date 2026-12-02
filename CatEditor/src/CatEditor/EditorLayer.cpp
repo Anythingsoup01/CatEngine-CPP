@@ -158,10 +158,14 @@ void EditorLayer::OnUpdate(Time deltaTime) {
   if (m_ProjectActive) {
     PackageManager::Update(); // (finishes package installs fetched in the background)
     Project::GetActive()->UpdateAssetManager();
+    // The camera preview lays the UI out for its own size and camera: it goes first, so the
+    // layout left for the rest of the frame (framing with F, the UI overlays and handles,
+    // picking) is the scene view's, the one on screen.
+    if (m_SceneState == SceneState::Edit)
+      OnUpdateMainCameraPreview(deltaTime);
     OnUpdateEditor(deltaTime);
     switch (m_SceneState) {
       case SceneState::Edit: {
-        OnUpdateMainCameraPreview(deltaTime);
         ScriptEngine::GetMutable().PollJIT();
         // Scripts rebuilt (their Required lists may have changed) or another scene open: what
         // the scripts require is added wherever it's missing.
@@ -1048,17 +1052,19 @@ void EditorLayer::PushUIInput(SceneViewportPanel &panel) {
   // and drags that leave the view keep working.
   f.Buttons = {ImGui::IsMouseDown(0), ImGui::IsMouseDown(1), ImGui::IsMouseDown(2)};
 
-  f.Scroll = f.PointerValid ? glm::vec2(Input::GetMouseXOffset(), Input::GetMouseYOffset()) : glm::vec2(0.0f);
+  // The wheel (not the mouse's movement: that scrolled whatever the pointer passed over).
+  const auto [wheelX, wheelY] = Input::GetMouseWheel();
+  f.Scroll = f.PointerValid ? glm::vec2(wheelX, wheelY) : glm::vec2(0.0f);
 
   if (panel.IsFocused()) {
-    if (Input::IsKeyPressed(KeyCode::Up))    f.Move = UINavDirection::Up;
-    if (Input::IsKeyPressed(KeyCode::Down))  f.Move = UINavDirection::Down;
-    if (Input::IsKeyPressed(KeyCode::Left))  f.Move = UINavDirection::Left;
-    if (Input::IsKeyPressed(KeyCode::Right)) f.Move = UINavDirection::Right;
-    f.Submit  = Input::IsKeyPressed(KeyCode::Enter);
-    f.Cancel  = Input::IsKeyPressed(KeyCode::Escape);
-    f.TabNext = Input::IsKeyPressed(KeyCombo(KeyCode::Tab));
-    f.TabPrev = Input::IsKeyPressed(KeyCombo(KeyMod::Shift, KeyCode::Tab));
+    if (Input::WasKeyTyped(KeyCode::Up))    f.Move = UINavDirection::Up;
+    if (Input::WasKeyTyped(KeyCode::Down))  f.Move = UINavDirection::Down;
+    if (Input::WasKeyTyped(KeyCode::Left))  f.Move = UINavDirection::Left;
+    if (Input::WasKeyTyped(KeyCode::Right)) f.Move = UINavDirection::Right;
+    f.Submit  = Input::WasKeyTyped(KeyCode::Enter) || Input::WasKeyTyped(KeyCode::KPEnter);
+    f.Cancel  = Input::WasKeyTyped(KeyCode::Escape);
+    f.TabNext = Input::WasKeyTyped(KeyCode::Tab) && !Input::IsModifierDown(KeyMod::Shift);
+    f.TabPrev = Input::WasKeyTyped(KeyCode::Tab) && Input::IsModifierDown(KeyMod::Shift);
   }
 
   m_CurrentScene->SetUIInput(f);
@@ -1240,6 +1246,21 @@ void EditorLayer::UI_Viewport() {
     m_SceneCameraPanel.OnImGuiRender();
     ImGui::End();
   }
+  ApplyScriptCursor();
+}
+
+// The cursor shape a script asked for (Input::SetCursorShape: a link under a web page's
+// pointer), over the game while it runs.
+void EditorLayer::ApplyScriptCursor() {
+  CE_PROFILE_FUNCTION();
+  if (!m_CurrentScene || !m_CurrentScene->IsRunning() || Input::IsCursorOverridden())
+    return;
+  const Input::CursorShape shape = Input::GetCursorShape();
+  if (shape == Input::CursorShape::Arrow)
+    return;
+  const bool overGame = m_SceneViewportPanel.IsHovered() || (m_SceneCameraPanel.IsActive() && m_SceneCameraPanel.IsHovered());
+  if (overGame)
+    ImGui::SetMouseCursor(shape == Input::CursorShape::Hand ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_TextInput);
 }
 
 void EditorLayer::UI_Gizmos() {

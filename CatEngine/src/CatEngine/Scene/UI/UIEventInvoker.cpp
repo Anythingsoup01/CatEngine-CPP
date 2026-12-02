@@ -78,6 +78,8 @@ std::vector<UIProperty> BuildProperties() {
   p.push_back(Field("Button.RaycastTarget", "Button", "Raycast Target", T::Bool, &ButtonVisualComponent::RaycastTarget));
 
   p.push_back(Field("Text.Text", "Text", "Text", T::String, &TextComponent::Text));
+  p.push_back(Field("InputText.Text", "Input Text", "Text", T::String, &InputTextComponent::Text));
+  p.push_back(Field("InputText.Placeholder", "Input Text", "Placeholder", T::String, &InputTextComponent::Placeholder));
   p.push_back(Field("Text.FontSize", "Text", "Font Size", T::Float, &TextComponent::FontSize));
   p.push_back(Field("Text.AutoSize", "Text", "Auto Size", T::Bool, &TextComponent::AutoSize));
   p.push_back(Field("Text.Color", "Text", "Color", T::Color, &TextComponent::Color));
@@ -134,7 +136,7 @@ Entity ResolveTarget(Entity owner, const UIPersistentCall &call) {
   return owner.GetScene() ? owner.GetScene()->GetEntityByUUID(call.Target) : Entity{};
 }
 
-void Invoke(Entity owner, const UIEventList &list) {
+void Invoke(Entity owner, const UIEventList &list, const UIArgument *value) {
   CE_PROFILE_FUNCTION();
   if (list.Calls.empty() || !owner)
     return;
@@ -145,19 +147,23 @@ void Invoke(Entity owner, const UIEventList &list) {
     if (!call.Enabled || call.Member.empty())
       continue;
     Entity target = ResolveTarget(owner, call);
-    if (!target)
+    if (!target) {
+      CE_API_WARN("UI event on '{}': {}'s target ({}) isn't in the scene; call skipped", owner.GetName(), call.Member,
+                  (uint64_t)call.Target);
       continue;
+    }
+    const UIArgument &argument = call.Dynamic && value && value->Type == call.Argument.Type ? *value : call.Argument;
 
     if (call.Kind == UICallKind::SetProperty) {
       const UIProperty *prop = FindProperty(call.Member);
       if (prop && prop->Has(target))
-        prop->Set(target, call.Argument);
+        prop->Set(target, argument);
     } else {
       const size_t dot = call.Member.find('.');
       if (dot == std::string::npos)
         continue;
       ScriptEngine::GetMutable().InvokeUICall(target, call.Member.substr(0, dot), call.Member.substr(dot + 1),
-                                              call.Argument);
+                                              argument);
     }
   }
 }
@@ -203,6 +209,12 @@ void RemapTargets(Entity root, const std::unordered_map<UUID, UUID> &map) {
     return;
   if (root.HasComponent<ButtonVisualComponent>()) {
     for (UIEventList &list : root.GetComponent<ButtonVisualComponent>().Events)
+      for (UIPersistentCall &call : list.Calls)
+        if (auto it = map.find(call.Target); call.Target != 0 && it != map.end())
+          call.Target = it->second;
+  }
+  if (root.HasComponent<InputTextComponent>()) {
+    for (UIEventList &list : root.GetComponent<InputTextComponent>().Events)
       for (UIPersistentCall &call : list.Calls)
         if (auto it = map.find(call.Target); call.Target != 0 && it != map.end())
           call.Target = it->second;

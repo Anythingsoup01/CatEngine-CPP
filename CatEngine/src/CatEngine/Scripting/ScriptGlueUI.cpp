@@ -9,6 +9,7 @@
 #include "CatEngine/Scene/Components/Components.h"
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scene/Scene.h"
+#include "CatEngine/Scene/UI/EventSystem.h"
 #include "CatEngine/Scene/UI/UIEventInvoker.h"
 
 namespace CatEngine {
@@ -1295,6 +1296,257 @@ static void Button_Click(UUID id) {
     UIEvents::Invoke(e, e.GetComponent<ButtonVisualComponent>().Events[(size_t)UIButtonEvent::OnClick]);
 }
 
+static const char *InputText_GetText(UUID id) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  return c ? c->Text.c_str() : "";
+}
+
+static void InputText_SetText(UUID id, const char *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->Text = in ? in : "";
+  c->Caret = std::min(c->Caret, (int32_t)c->Text.size());
+  c->Anchor = std::min(c->Anchor, (int32_t)c->Text.size());
+  Touch(c);
+}
+
+static const char *InputText_GetPlaceholder(UUID id) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  return c ? c->Placeholder.c_str() : "";
+}
+
+static void InputText_SetPlaceholder(UUID id, const char *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->Placeholder = in ? in : "";
+  Touch(c);
+}
+
+static void InputText_GetUpdateOn(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = (int32_t)c->UpdateOn;
+}
+
+static void InputText_SetUpdateOn(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->UpdateOn = (UIInputTextUpdate)*in;
+  Touch(c);
+}
+
+static void InputText_GetCharacterLimit(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->CharacterLimit;
+}
+
+static void InputText_SetCharacterLimit(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->CharacterLimit = *in;
+  Touch(c);
+}
+
+static void InputText_GetSelectAllOnFocus(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->SelectAllOnFocus;
+}
+
+static void InputText_SetSelectAllOnFocus(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->SelectAllOnFocus = *in;
+  Touch(c);
+}
+
+static void InputText_GetFont(UUID id, uint64_t *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->Font;
+}
+
+static void InputText_SetFont(UUID id, uint64_t *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->Font = *in;
+  Touch(c);
+}
+
+static void InputText_GetFontSize(UUID id, float *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->FontSize;
+}
+
+static void InputText_SetFontSize(UUID id, float *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->FontSize = *in;
+  Touch(c);
+}
+
+static void InputText_GetAlignment(UUID id, int32_t *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = (int32_t)c->Alignment;
+}
+
+static void InputText_SetAlignment(UUID id, int32_t *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->Alignment = (TextAlignment)*in;
+  Touch(c);
+}
+
+static void InputText_GetTextColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->TextColor;
+}
+
+static void InputText_SetTextColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->TextColor = *in;
+  Touch(c);
+}
+
+static void InputText_GetPlaceholderColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->PlaceholderColor;
+}
+
+static void InputText_SetPlaceholderColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->PlaceholderColor = *in;
+  Touch(c);
+}
+
+static void InputText_GetCaretColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->CaretColor;
+}
+
+static void InputText_SetCaretColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->CaretColor = *in;
+  Touch(c);
+}
+
+static void InputText_GetSelectionColor(UUID id, glm::vec4 *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->SelectionColor;
+}
+
+static void InputText_SetSelectionColor(UUID id, glm::vec4 *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->SelectionColor = *in;
+  Touch(c);
+}
+
+static void InputText_GetPadding(UUID id, glm::vec2 *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->Padding;
+}
+
+static void InputText_SetPadding(UUID id, glm::vec2 *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->Padding = *in;
+  Touch(c);
+}
+
+static bool Selectable_IsHovered(UUID id) {
+  CE_PROFILE_FUNCTION();
+  return UIEntity(id) && EventSystem::Get().IsHovered(id);
+}
+
+static bool Selectable_IsPressed(UUID id) {
+  CE_PROFILE_FUNCTION();
+  return UIEntity(id) && EventSystem::Get().IsPressed(id);
+}
+
+static bool Selectable_IsSelected(UUID id) {
+  CE_PROFILE_FUNCTION();
+  return UIEntity(id) && EventSystem::Get().GetSelected() == id;
+}
+
+static bool InputText_IsEditing(UUID id) {
+  CE_PROFILE_FUNCTION();
+  return UIGet<InputTextComponent>(id) && EventSystem::Get().GetEditingInput() == id;
+}
+
+static void InputText_BeginEdit(UUID id, bool selectAll) {
+  CE_PROFILE_FUNCTION();
+  if (UIGet<InputTextComponent>(id))
+    EventSystem::Get().BeginInputEdit(id, selectAll);
+}
+
+static void InputText_EndEdit(UUID id, bool submit) {
+  CE_PROFILE_FUNCTION();
+  if (EventSystem::Get().GetEditingInput() == id)
+    EventSystem::Get().EndInputEdit(submit);
+}
+
 static void Dropdown_GetOptionCount(UUID id, int32_t *out) {
   CE_PROFILE_FUNCTION();
   auto *c = UIGet<DropdownComponent>(id);
@@ -1545,6 +1797,38 @@ void ScriptGlue::RegisterUIFunctions() {
   CE_ADD_UI_INTERNAL_CALL(Dropdown_AddOption);
   CE_ADD_UI_INTERNAL_CALL(Dropdown_RemoveOption);
   CE_ADD_UI_INTERNAL_CALL(Dropdown_ClearOptions);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetText);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetText);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetPlaceholder);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetPlaceholder);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetUpdateOn);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetUpdateOn);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetCharacterLimit);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetCharacterLimit);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetSelectAllOnFocus);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetSelectAllOnFocus);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetFont);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetFont);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetFontSize);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetFontSize);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetAlignment);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetAlignment);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetTextColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetTextColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetPlaceholderColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetPlaceholderColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetCaretColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetCaretColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetSelectionColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetSelectionColor);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetPadding);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetPadding);
+  CE_ADD_UI_INTERNAL_CALL(InputText_IsEditing);
+  CE_ADD_UI_INTERNAL_CALL(Selectable_IsHovered);
+  CE_ADD_UI_INTERNAL_CALL(Selectable_IsPressed);
+  CE_ADD_UI_INTERNAL_CALL(Selectable_IsSelected);
+  CE_ADD_UI_INTERNAL_CALL(InputText_BeginEdit);
+  CE_ADD_UI_INTERNAL_CALL(InputText_EndEdit);
   CE_ADD_UI_INTERNAL_CALL(Object_IsActive);
   CE_ADD_UI_INTERNAL_CALL(Object_IsActiveSelf);
   CE_ADD_UI_INTERNAL_CALL(Object_SetActive);

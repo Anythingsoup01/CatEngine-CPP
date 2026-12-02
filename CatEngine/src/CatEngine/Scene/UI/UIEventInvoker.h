@@ -28,7 +28,9 @@ const UIProperty *FindProperty(std::string_view id);
 Entity ResolveTarget(Entity owner, const UIPersistentCall &call);
 
 // Runs every enabled, configured call. Calls on missing targets or members are skipped.
-void Invoke(Entity owner, const UIEventList &list);
+// `value`: the event's own value (an Input Text's text), given to the calls marked Dynamic whose
+// argument is of its type.
+void Invoke(Entity owner, const UIEventList &list, const UIArgument *value = nullptr);
 
 // Text for the editor, e.g. "Text.Text" or "Door.Open(float)".
 std::string DescribeMember(const UIPersistentCall &call);

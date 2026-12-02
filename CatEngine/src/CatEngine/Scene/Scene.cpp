@@ -157,6 +157,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     TextComponent,
     SliderComponent,
     DropdownComponent,
+    InputTextComponent,
     CanvasComponent,
     CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
     SelectableComponent,
@@ -1341,6 +1342,8 @@ void Scene::DrawUIList(UIDrawPass pass) {
     }
     if (e.HasComponent<TextComponent>()) // after the backgrounds, so a label sits on its panel/button
       DrawUIText(*rect, e.GetComponent<TextComponent>(), item.Scale, tint, id, toWorld);
+    if (e.HasComponent<InputTextComponent>())
+      DrawInputText(e, *rect, item, tint, id, toWorld);
     m_UIClip = nullptr;
     if (e.HasComponent<GridLayoutComponent>())
       bars.push_back({index + 1 + item.SubtreeCount, index});
@@ -1352,8 +1355,19 @@ void Scene::DrawUIList(UIDrawPass pass) {
 
 void Scene::DrawWorldCanvases() {
   CE_PROFILE_FUNCTION();
-  if (!m_UIDrawList.empty())
-    DrawUIList(UIDrawPass::GameWorld);
+  if (m_UIDrawList.empty())
+    return;
+  // World-space UI stands in the world: what's in front of it covers it (a hand reaching for a
+  // panel, a table it's behind). It tests against the meshes' depth without writing its own, so
+  // its elements still layer in their order. (The 2D pass draws without depth, over the meshes:
+  // what's batched so far goes first, with that.)
+  Renderer2D::NextBatch();
+  RenderCommand::SetDepthTest(true);
+  RenderCommand::SetDepthWrite(false);
+  DrawUIList(UIDrawPass::GameWorld);
+  Renderer2D::NextBatch();
+  RenderCommand::SetDepthTest(false);
+  RenderCommand::SetDepthWrite(true);
 }
 
 void Scene::DrawOpenDropdown(UIDrawPass pass) {
@@ -1718,6 +1732,161 @@ void Scene::DrawUIText(const UIScreenRect &rect, const TextComponent &text, floa
 }
 
 // ---------------------------------------------------------------------------
+// Input Text
+// ---------------------------------------------------------------------------
+
+// How an Input Text lays out its single line, in canvas-scaled pixels (the rect's size and the
+// item's scale): the inner box (inside the padding) and the layout settings for its text.
+static bool InputTextLayout(const InputTextComponent &it, const UIScreenRect &rect, float scale, Ref<Font> &font,
+                            UIScreenRect &inner, TextLayoutSettings &settings) {
+  font = ResolveFont(it.Font);
+  if (!font)
+    return false;
+  inner = {rect.Min + it.Padding * scale, rect.Max - it.Padding * scale};
+  settings.FontSize = it.FontSize * scale;
+  settings.BoxSize = {1.0e6f, std::max(inner.Max.y - inner.Min.y, 1.0f)};
+  settings.Alignment = TextAlignment::Left;
+  settings.VerticalAlignment = TextVerticalAlignment::Middle;
+  settings.Wrap = false;
+  return true;
+}
+
+static float TextAdvance(const Font &font, std::string_view text, TextLayoutSettings settings) {
+  if (text.empty())
+    return 0.0f;
+  settings.MeasureOnly = true;
+  return LayoutText(font, text, settings).Size.x;
+}
+
+// Where the text starts, left of the inner box: aligned while it fits, scrolled once it doesn't.
+static float InputTextStart(const InputTextComponent &it, const UIScreenRect &inner, float width) {
+  const float room = inner.Max.x - inner.Min.x;
+  if (width <= room && it.Scroll <= 0.0f) {
+    if (it.Alignment == TextAlignment::Center)
+      return inner.Min.x + (room - width) * 0.5f;
+    if (it.Alignment == TextAlignment::Right)
+      return inner.Max.x - width;
+  }
+  return inner.Min.x - it.Scroll;
+}
+
+static int ClampToCharacter(const std::string &text, int index) {
+  index = std::clamp(index, 0, (int)text.size());
+  while (index > 0 && index < (int)text.size() && ((unsigned char)text[index] & 0xC0) == 0x80)
+    --index;
+  return index;
+}
+
+int Scene::GetInputTextIndexAt(UUID id, const glm::vec2 &p) const {
+  CE_PROFILE_FUNCTION();
+  auto found = m_EntityMap.find(id);
+  const UIScreenRect *rect = GetUIRect(id);
+  const UIDrawItem *item = FindUIDrawItem(id);
+  if (found == m_EntityMap.end() || !rect || !item || !m_Registry.all_of<InputTextComponent>(found->second))
+    return -1;
+  const auto &it = m_Registry.get<InputTextComponent>(found->second);
+  Ref<Font> font;
+  UIScreenRect inner;
+  TextLayoutSettings settings;
+  if (!InputTextLayout(it, *rect, item->Scale, font, inner, settings))
+    return -1;
+  const float x = p.x - InputTextStart(it, inner, TextAdvance(*font, it.Text, settings));
+  // The boundary nearest x: walk the characters, halfway across each one.
+  float before = 0.0f;
+  for (size_t i = 0; i < it.Text.size();) {
+    size_t next = i + 1;
+    while (next < it.Text.size() && ((unsigned char)it.Text[next] & 0xC0) == 0x80)
+      ++next;
+    const float after = TextAdvance(*font, std::string_view(it.Text).substr(0, next), settings);
+    if (x < (before + after) * 0.5f)
+      return (int)i;
+    before = after;
+    i = next;
+  }
+  return (int)it.Text.size();
+}
+
+float Scene::GetInputTextAdvance(UUID id, int index) const {
+  CE_PROFILE_FUNCTION();
+  auto found = m_EntityMap.find(id);
+  const UIScreenRect *rect = GetUIRect(id);
+  const UIDrawItem *item = FindUIDrawItem(id);
+  if (found == m_EntityMap.end() || !rect || !item || !m_Registry.all_of<InputTextComponent>(found->second))
+    return 0.0f;
+  const auto &it = m_Registry.get<InputTextComponent>(found->second);
+  Ref<Font> font;
+  UIScreenRect inner;
+  TextLayoutSettings settings;
+  if (!InputTextLayout(it, *rect, item->Scale, font, inner, settings))
+    return 0.0f;
+  return TextAdvance(*font, std::string_view(it.Text).substr(0, ClampToCharacter(it.Text, index)), settings);
+}
+
+void Scene::DrawInputText(Entity e, const UIScreenRect &rect, const UIDrawItem &item, const glm::vec4 &tint, int id,
+                          const glm::mat4 &toWorld) {
+  CE_PROFILE_FUNCTION();
+  auto &it = e.GetComponent<InputTextComponent>();
+  Ref<Font> font;
+  UIScreenRect inner;
+  TextLayoutSettings settings;
+  if (!InputTextLayout(it, rect, item.Scale, font, inner, settings) || inner.Max.x <= inner.Min.x)
+    return;
+  const bool editing = m_IsRunning && m_EventSystemActive && EventSystem::Get().GetEditingInput() == e.GetUUID();
+  it.Caret = ClampToCharacter(it.Text, it.Caret);
+  it.Anchor = ClampToCharacter(it.Text, it.Anchor);
+
+  // Scrolled so the caret stays in view while editing; from the start otherwise.
+  const float width = TextAdvance(*font, it.Text, settings);
+  const float room = inner.Max.x - inner.Min.x;
+  if (editing) {
+    const float caretX = TextAdvance(*font, std::string_view(it.Text).substr(0, it.Caret), settings);
+    if (caretX - it.Scroll > room)
+      it.Scroll = caretX - room;
+    if (caretX - it.Scroll < 0.0f)
+      it.Scroll = caretX;
+    it.Scroll = std::clamp(it.Scroll, 0.0f, std::max(width - room + 2.0f, 0.0f));
+  } else {
+    it.Scroll = 0.0f;
+  }
+  const float start = InputTextStart(it, inner, width);
+
+  // Everything inside the padding (and the item's own mask).
+  UIScreenRect clip = inner;
+  if (m_UIClip)
+    clip = {glm::max(clip.Min, m_UIClip->Min), glm::min(clip.Max, m_UIClip->Max)};
+  if (clip.Max.x <= clip.Min.x || clip.Max.y <= clip.Min.y)
+    return;
+  const UIScreenRect *outerClip = m_UIClip;
+  m_UIClip = &clip;
+
+  const float lineH = std::min(settings.FontSize * 1.25f, inner.Max.y - inner.Min.y);
+  const float midY = (inner.Min.y + inner.Max.y) * 0.5f;
+  if (editing && it.Caret != it.Anchor) {
+    const int lo = std::min(it.Caret, it.Anchor), hi = std::max(it.Caret, it.Anchor);
+    const float x0 = start + TextAdvance(*font, std::string_view(it.Text).substr(0, lo), settings);
+    const float x1 = start + TextAdvance(*font, std::string_view(it.Text).substr(0, hi), settings);
+    DrawUIQuad({{x0, midY - lineH * 0.5f}, {x1, midY + lineH * 0.5f}}, it.SelectionColor * tint, SpriteFrame{}, id, toWorld);
+  }
+
+  TextComponent label;
+  label.Font = it.Font;
+  label.FontSize = it.FontSize;
+  label.VerticalAlignment = TextVerticalAlignment::Middle;
+  label.Wrap = false;
+  label.Text = it.Text.empty() ? it.Placeholder : it.Text;
+  label.Color = it.Text.empty() ? it.PlaceholderColor : it.TextColor;
+  DrawUIText({{start, inner.Min.y}, {start + 1.0e6f, inner.Max.y}}, label, item.Scale, tint, id, toWorld);
+
+  if (editing && EventSystem::Get().IsCaretShown()) {
+    const float x = start + TextAdvance(*font, std::string_view(it.Text).substr(0, it.Caret), settings);
+    const float w = std::max(1.0f, settings.FontSize * 0.07f);
+    DrawUIQuad({{x - w * 0.5f, midY - lineH * 0.5f}, {x + w * 0.5f, midY + lineH * 0.5f}}, it.CaretColor * tint, SpriteFrame{},
+               id, toWorld);
+  }
+  m_UIClip = outerClip;
+}
+
+// ---------------------------------------------------------------------------
 // Event system / UI creation helpers
 // ---------------------------------------------------------------------------
 
@@ -1970,6 +2139,18 @@ Entity Scene::CreateDropdown(UUID parent) {
   return dropdown;
 }
 
+Entity Scene::CreateInputText(UUID parent) {
+  CE_PROFILE_FUNCTION();
+  Entity parentEntity = GetEntityByUUID(parent);
+  Entity input = CreateUIElement("Input Text", parentEntity);
+  input.GetComponent<RectTransformComponent>().Size = {240.0f, 36.0f};
+  input.AddComponent<PanelComponent>().Color = {1.0f, 1.0f, 1.0f, 1.0f};
+  input.AddComponent<SelectableComponent>();
+  auto &it = input.AddComponent<InputTextComponent>();
+  it.FontSize = 20.0f;
+  return input;
+}
+
 Entity Scene::CreateText(UUID parent) {
   CE_PROFILE_FUNCTION();
   Entity parentEntity = GetEntityByUUID(parent);
@@ -1984,26 +2165,45 @@ Entity Scene::CreateText(UUID parent) {
 
 void Scene::DeleteRuntimeEntity(Entity entity) {
   CE_PROFILE_FUNCTION();
-  m_SceneCommandQueue.push_back([this, entity]() {
-    auto &rc = entity.GetComponent<RelationshipComponent>();
+  if (!entity)
+    return;
+  // By UUID: the same object can be destroyed twice (two clicks, two scripts), and the second
+  // run must find nothing.
+  const UUID id = entity.GetUUID();
+  m_SceneCommandQueue.push_back([this, id]() {
+    Entity root = GetEntityByUUID(id);
+    if (!root || std::find(m_DeletedEntities.begin(), m_DeletedEntities.end(), id) != m_DeletedEntities.end())
+      return;
+    // The whole subtree at once: one level a frame left children (and their scripts) running
+    // for a frame under a parent that was already gone.
+    std::vector<Entity> subtree;
+    std::function<void(Entity)> collect = [&](Entity e) {
+      subtree.push_back(e);
+      for (UUID child : std::vector<UUID>(e.GetComponent<RelationshipComponent>().Children))
+        if (Entity c = GetEntityByUUID(child))
+          collect(c);
+    };
+    collect(root);
 
-    for (auto &child : rc.Children) {
-      DeleteRuntimeEntity(GetEntityByUUID(child));
+    // Out of its parent's children, so nothing walks into it after this frame.
+    if (Entity parent = GetEntityByUUID(root.GetComponent<RelationshipComponent>().Parent)) {
+      auto &siblings = parent.GetComponent<RelationshipComponent>().Children;
+      siblings.erase(std::remove(siblings.begin(), siblings.end(), id), siblings.end());
     }
 
-    if (entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>()) {
-      Physics::Get().EnableCollider(entity, false);
+    for (Entity e : subtree) {
+      if (e.HasComponent<BoxCollider2DComponent>() || e.HasComponent<CircleCollider2DComponent>())
+        Physics::Get().EnableCollider(e, false);
+      if (e.HasComponent<Rigidbody2DComponent>() || e.HasComponent<Rigidbody3DComponent>())
+        Physics::Get().EnableRigidbody(e, false);
     }
-
-    if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
-      Physics::Get().EnableRigidbody(entity, false);
-    }
-
-    if (entity.HasComponent<ScriptComponentContainer>()) {
-      ScriptEngine::GetMutable().DeleteEntity(entity);
-    }
-
-    m_DeletedEntities.push_back(entity.GetUUID());
+    // Every script's OnDestroy runs while the whole subtree still exists.
+    for (Entity e : subtree)
+      if (GetEntityByUUID(e.GetUUID()) && e.HasComponent<ScriptComponentContainer>())
+        ScriptEngine::GetMutable().DeleteEntity(e);
+    for (Entity e : subtree)
+      if (std::find(m_DeletedEntities.begin(), m_DeletedEntities.end(), e.GetUUID()) == m_DeletedEntities.end())
+        m_DeletedEntities.push_back(e.GetUUID());
   });
 }
 
@@ -2229,6 +2429,21 @@ void Scene::SetEntityChildLockedRecursive(Entity entity, bool parentLocked) {
   }
 }
 
+// What turning an object on or off does while playing: its physics, and its scripts' OnStart
+// when it comes on (OnStartEntity skips an object that's off). Nothing while editing. (These
+// returned early while editing once, which left the change from reaching the object's children:
+// below anything with a script or physics, children kept their old state.)
+void Scene::ApplyActiveState(Entity entity, bool active) {
+  if (!m_IsRunning)
+    return;
+  if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>())
+    Physics::Get().EnableRigidbody(entity, active);
+  if (entity.HasComponent<BoxCollider2DComponent>() || entity.HasComponent<CircleCollider2DComponent>())
+    Physics::Get().EnableCollider(entity, active);
+  if (entity.HasComponent<ScriptComponentContainer>())
+    ScriptEngine::GetMutable().OnStartEntity(entity);
+}
+
 void Scene::SetEntityActive(Entity entity, bool active) {
   CE_PROFILE_FUNCTION();
   m_SceneCommandQueue.push_back([this, entity, active]() {
@@ -2248,30 +2463,7 @@ void Scene::SetEntityActive(Entity entity, bool active) {
 
     state.HierarchyActive = parentActive;
     state.Active = state.SelfActive && state.HierarchyActive;
-
-    if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
-      if (!m_IsRunning)
-        return;
-      Physics::Get().EnableRigidbody(entity, state.Active);
-    }
-
-    if (entity.HasComponent<BoxCollider2DComponent>()) {
-      if (!m_IsRunning)
-        return;
-      Physics::Get().EnableCollider(entity, state.Active);
-    }
-
-    if (entity.HasComponent<CircleCollider2DComponent>()) {
-      if (!m_IsRunning)
-        return;
-      Physics::Get().EnableCollider(entity, state.Active);
-    }
-
-    if (entity.HasComponent<ScriptComponentContainer>()) {
-      if (!m_IsRunning)
-        return;
-      ScriptEngine::GetMutable().OnStartEntity(entity);
-    }
+    ApplyActiveState(entity, state.Active);
 
     // Propagate down to all children immediately
     for (UUID childUUID : rel.Children) {
@@ -2293,30 +2485,7 @@ void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
   bool effectiveActive = state.SelfActive && state.HierarchyActive;
   // (a child turned on while its parent was off comes on with the parent)
   state.Active = effectiveActive;
-
-  if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
-    if (!m_IsRunning)
-      return;
-    Physics::Get().EnableRigidbody(entity, effectiveActive);
-  }
-
-  if (entity.HasComponent<BoxCollider2DComponent>()) {
-    if (!m_IsRunning)
-      return;
-    Physics::Get().EnableCollider(entity, effectiveActive);
-  }
-
-  if (entity.HasComponent<CircleCollider2DComponent>()) {
-    if (!m_IsRunning)
-      return;
-    Physics::Get().EnableCollider(entity, effectiveActive);
-  }
-
-  if (entity.HasComponent<ScriptComponentContainer>()) {
-    if (!m_IsRunning)
-      return;
-    ScriptEngine::GetMutable().OnStartEntity(entity);
-  }
+  ApplyActiveState(entity, effectiveActive);
 
   auto &rel = entity.GetComponent<RelationshipComponent>();
   for (UUID childUUID : rel.Children) {
@@ -2392,10 +2561,15 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     TextComponent,
     SliderComponent,
     DropdownComponent,
+    InputTextComponent,
     CanvasComponent,
     CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
+  // Its scripts' field values (the component holds only which scripts: the values are kept by
+  // the script engine, per object). Without them every script started at its defaults.
+  if (prefabRootEntity.HasComponent<ScriptComponentContainer>())
+    ScriptEngine::GetMutable().CopyScriptFields(prefabRootEntity, newEntity, /*keepEdits*/ false);
 
   std::vector<UUID> created{newUUID}; // (every entity this makes, for their scripts below)
 
@@ -2434,10 +2608,13 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         TextComponent,
         SliderComponent,
         DropdownComponent,
+        InputTextComponent,
         CanvasComponent,
         CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
         SelectableComponent
         >(cloned, srcEntity, false);
+      if (srcEntity.HasComponent<ScriptComponentContainer>())
+        ScriptEngine::GetMutable().CopyScriptFields(srcEntity, cloned, /*keepEdits*/ false);
 
       auto &srcRc = srcEntity.GetComponent<RelationshipComponent>();
       for (UUID childOldUUID : srcRc.Children) {
@@ -2729,6 +2906,24 @@ void Scene::MoveEntityAfter(Entity entityToMove, Entity targetEntity) {
   }
 }
 
+void Scene::RefreshActiveStates() {
+  CE_PROFILE_FUNCTION();
+  std::function<void(Entity, bool)> apply = [&](Entity e, bool parentActive) {
+    auto &state = e.GetComponent<ObjectStateComponent>();
+    state.HierarchyActive = parentActive;
+    state.Active = state.SelfActive && parentActive;
+    for (UUID child : e.GetComponent<RelationshipComponent>().Children)
+      if (Entity c = GetEntityByUUID(child))
+        apply(c, state.Active);
+  };
+  auto view = m_Registry.view<RelationshipComponent, ObjectStateComponent>();
+  for (auto id : view) {
+    const UUID parent = view.get<RelationshipComponent>(id).Parent;
+    if (parent == 0 || !GetEntityByUUID(parent)) // (the tops of the hierarchy)
+      apply(Entity{id, this}, true);
+  }
+}
+
 void Scene::RegisterParents() {
   CE_PROFILE_FUNCTION();
   auto view = m_Registry.view<IDComponent, RelationshipComponent>();
@@ -2797,6 +2992,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       TextComponent,
       SliderComponent,
       DropdownComponent,
+      InputTextComponent,
       CanvasComponent,
       CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
       SelectableComponent
@@ -2828,6 +3024,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       TextComponent,
       SliderComponent,
       DropdownComponent,
+      InputTextComponent,
       CanvasComponent,
       CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
       SelectableComponent
@@ -2885,6 +3082,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<TextComponent>();
   removeIfMissingOnPrefab.template operator()<SliderComponent>();
   removeIfMissingOnPrefab.template operator()<DropdownComponent>();
+  removeIfMissingOnPrefab.template operator()<InputTextComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasGroupComponent>();
   removeIfMissingOnPrefab.template operator()<GridLayoutComponent>();
@@ -3170,6 +3368,8 @@ void Scene::OnComponentAdded<SliderComponent>(Entity entity, SliderComponent &co
 
 template <>
 void Scene::OnComponentAdded<DropdownComponent>(Entity entity, DropdownComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<InputTextComponent>(Entity entity, InputTextComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<CanvasComponent>(Entity entity, CanvasComponent &component) { CE_PROFILE_FUNCTION(); }

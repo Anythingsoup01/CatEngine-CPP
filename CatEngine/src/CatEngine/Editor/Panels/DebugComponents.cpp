@@ -359,6 +359,7 @@ void DrawDebugComponents(Entity entity, const Ref<Scene> &context) {
       else if (k == "Panel") DebugGeneric<PanelComponent>(entity);
       else if (k == "Slider") DebugGeneric<SliderComponent>(entity);
       else if (k == "Dropdown") DebugGeneric<DropdownComponent>(entity);
+      else if (k == "InputText") DebugGeneric<InputTextComponent>(entity);
       else if (k == "Button") DebugGeneric<ButtonVisualComponent>(entity);
       else if (k == "Selectable") DebugGeneric<SelectableComponent>(entity);
       else if (k == "EventSystem") DebugGeneric<EventSystemComponent>(entity);

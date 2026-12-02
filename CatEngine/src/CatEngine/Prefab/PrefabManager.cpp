@@ -81,6 +81,7 @@ using PrefabComponents = ComponentGroup<
     TextComponent,
     SliderComponent,
     DropdownComponent,
+    InputTextComponent,
     ButtonVisualComponent,
     SelectableComponent,
     EventSystemComponent>;
@@ -455,7 +456,7 @@ void PrefabManager::CopyComponentsToPrefabEntity(Entity dstPrefabEntity, Entity 
   }
 
   if (dstPrefabEntity.HasComponent<ScriptComponentContainer>()) {
-    ScriptEngine::GetMutable().CopyScriptFields(srcSceneEntity, dstPrefabEntity);
+    ScriptEngine::GetMutable().CopyScriptFields(srcSceneEntity, dstPrefabEntity, /*keepEdits*/ false);
   }
 
   // Remove components that exist on the prefab entity but were removed from the scene entity

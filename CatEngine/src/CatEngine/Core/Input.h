@@ -59,9 +59,6 @@ public:
   static float GetMouseX();
   static float GetMouseY();
 
-  static float GetMouseXOffset();
-  static float GetMouseYOffset();
-
   // ---- Cursor lock ----
   // A locked cursor is held at the lock centre (the game view's centre; the window's by
   // default) and hidden unless made visible; the mouse still reports how it moves (GetMouseDelta).
@@ -95,6 +92,20 @@ public:
   static void UpdateCursor();
   // How far the mouse moved during the last frame, in pixels (locked too).
   static std::pair<float, float> GetMouseDelta() { return {s_DeltaX, s_DeltaY}; }
+  // How far the wheel turned during the last frame, in notches (+y: away from the user, up;
+  // +x: right, on a tilting wheel or touchpad).
+  static std::pair<float, float> GetMouseWheel() { return {s_WheelX, s_WheelY}; }
+  static void AddWheel(float x, float y) { // (from the window's events)
+    s_PendingWheelX += x;
+    s_PendingWheelY += y;
+  }
+
+  // ---- Cursor shape ----
+  // What the cursor looks like over the game, asked for every frame it should (a link under the
+  // pointer: Hand); nothing asked for: the arrow. Shown from the next frame on.
+  enum class CursorShape : int32_t { Arrow = 0, Hand = 1, Text = 2 };
+  static void SetCursorShape(CursorShape shape) { s_PendingShape = shape; }
+  static CursorShape GetCursorShape() { return s_Shape; }
 
   // ---- Typing (for text fields: a game's own, a web page) ----
   // What was typed during the last frame (UTF-8, as the keyboard layout made it), and the keys
@@ -113,6 +124,10 @@ public:
   // A script that has text focus (a web page, a text field of its own) holds the keyboard: the
   // editor's shortcuts (Delete, Ctrl+Z, W/E/R...) leave its keys alone. Asked for every frame.
   static void CaptureKeyboard() { s_PendingCapture = true; }
+
+  // The system clipboard's text (UTF-8; empty when it holds none).
+  static std::string GetClipboardText();
+  static void SetClipboardText(const std::string &utf8);
   static bool IsKeyboardCaptured() { return s_Captured || s_PendingCapture; }
   static void PublishTyping() {
     s_Captured = s_PendingCapture;
@@ -123,9 +138,14 @@ public:
     s_PendingKeys.clear();
   }
 
-  static void ResetMouseOffset() {
-    m_MouseOffsetX = 0;
-    m_MouseOffsetY = 0;
+  // Once a frame, with PublishTyping: the wheel turned and the cursor shape asked for since the
+  // last frame.
+  static void PublishPointer() {
+    s_WheelX = s_PendingWheelX;
+    s_WheelY = s_PendingWheelY;
+    s_PendingWheelX = s_PendingWheelY = 0.0f;
+    s_Shape = s_PendingShape;
+    s_PendingShape = CursorShape::Arrow;
   }
 
 protected:
@@ -133,7 +153,8 @@ protected:
 
 private:
   static inline std::unordered_map<uint32_t, bool> s_ComboState;
-  static inline float m_MouseOffsetX = 0, m_MouseOffsetY = 0;
+  static inline float s_WheelX = 0, s_WheelY = 0, s_PendingWheelX = 0, s_PendingWheelY = 0;
+  static inline CursorShape s_Shape = CursorShape::Arrow, s_PendingShape = CursorShape::Arrow;
   static inline bool s_CursorLocked = false, s_CursorVisible = true, s_LockSuspended = false;
   static inline bool s_HasLockCenter = false;
   static inline float s_LockCenterX = 0, s_LockCenterY = 0;
