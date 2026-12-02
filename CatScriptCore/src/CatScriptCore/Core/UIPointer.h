@@ -21,6 +21,21 @@ struct UIPointer {
   static void SetRay(Vector3 origin, Vector3 direction, bool pressed, float maxDistance = 20.0f) {
     UIPointer_SetRay(&origin, &direction, pressed, maxDistance);
   }
+  // Where the pointer (the mouse, or the ray) is on a UI element: `pixels` of the element's own
+  // (canvas units) from its top-left corner, `normalized` the same as 0..1 of its size (outside
+  // it: below 0 or above 1). False when there's no pointer, or the element isn't laid out.
+  // Pairs with the pointer events (OnPointerDown, OnDrag...) to know where on it they happen.
+  static bool GetPosition(uint64_t element, Vector2 &pixels, Vector2 &normalized) {
+    return UIPointer_GetPosition && UIPointer_GetPosition(element, &pixels, &normalized);
+  }
+  // What a ray meets on the world-space UI right now, without pointing it (to find out whether a
+  // fingertip is at a panel before pointing with it, say).
+  static UIRayHit Raycast(Vector3 origin, Vector3 direction, float maxDistance) {
+    UIRayHit hit;
+    if (UIPointer_Raycast)
+      hit.Hit = UIPointer_Raycast(&origin, &direction, maxDistance, &hit.Entity, &hit.Point, &hit.Distance);
+    return hit;
+  }
   // What the ray hit in the last UI update (for drawing the laser to it).
   static UIRayHit GetHit() {
     UIRayHit hit;

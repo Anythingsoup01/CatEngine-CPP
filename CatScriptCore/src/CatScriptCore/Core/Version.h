@@ -12,4 +12,5 @@
 //   7: Application::GetPackageSetting (what a project chose for a package: Settings > <package>),
 //      GetAssetsPath;
 //      Editor::SetPackageSetting, OpenWindow, PushID / PopID; DynamicTexture
-#define CE_SCRIPT_API_VERSION 7
+//   8: Input::GetTypedText, WasKeyTyped; UIPointer::GetPosition, Raycast
+#define CE_SCRIPT_API_VERSION 8

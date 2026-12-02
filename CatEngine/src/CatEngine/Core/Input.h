@@ -3,6 +3,9 @@
 #include "KeyCodes.h"
 #include "MouseCodes.h"
 
+#include <string>
+#include <vector>
+
 namespace CatEngine {
 
 enum class KeyMod : uint8_t {
@@ -93,6 +96,27 @@ public:
   // How far the mouse moved during the last frame, in pixels (locked too).
   static std::pair<float, float> GetMouseDelta() { return {s_DeltaX, s_DeltaY}; }
 
+  // ---- Typing (for text fields: a game's own, a web page) ----
+  // What was typed during the last frame (UTF-8, as the keyboard layout made it), and the keys
+  // pressed or repeated (held down) during it. Not while the editor's own text fields have the
+  // keyboard.
+  static const std::string &GetTypedText() { return s_Typed; }
+  static bool WasKeyTyped(KeyCode key) {
+    for (KeyCode k : s_TypedKeys)
+      if (k == key)
+        return true;
+    return false;
+  }
+  // (from the window's events, then once a frame to publish them)
+  static void AddTyped(uint32_t codepoint);
+  static void AddTypedKey(KeyCode key) { s_PendingKeys.push_back(key); }
+  static void PublishTyping() {
+    s_Typed.swap(s_PendingTyped);
+    s_PendingTyped.clear();
+    s_TypedKeys.swap(s_PendingKeys);
+    s_PendingKeys.clear();
+  }
+
   static void ResetMouseOffset() {
     m_MouseOffsetX = 0;
     m_MouseOffsetY = 0;
@@ -111,5 +135,7 @@ private:
   static inline bool s_HasLastPosition = false;
   static inline double s_LastX = 0, s_LastY = 0;
   static inline float s_DeltaX = 0, s_DeltaY = 0;
+  static inline std::string s_Typed, s_PendingTyped;
+  static inline std::vector<KeyCode> s_TypedKeys, s_PendingKeys;
 };
 } // namespace CatEngine

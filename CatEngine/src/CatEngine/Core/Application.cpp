@@ -10,6 +10,9 @@
 #include "CatEngine/Scripting/ScriptEngine.h"
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Core/Input.h"
+#include "CatEngine/Event/KeyEvent.h"
+
+#include <imgui.h>
 
 #include "TimeStep.h"
 
@@ -79,6 +82,7 @@ void Application::Run() {
     m_LastFrameTime = time;
 
     Input::UpdateCursor(); // (the lock's mode, and this frame's mouse movement)
+    Input::PublishTyping(); // (what was typed since the last frame)
     AudioEngine::Update(); // (mixer changes; finished one-shots)
     if (!m_Minimized) {
       for (Layer *layer : m_LayerStack)
@@ -116,6 +120,14 @@ void Application::OnEvent(Event &e) {
   // reach the editor half-way through a load.
   if (LoadingScreen::IsActive())
     return;
+
+  // Typing, for scripts (Input::GetTypedText) — not what goes into the editor's own fields.
+  if (!ImGui::GetCurrentContext() || !ImGui::GetIO().WantTextInput) {
+    if (e.GetEventType() == EventType::KeyTyped)
+      Input::AddTyped((uint32_t)static_cast<KeyTypedEvent &>(e).GetKeyCode());
+    else if (e.GetEventType() == EventType::KeyPressed)
+      Input::AddTypedKey(static_cast<KeyPressedEvent &>(e).GetKeyCode());
+  }
 
   for (auto it = m_LayerStack.rbegin(); it != m_LayerStack.rend(); ++it) {
     if (e.Handled)

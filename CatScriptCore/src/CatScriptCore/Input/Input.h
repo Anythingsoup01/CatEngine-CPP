@@ -4,7 +4,10 @@
 
 #include "CatScriptCore/Types/Vector.h"
 
+#include "CatScriptCore/InternalCalls/InternalCalls.h"
+
 #include <cstdint>
+#include <string>
 
 namespace CatEngine {
 
@@ -27,6 +30,16 @@ public:
   // How far the mouse moved since the last frame, in pixels (while the cursor is locked too:
   // that's how a locked cursor is read, e.g. to turn a first-person camera).
   static Vector2 GetMouseDelta();
+
+  // ---- Typing (a text field of the game's own, a web page) ----
+  // What was typed during the last frame, UTF-8, as the keyboard layout made it ("" for none).
+  // Not while one of the editor's own fields has the keyboard.
+  static std::string GetTypedText() {
+    const char *text = Input_GetTypedText ? Input_GetTypedText() : nullptr;
+    return text ? text : "";
+  }
+  // Pressed during the last frame, or repeated while held (for Backspace, the arrows, Enter).
+  static bool WasKeyTyped(KeyCode key) { return Input_WasKeyTyped && Input_WasKeyTyped(key); }
 
   // ---- Cursor lock ----
   // Holds the cursor at the centre of the game view, hidden unless `hideCursor` is false. In

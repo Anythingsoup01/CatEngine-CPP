@@ -28,6 +28,8 @@ CE_ADD_INTERNAL_CALL(Input_SetCursorLocked, void, bool);
 CE_ADD_INTERNAL_CALL(Input_IsCursorLocked, bool);
 CE_ADD_INTERNAL_CALL(Input_SetCursorVisible, void, bool);
 CE_ADD_INTERNAL_CALL(Input_IsCursorVisible, bool);
+CE_ADD_INTERNAL_CALL(Input_GetTypedText, const char *);
+CE_ADD_INTERNAL_CALL(Input_WasKeyTyped, bool, CatEngine::KeyCode);
 
 CE_ADD_INTERNAL_CALL(Object_HasComponent, bool, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_HasScript, bool, uint64_t, const char *);
@@ -169,6 +171,8 @@ CE_ADD_INTERNAL_CALL(MeshCollider3D_SetRestitution, void, uint64_t, float *);
 CE_ADD_INTERNAL_CALL(Draw_Line, void, CatEngine::Vector3 *, CatEngine::Vector3 *, CatEngine::Vector4 *)
 CE_ADD_INTERNAL_CALL(UIPointer_SetRay, void, CatEngine::Vector3 *, CatEngine::Vector3 *, bool, float)
 CE_ADD_INTERNAL_CALL(UIPointer_GetHit, bool, uint64_t *, CatEngine::Vector3 *, float *)
+CE_ADD_INTERNAL_CALL(UIPointer_GetPosition, bool, uint64_t, CatEngine::Vector2 *, CatEngine::Vector2 *)
+CE_ADD_INTERNAL_CALL(UIPointer_Raycast, bool, CatEngine::Vector3 *, CatEngine::Vector3 *, float, uint64_t *, CatEngine::Vector3 *, float *)
 
 // Graphics Internal Calls
 namespace CatEngine { struct VulkanHandles; }

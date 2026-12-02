@@ -33,6 +33,7 @@ void EventSystem::Reset() {
   CE_PROFILE_FUNCTION();
   m_Frame = {};
   m_Pointer = {0.0f, 0.0f};
+  m_PointerInside = false;
   m_RawHit = m_Selected = 0;
   m_OpenDropdown = 0;
   m_DropdownHover = -1;
@@ -92,7 +93,17 @@ void EventSystem::SetRay(const glm::vec3 &origin, const glm::vec3 &direction, bo
 // The nearest world-space canvas element along the ray (within a canvas, the topmost).
 UUID EventSystem::RaycastRay() {
   CE_PROFILE_FUNCTION();
-  m_RayHit = {};
+  m_RayHit = CastRay(m_RayOrigin, m_RayDirection, m_RayMax);
+  return m_RayHit.Hit ? m_RayHit.Entity : UUID(0);
+}
+
+EventSystem::RayHit EventSystem::CastRay(const glm::vec3 &origin, const glm::vec3 &direction, float maxDistance) {
+  CE_PROFILE_FUNCTION();
+  RayHit hit;
+  const float len = glm::length(direction);
+  if (!m_Context || len < 1e-6f)
+    return hit;
+  const glm::vec3 dir = direction / len;
   const auto &list = m_Context->GetUIDrawList();
   for (auto it = list.rbegin(); it != list.rend(); ++it) {
     if (!it->BlocksRaycasts)
@@ -101,21 +112,21 @@ UUID EventSystem::RaycastRay() {
     if (!space || !space->World)
       continue;
     glm::vec2 local;
-    if (!m_Context->RayToCanvas(it->Entity, m_RayOrigin, m_RayDirection, local))
+    if (!m_Context->RayToCanvas(it->Entity, origin, dir, local))
       continue;
     const UIScreenRect *r = m_Context->GetUIRect(it->Entity);
     if (!r || !r->Contains(local) || !Scene::InsideClip(*it, local))
       continue;
     const glm::vec3 point = glm::vec3(space->CanvasToWorld * glm::vec4(local, 0.0f, 1.0f));
-    const float distance = glm::dot(point - m_RayOrigin, m_RayDirection);
-    if (distance < 0.0f || distance > m_RayMax || (m_RayHit.Hit && distance >= m_RayHit.Distance - 1e-4f))
+    const float distance = glm::dot(point - origin, dir);
+    if (distance < 0.0f || distance > maxDistance || (hit.Hit && distance >= hit.Distance - 1e-4f))
       continue;
     Entity e = m_Context->GetEntityByUUID(it->Entity);
     if (!e || !IsRaycastTarget(e))
       continue;
-    m_RayHit = {true, it->Entity, point, distance};
+    hit = {true, it->Entity, point, distance};
   }
-  return m_RayHit.Hit ? m_RayHit.Entity : UUID(0);
+  return hit;
 }
 
 glm::vec2 EventSystem::PointerFor(UUID uiEntity) const {
@@ -567,6 +578,7 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
     m_Pointer = inside ? local : m_Pointer;
     m_RayHit = {};
   }
+  m_PointerInside = inside;
   m_RawHit = !inside ? UUID(0) : m_RayMode ? RaycastRay() : Raycast(m_Pointer); // against last frame's layout
   if (inside && m_OpenDropdown != 0) {
     UIScreenRect list;

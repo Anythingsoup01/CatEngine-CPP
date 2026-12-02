@@ -101,6 +101,25 @@ std::pair<float, float> Input::GetCursorLockCenter() {
   return {window.GetWidth() * 0.5f, window.GetHeight() * 0.5f};
 }
 
+void Input::AddTyped(uint32_t c) {
+  std::string &s = s_PendingTyped;
+  if (c < 0x80) {
+    s += (char)c;
+  } else if (c < 0x800) {
+    s += (char)(0xC0 | (c >> 6));
+    s += (char)(0x80 | (c & 0x3F));
+  } else if (c < 0x10000) {
+    s += (char)(0xE0 | (c >> 12));
+    s += (char)(0x80 | ((c >> 6) & 0x3F));
+    s += (char)(0x80 | (c & 0x3F));
+  } else if (c < 0x110000) {
+    s += (char)(0xF0 | (c >> 18));
+    s += (char)(0x80 | ((c >> 12) & 0x3F));
+    s += (char)(0x80 | ((c >> 6) & 0x3F));
+    s += (char)(0x80 | (c & 0x3F));
+  }
+}
+
 void Input::UpdateCursor() {
   CE_PROFILE_FUNCTION();
   GLFWwindow *window = Application::Get().GetWindow().Get();

@@ -61,6 +61,9 @@ static bool Input_IsKeyReleased(KeyCode keyCode) {
   return Input::IsKeyReleased(keyCode);
 }
 
+static const char *Input_GetTypedText() { return Input::GetTypedText().c_str(); }
+static bool Input_WasKeyTyped(KeyCode key) { return Input::WasKeyTyped(key); }
+
 static bool Input_IsMouseButtonPressed(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonPressed((MouseCode)button); }
 static bool Input_IsMouseButtonReleased(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonReleased((MouseCode)button); }
 
@@ -184,6 +187,32 @@ static void UIPointer_SetRay(glm::vec3 *origin, glm::vec3 *direction, bool press
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
   if (scene && scene->IsRunning() && origin && direction)
     EventSystem::Get().SetRay(*origin, *direction, pressed, maxDistance);
+}
+// Where the pointer is on a UI element: pixels of its own (canvas units) from its top-left
+// corner, and the same as 0..1 of its size. False when there's no pointer or it isn't laid out.
+static bool UIPointer_GetPosition(uint64_t element, glm::vec2 *pixels, glm::vec2 *normalized) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  if (!scene || !scene->IsRunning())
+    return false;
+  const UIScreenRect *rect = scene->GetUIRect(element);
+  glm::vec2 p;
+  if (!rect || !rect->IsValid() || !EventSystem::Get().GetPointerOn(element, p))
+    return false;
+  const glm::vec2 fromTopLeft{p.x - rect->Min.x, rect->Max.y - p.y};
+  if (pixels) *pixels = fromTopLeft;
+  if (normalized) *normalized = fromTopLeft / rect->GetSize();
+  return true;
+}
+static bool UIPointer_Raycast(glm::vec3 *origin, glm::vec3 *direction, float maxDistance, uint64_t *entity, glm::vec3 *point,
+                              float *distance) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  if (!scene || !scene->IsRunning() || !origin || !direction)
+    return false;
+  const EventSystem::RayHit hit = EventSystem::Get().CastRay(*origin, *direction, maxDistance);
+  if (entity) *entity = hit.Hit ? (uint64_t)hit.Entity : 0;
+  if (point) *point = hit.Point;
+  if (distance) *distance = hit.Distance;
+  return hit.Hit;
 }
 static bool UIPointer_GetHit(uint64_t *entity, glm::vec3 *point, float *distance) {
   const EventSystem::RayHit &hit = EventSystem::Get().GetRayHit();
@@ -1546,6 +1575,10 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(DynamicTexture_Release);
   CE_ADD_INTERNAL_CALL(Draw_Line);
   CE_ADD_INTERNAL_CALL(UIPointer_SetRay);
+  CE_ADD_INTERNAL_CALL(UIPointer_GetPosition);
+  CE_ADD_INTERNAL_CALL(UIPointer_Raycast);
+  CE_ADD_INTERNAL_CALL(Input_GetTypedText);
+  CE_ADD_INTERNAL_CALL(Input_WasKeyTyped);
   CE_ADD_INTERNAL_CALL(UIPointer_GetHit);
   CE_ADD_INTERNAL_CALL(Application_Quit);
   CE_ADD_INTERNAL_CALL(Application_IsEditor);

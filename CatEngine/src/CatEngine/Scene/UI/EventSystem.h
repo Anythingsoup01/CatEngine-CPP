@@ -27,11 +27,22 @@ public:
     float Distance = 0.0f;
   };
   const RayHit &GetRayHit() const { return m_RayHit; } // (the last update's)
+  // What a ray meets on the world-space canvases now (the last layout), touching nothing.
+  RayHit CastRay(const glm::vec3 &origin, const glm::vec3 &direction, float maxDistance);
   // viewOrigin/layoutSize map the framebuffer pointer into canvas space.
   void Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, const EventSystemComponent &settings);
   void Reset();
 
   bool IsPointerOverUI() const { return m_RawHit != 0; }
+  // Where the pointer (the mouse, or a ray) is in a UI element's canvas: canvas pixels, Y up.
+  // False when there's no pointer (off the game view, no ray).
+  bool GetPointerOn(UUID uiEntity, glm::vec2 &canvasPoint) const {
+    if (!m_PointerInside || !m_Context)
+      return false;
+    canvasPoint = PointerFor(uiEntity);
+    return true;
+  }
+  bool IsRayPointer() const { return m_RayMode; } // (the last update's pointer was a ray)
   UUID GetRawHit() const { return m_RawHit; }
   UUID GetSelected() const { return m_Selected; }
   void SetSelected(UUID id);
@@ -102,6 +113,7 @@ private:
   UIInputFrame m_Frame;
   EventSystemComponent m_Settings; // copy of the active component's settings
   glm::vec2 m_Pointer{0.0f};
+  bool m_PointerInside = false;
   bool m_RayPending = false, m_RayMode = false, m_RayDown = false;
   glm::vec3 m_RayOrigin{0.0f}, m_RayDirection{0.0f, 0.0f, -1.0f};
   float m_RayMax = 20.0f;

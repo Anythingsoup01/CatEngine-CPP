@@ -121,13 +121,22 @@ static std::vector<fs::directory_entry> ListEntries(const fs::path &dir, bool re
   return out;
 }
 
-// Copies a folder, leaving out Git's own files.
+// Copies a package's folder, leaving out Git's own files and other packages inside it (a folder
+// with a package.yaml of its own, such as an addon kept in the same repository: it's installed
+// on its own, when asked for).
 static void CopyTree(const fs::path &from, const fs::path &to) {
   std::error_code ec;
   fs::create_directories(to, ec);
-  for (const auto &entry : ListEntries(from, true)) {
+  for (auto it = fs::recursive_directory_iterator(from, fs::directory_options::skip_permission_denied, ec);
+       !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    const fs::directory_entry &entry = *it;
+    const bool directory = entry.is_directory(ec);
+    if (entry.path().filename() == ".git" || (directory && fs::exists(entry.path() / "package.yaml", ec))) {
+      it.disable_recursion_pending();
+      continue;
+    }
     const fs::path target = to / fs::relative(entry.path(), from, ec);
-    if (entry.is_directory(ec))
+    if (directory)
       fs::create_directories(target, ec);
     else if (entry.is_regular_file(ec))
       fs::copy_file(entry.path(), target, fs::copy_options::overwrite_existing, ec);
@@ -207,6 +216,7 @@ bool PackageManifest::Load(const fs::path &file, PackageManifest &m, std::string
   }
   for (const auto &k : n["Keywords"])
     m.Keywords.push_back(k.as<std::string>(""));
+  m.AddonFor = n["AddonFor"].as<std::string>("");
   for (const auto &item : n["CreateMenu"]) {
     PackageManifest::CreateItem c{item["Menu"].as<std::string>(""), item["Prefab"].as<std::string>("")};
     // (inside the package: no absolute paths, no climbing out)
@@ -287,6 +297,7 @@ static std::vector<PackageIndexEntry> ReadIndex(const fs::path &dir) {
       e.Author = n["Author"].as<std::string>("");
       e.Repository = n["Repository"].as<std::string>("");
       e.Path = n["Path"].as<std::string>("");
+      e.AddonFor = n["AddonFor"].as<std::string>("");
       for (const auto &k : n["Keywords"])
         e.Keywords.push_back(k.as<std::string>(""));
       for (const auto &v : n["Versions"])
