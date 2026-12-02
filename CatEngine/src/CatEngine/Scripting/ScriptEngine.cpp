@@ -101,7 +101,7 @@ void ScriptEngine::Init() {
 
   CapyInit();
 
-  LoadBinaryClasses(/*reloadLibrary*/ false); // CapyInit just loaded it
+  LoadBinaryClasses(/*reloadLibrary*/ true); // CapyInit just loaded it
 }
 
 size_t ScriptEngine::PlanLoadWork() {
@@ -1039,7 +1039,6 @@ void ScriptEngine::CapyInit() {
     std::scoped_lock lock(s_ProgressMutex);
     s_CompileStatus.clear();
   }
-  Capybara::Capybara::LoadLibrary(Project::GetAssetDirectory() / ".capy/CapyRuntimeLib.so", /*compile*/ false);
   FlushDiagnostics(/*finished*/ true, /*succeeded*/ true); // from the initial compile, if it ran
 }
 

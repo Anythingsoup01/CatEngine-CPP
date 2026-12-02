@@ -11,6 +11,8 @@ CatEngine-*
 EditorLayout.yaml
 imgui.ini
 
+Test-Project/Build/
+
 prebuild
 core
 
