@@ -113,6 +113,7 @@ public:
 
   Entity FindEventSystem();       // first active EventSystemComponent, or empty
   Entity EnsureEventSystem();     // returns the existing one or creates it
+  Entity FindOrCreateCanvas();    // the first canvas, or a new one
 
   // Kept so the viewport panel and script glue don't change.
   void SetUIInput(const UIInputFrame &f);
@@ -256,7 +257,6 @@ private:
   // Before layout: sliders position their fill/handle, dropdowns update their caption.
   void DriveUIControls();
 
-  Entity FindOrCreateCanvas();
   Entity CreateUIElement(const std::string &name, Entity parent);
 
   // Queues the entity in a vector to be deleted

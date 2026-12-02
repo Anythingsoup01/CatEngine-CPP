@@ -63,6 +63,7 @@ static bool Input_IsKeyReleased(KeyCode keyCode) {
 
 static const char *Input_GetTypedText() { return Input::GetTypedText().c_str(); }
 static bool Input_WasKeyTyped(KeyCode key) { return Input::WasKeyTyped(key); }
+static void Input_CaptureKeyboard() { Input::CaptureKeyboard(); }
 
 static bool Input_IsMouseButtonPressed(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonPressed((MouseCode)button); }
 static bool Input_IsMouseButtonReleased(int32_t button) { CE_PROFILE_FUNCTION(); return Input::IsMouseButtonReleased((MouseCode)button); }
@@ -1579,6 +1580,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(UIPointer_Raycast);
   CE_ADD_INTERNAL_CALL(Input_GetTypedText);
   CE_ADD_INTERNAL_CALL(Input_WasKeyTyped);
+  CE_ADD_INTERNAL_CALL(Input_CaptureKeyboard);
   CE_ADD_INTERNAL_CALL(UIPointer_GetHit);
   CE_ADD_INTERNAL_CALL(Application_Quit);
   CE_ADD_INTERNAL_CALL(Application_IsEditor);

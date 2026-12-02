@@ -47,6 +47,8 @@ namespace CatEngine {
 //   Path: ""                     (the package's folder in the repository; "" = its root)
 //   Keywords: [xr, vr]
 //   AddonFor: [OpenXR, Other]    (an addon to those packages: shown with each)
+//   Dependencies: {OpenXR: ">=0.8.0"}  (what it requires, shown before it's installed; the
+//                                 installed package.yaml has the last word)
 //   Versions:
 //     - {Version: 1.0.0, Ref: v1.0.0}   (a tag, branch or commit)
 //
@@ -90,6 +92,7 @@ struct PackageIndexEntry {
   std::string Name, DisplayName, Description, Author, Repository, Path;
   std::vector<std::string> AddonFor;
   std::vector<std::string> Keywords;
+  std::vector<std::pair<std::string, std::string>> Dependencies; // name, version requirement
   std::vector<PackageIndexVersion> Versions; // newest first
 };
 

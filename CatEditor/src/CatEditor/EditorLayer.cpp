@@ -3437,6 +3437,11 @@ bool EditorLayer::OnKeyPressed(KeyPressedEvent &e) {
                  Input::IsKeyPressed(KeyCode::RightControl);
   bool shift = Input::IsKeyPressed(KeyCode::LeftShift) ||
                Input::IsKeyPressed(KeyCode::RightShift);
+  // The game has the keyboard (a script's text focus, Input::CaptureKeyboard): only stopping it
+  // (Ctrl+F5, Ctrl+F7) is the editor's.
+  if (m_SceneState != SceneState::Edit && Input::IsKeyboardCaptured() &&
+      !(control && (e.GetKeyCode() == KeyCode::F5 || e.GetKeyCode() == KeyCode::F7)))
+    return false;
   // Anything a shortcut does (delete, paste, duplicate...) is picked up by the history.
   m_History.NotePossibleChange();
 

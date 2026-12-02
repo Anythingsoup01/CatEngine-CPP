@@ -310,6 +310,9 @@ static std::vector<PackageIndexEntry> ReadIndex(const fs::path &dir) {
       e.Repository = n["Repository"].as<std::string>("");
       e.Path = n["Path"].as<std::string>("");
       e.AddonFor = ReadNames(n["AddonFor"]);
+      if (const YAML::Node deps = n["Dependencies"]; deps && deps.IsMap())
+        for (const auto &d : deps)
+          e.Dependencies.push_back({d.first.as<std::string>(""), d.second.as<std::string>("*")});
       for (const auto &k : n["Keywords"])
         e.Keywords.push_back(k.as<std::string>(""));
       for (const auto &v : n["Versions"])

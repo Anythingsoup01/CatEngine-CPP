@@ -110,7 +110,13 @@ public:
   // (from the window's events, then once a frame to publish them)
   static void AddTyped(uint32_t codepoint);
   static void AddTypedKey(KeyCode key) { s_PendingKeys.push_back(key); }
+  // A script that has text focus (a web page, a text field of its own) holds the keyboard: the
+  // editor's shortcuts (Delete, Ctrl+Z, W/E/R...) leave its keys alone. Asked for every frame.
+  static void CaptureKeyboard() { s_PendingCapture = true; }
+  static bool IsKeyboardCaptured() { return s_Captured || s_PendingCapture; }
   static void PublishTyping() {
+    s_Captured = s_PendingCapture;
+    s_PendingCapture = false;
     s_Typed.swap(s_PendingTyped);
     s_PendingTyped.clear();
     s_TypedKeys.swap(s_PendingKeys);
@@ -136,6 +142,7 @@ private:
   static inline double s_LastX = 0, s_LastY = 0;
   static inline float s_DeltaX = 0, s_DeltaY = 0;
   static inline std::string s_Typed, s_PendingTyped;
+  static inline bool s_Captured = false, s_PendingCapture = false;
   static inline std::vector<KeyCode> s_TypedKeys, s_PendingKeys;
 };
 } // namespace CatEngine

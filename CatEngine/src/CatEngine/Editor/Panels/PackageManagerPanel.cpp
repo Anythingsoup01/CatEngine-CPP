@@ -153,28 +153,43 @@ void PackageManagerPanel::DrawDetails() {
   ImGui::TextUnformatted((manifest ? manifest->Description : entry->Description).c_str());
   ImGui::PopTextWrapPos();
   ImGui::Spacing();
-  if (const std::vector<std::string> hosts = manifest ? manifest->AddonFor : entry->AddonFor; !hosts.empty()) {
-    ImGui::TextDisabled("An addon to");
-    for (const std::string &host : hosts) {
-      const bool in = std::any_of(installed.begin(), installed.end(), [&](const auto &p) { return p.Manifest.Name == host; });
+  if (const std::vector<std::string> hosts = manifest ? manifest->AddonFor : entry->AddonFor; !hosts.empty())
+    ImGui::TextDisabled("An addon (optional): shown on the pages of %s", Joined(hosts).c_str());
+
+  // What it requires: each package, whether the project has it, and a link to its page.
+  // (The installed package.yaml says; before that, the index does.)
+  if (const auto &deps = manifest ? manifest->Dependencies : entry->Dependencies; !deps.empty()) {
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Requires");
+    bool missing = false;
+    for (const auto &[name, req] : deps) {
+      const InstalledPackage *have = nullptr;
+      for (const auto &p : installed)
+        if (p.Manifest.Name == name)
+          have = &p;
+      const PackageIndexEntry *listed = PackageManager::FindInIndex(name);
+      const std::string shown = have ? have->Manifest.DisplayName : listed ? listed->DisplayName : name;
+      ImGui::PushID(name.c_str());
+      ImGui::Bullet();
+      if (ImGui::SmallButton(shown.c_str()))
+        m_Selected = name;
       ImGui::SameLine();
-      if (ImGui::SmallButton((host + (in ? "" : " (not in)")).c_str()))
-        m_Selected = host;
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(in ? "In the project" : "Not in the project: installing this addon installs it");
+      if (have)
+        ImGui::TextDisabled("%s  (in the project: %s)", req.c_str(), have->Manifest.Version.c_str());
+      else {
+        ImGui::TextDisabled("%s  (not in the project)", req.c_str());
+        missing = true;
+      }
+      ImGui::PopID();
     }
-    ImGui::TextDisabled("Installing it installs whichever of them the project doesn't have.");
+    if (missing && !manifest)
+      ImGui::TextDisabled("Installing it installs what the project doesn't have.");
   }
 
   if (manifest) {
     if (!manifest->License.empty())
       ImGui::TextDisabled("License: %s", manifest->License.c_str());
     ImGui::TextDisabled("Script API: %d (this engine: %d)", manifest->ScriptAPI, PackageManager::ScriptAPIVersion());
-    if (!manifest->Dependencies.empty()) {
-      ImGui::TextDisabled("Depends on:");
-      for (const auto &[name, req] : manifest->Dependencies)
-        ImGui::BulletText("%s %s", name.c_str(), req.c_str());
-    }
     if (!manifest->Link.empty()) {
       std::string libs;
       for (const auto &l : manifest->Link)

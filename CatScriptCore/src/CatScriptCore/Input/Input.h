@@ -40,6 +40,12 @@ public:
   }
   // Pressed during the last frame, or repeated while held (for Backspace, the arrows, Enter).
   static bool WasKeyTyped(KeyCode key) { return Input_WasKeyTyped && Input_WasKeyTyped(key); }
+  // Call every frame while something of yours has text focus: in the editor, its shortcuts
+  // (Delete, Ctrl+Z, Ctrl+C/V, W/E/R...) then leave the keys to the game.
+  static void CaptureKeyboard() {
+    if (Input_CaptureKeyboard)
+      Input_CaptureKeyboard();
+  }
 
   // ---- Cursor lock ----
   // Holds the cursor at the centre of the game view, hidden unless `hideCursor` is false. In

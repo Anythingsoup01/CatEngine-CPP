@@ -780,8 +780,21 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
       ++opened;
     if (opened + 1 == (int)parts.size()) {
       if (ImGui::MenuItem(parts.back().c_str(), nullptr, false, item.Prefab != 0)) {
-        if (Entity e = m_Context->InstantiatePrefab(item.Prefab, parent))
-          FinishCreate(e, parent);
+        if (Entity e = m_Context->InstantiatePrefab(item.Prefab, parent)) {
+          // A UI element goes into a canvas (the first, or a new one) and gets the Event
+          // System that gives it the pointer, as the built-in UI items do.
+          UUID where = parent;
+          if (e.HasComponent<RectTransformComponent>() && !e.HasComponent<CanvasComponent>()) {
+            if (!m_Context->IsUnderCanvas(e)) {
+              Entity canvas = m_Context->FindOrCreateCanvas();
+              m_Context->ReparentEntity(e, canvas);
+              where = canvas.GetUUID();
+            }
+            if (!m_Context->IsPrefabScene())
+              m_Context->EnsureEventSystem();
+          }
+          FinishCreate(e, where);
+        }
       }
       if (item.Prefab == 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s: its prefab isn't imported yet", item.Package.c_str());

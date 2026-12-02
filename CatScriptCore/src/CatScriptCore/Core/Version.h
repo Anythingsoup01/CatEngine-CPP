@@ -13,4 +13,5 @@
 //      GetAssetsPath;
 //      Editor::SetPackageSetting, OpenWindow, PushID / PopID; DynamicTexture
 //   8: Input::GetTypedText, WasKeyTyped; UIPointer::GetPosition, Raycast
-#define CE_SCRIPT_API_VERSION 8
+//   9: Input::CaptureKeyboard
+#define CE_SCRIPT_API_VERSION 9
