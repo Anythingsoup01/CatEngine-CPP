@@ -1,0 +1,41 @@
+#pragma once
+
+#include "CatEngine/Core/Core.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <cstdint>
+
+namespace CatEngine {
+
+class Framebuffer;
+class Scene;
+
+// ---------------------------------------------------------------------------------------------
+// Rendering scripts ask for (the script core's RenderTexture): the scene drawn from any pose and
+// field of view into a texture of their own, and that texture copied into an image made outside
+// the engine (an OpenXR swapchain image, a capture SDK's buffer...). Requests made during the
+// frame's update run after every layer has updated, in the order made, in the same frame.
+// ---------------------------------------------------------------------------------------------
+namespace ExternalRendering {
+
+uint32_t CreateTarget(uint32_t width, uint32_t height); // 0 on failure
+void ReleaseTarget(uint32_t id);
+Ref<Framebuffer> GetTarget(uint32_t id);
+void ReleaseAll(); // (scripts unloading, the project closing)
+
+// The scene from `position` facing `rotation` (-Z forward, +Y up), with a field of view given as
+// four angles in radians (left and down negative), as OpenXR describes each eye's.
+void QueueRender(uint32_t target, const Ref<Scene> &scene, const glm::vec3 &position, const glm::quat &rotation,
+                 const glm::vec4 &fovLeftRightUpDown, float nearClip, float farClip);
+
+// Into a VkImage made by someone else (same device): scaled to fit, rows top first, left in
+// `finalLayout` (a VkImageLayout). Vulkan only; false otherwise.
+bool QueueCopyToVulkanImage(uint32_t target, uint64_t vkImage, uint32_t width, uint32_t height, int32_t finalLayout);
+
+void ExecuteQueued(); // (Application, once a frame after the layers' update)
+
+} // namespace ExternalRendering
+
+} // namespace CatEngine

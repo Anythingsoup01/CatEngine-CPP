@@ -32,6 +32,8 @@
 #include "CatScriptCore/Scene/SceneManager.h"
 #include "CatScriptCore/Core/Application.h"
 #include "CatScriptCore/Core/Audio.h"
+#include "CatScriptCore/Core/Version.h"
+#include "CatScriptCore/Core/Graphics.h"
 #include "CatScriptCore/Asset/AudioClip.h"
 #include "CatScriptCore/Asset/AnimationAssets.h"
 #include "CatScriptCore/Scene/Editor/Console.h"

@@ -2,6 +2,8 @@
 #include "Scene.h"
 #include "CatEngine/Audio/AudioClip.h"
 #include "CatEngine/Audio/AudioEngine.h"
+#include "CatEngine/Renderer/ExternalRendering.h"
+#include "CatEngine/Renderer/Framebuffer.h"
 #include "CatEngine/Animation/AnimatorController.h"
 
 #include "Components/Components.h" // IWYU pragma: keep
@@ -537,6 +539,7 @@ AnimatorPlayback *Scene::GetAnimatorPlayback(Entity e) {
 }
 
 void Scene::StopAllAudio() {
+  ExternalRendering::ReleaseAll(); // (scripts' render textures: their scripts are gone)
   for (auto &[id, state] : m_AudioSources)
     AudioEngine::DestroySound(state.Sound);
   m_AudioSources.clear();
@@ -1415,6 +1418,30 @@ void Scene::DrawUICanvases() {
   Renderer2D::BeginScene(projection, glm::mat4(1.0f));
   DrawUIList(UIDrawPass::GameScreen);
   Renderer2D::EndScene();
+}
+
+void Scene::RenderView(Framebuffer &target, const glm::mat4 &projection, const glm::mat4 &cameraTransform) {
+  CE_PROFILE_FUNCTION();
+  target.Bind();
+  const auto &spec = target.GetSpecification();
+  RenderCommand::SetViewport(0, 0, spec.Width, spec.Height);
+  // As the primary camera sees: its background and the layers it draws.
+  glm::vec4 background{0.0f, 0.0f, 0.0f, 1.0f};
+  uint32_t mask = 0xFFFFFFFFu;
+  if (Entity cam = GetPrimaryCameraEntity()) {
+    background = cam.GetComponent<CameraComponent>().BackgroundColor;
+    mask = cam.GetComponent<CameraComponent>().CullingMask;
+  }
+  RenderCommand::Clear(background);
+  m_RenderMask = mask;
+  Render3D(projection * glm::inverse(cameraTransform), glm::vec3(cameraTransform[3]));
+  Renderer2D::BeginScene(projection, cameraTransform);
+  for (auto entityID : GetRootEntities())
+    if (Entity root = GetEntityByUUID(entityID))
+      DrawEntityRecursive(root, glm::mat4(1.0f));
+  DrawWorldCanvases();
+  Renderer2D::EndScene();
+  m_RenderMask = 0xFFFFFFFFu;
 }
 
 glm::vec2 Scene::CameraCanvasLayoutSize(Entity camera, const CanvasComponent &canvas) const {

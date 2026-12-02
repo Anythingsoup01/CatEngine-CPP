@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Application.h"
 #include "CatEngine/Audio/AudioEngine.h"
+#include "CatEngine/Renderer/ExternalRendering.h"
 #include "CatEngine/Core/LoadingScreen.h"
 
 #include "CatEngine/Renderer/RenderAPI.h"
@@ -82,6 +83,7 @@ void Application::Run() {
     if (!m_Minimized) {
       for (Layer *layer : m_LayerStack)
         layer->OnUpdate(deltaTime);
+      ExternalRendering::ExecuteQueued(); // (what scripts asked to render this frame)
     }
 
     m_ImGuiLayer->Begin();

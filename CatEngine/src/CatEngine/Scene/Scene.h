@@ -23,6 +23,7 @@
 namespace CatEngine {
 
 class Entity;
+class Framebuffer;
 
 struct TextComponent;
 struct CanvasComponent;
@@ -235,6 +236,10 @@ private:
 
   void DrawUICanvases(EditorCamera &camera);
   void DrawUICanvases();
+public:
+  // The scene into `target` through any camera (ExternalRendering: script render textures).
+  void RenderView(Framebuffer &target, const glm::mat4 &projection, const glm::mat4 &cameraTransform);
+private:
 
 
   void DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld);

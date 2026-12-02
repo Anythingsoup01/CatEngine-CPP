@@ -245,6 +245,31 @@ bool EditorAssetManager::ReloadAssetFromDisk(const std::filesystem::path &assetF
   return Reimport(handle);
 }
 
+AssetHandle EditorAssetManager::AdoptAssetFile(const std::filesystem::path &assetFile) {
+  CE_PROFILE_FUNCTION();
+  const std::filesystem::path absPath = std::filesystem::absolute(assetFile);
+  AssetHandle handle;
+  Asset::MetaData parsed;
+  if (!ReadAssetFile(absPath, handle, parsed))
+    return 0;
+  const std::filesystem::path root = std::filesystem::absolute(AssetRoot());
+  parsed.FilePath = std::filesystem::relative(absPath, root);
+  parsed.SourceFilePath = std::filesystem::relative(absPath.parent_path() / parsed.SourceFilePath.filename(), root);
+  if (m_AssetRegistry.contains(handle)) {
+    CE_API_WARN("'{}' has the same asset handle as '{}': it gets a new one", parsed.FilePath.generic_string(),
+                m_AssetRegistry.at(handle).FilePath.generic_string());
+    handle = AssetHandle();
+    parsed.Version = 0;
+  }
+  if (parsed.Type == AssetType::Prefab)
+    PrefabManager::Get().AddPrefab(handle);
+  m_AssetRegistry[handle] = parsed;
+  m_AssetRegistryFileMap[PathHash(absPath)] = handle;
+  SerializeAsset(handle); // (its paths as they are here)
+  ImportAssetFromDisk(handle, parsed);
+  return handle;
+}
+
 void EditorAssetManager::DeleteAsset(AssetHandle handle, bool deleteSource, bool retainSceneFocus) {
   CE_PROFILE_FUNCTION();
   if (!m_AssetRegistry.contains(handle))

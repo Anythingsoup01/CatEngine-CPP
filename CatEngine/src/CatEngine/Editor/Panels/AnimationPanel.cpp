@@ -24,6 +24,7 @@ void AnimationPanel::Open(AssetHandle clip) {
   if (!panel)
     return;
   if (panel->m_Clip != clip) {
+    panel->m_Recording = false;
     panel->Restore();
     panel->m_Clip = clip;
     panel->m_Time = 0.0f;
@@ -38,6 +39,7 @@ void AnimationPanel::SetSceneContext(const Ref<Scene> &context) {
     return;
   Restore(); // (on the scene it was previewed on)
   m_Playing = false;
+  m_Recording = false;
   m_Context = context;
   m_NeedsApply = true;
 }
@@ -129,9 +131,110 @@ void AnimationPanel::AddKey(AnimationClip &clip, size_t index, Entity target) {
   Changed();
 }
 
+// ---- Recording --------------------------------------------------------------------------------
+
+Entity AnimationPanel::GetSelected() const {
+  auto hierarchy = PanelManager::FindPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  Entity e = hierarchy ? hierarchy->GetSelectedEntity() : Entity{};
+  return e && m_Context ? m_Context->GetEntityByUUID(e.GetUUID()) : Entity{};
+}
+
+void AnimationPanel::TakeBaseline(Entity selected) {
+  m_Baseline.clear();
+  m_BaselineFor = selected ? selected.GetUUID() : UUID(0);
+  if (!selected)
+    return;
+  for (int p = 0; p < (int)AnimProperty::Count; ++p) {
+    BaselineValue v;
+    if (AnimBinding::Read(selected, (AnimProperty)p, v.Value, v.Text))
+      m_Baseline[p] = v;
+  }
+}
+
+void AnimationPanel::RecordChanges(AnimationClip &clip, Entity target, Entity selected) {
+  std::string path;
+  if (!target || !selected || !AnimBinding::PathOf(target, selected, path)) {
+    m_Baseline.clear();
+    m_BaselineFor = 0;
+    return;
+  }
+  if (selected.GetUUID() != m_BaselineFor) { // (a new selection: what it is now is the start)
+    TakeBaseline(selected);
+    return;
+  }
+  const float time = std::clamp(m_Snap > 0.0f ? std::round(m_Time / m_Snap) * m_Snap : m_Time, 0.0f, clip.Duration);
+  for (auto &[p, before] : m_Baseline) {
+    const AnimProperty property = (AnimProperty)p;
+    BaselineValue now;
+    if (!AnimBinding::Read(selected, property, now.Value, now.Text))
+      continue;
+    const int n = AnimPropertyComponents(property);
+    bool changed = now.Text != before.Text;
+    for (int c = 0; c < n && !changed; ++c)
+      changed = std::abs(now.Value[c] - before.Value[c]) > 1e-5f;
+    if (!changed)
+      continue;
+    AnimTrack *track = clip.FindTrack(path, property);
+    if (!track) { // a new track: and if this isn't its start, the value before as its first key
+      AnimTrack t;
+      t.Path = path;
+      t.Property = property;
+      if (time > 1e-4f)
+        t.Keys.push_back({0.0f, before.Value, before.Text, AnimInterpolation::Linear});
+      clip.Tracks.push_back(std::move(t));
+      track = &clip.Tracks.back();
+      const bool saved = std::any_of(m_Saved.begin(), m_Saved.end(),
+                                     [&](const Saved &s) { return s.Entity == selected.GetUUID() && s.Property == property; });
+      if (!saved) // (so ending preview puts back the value from before recording)
+        m_Saved.push_back({selected.GetUUID(), property, before.Value, before.Text});
+    }
+    bool replaced = false;
+    for (AnimKey &k : track->Keys)
+      if (std::abs(k.Time - time) < 1e-3f) {
+        k.Value = now.Value;
+        k.Text = now.Text;
+        replaced = true;
+      }
+    if (!replaced) {
+      AnimKey key{time, now.Value, now.Text, AnimInterpolation::Linear};
+      if (!track->Keys.empty())
+        key.Interpolation = track->Keys.front().Interpolation;
+      track->Keys.push_back(key);
+      track->SortKeys();
+    }
+    before = now;
+    Project::GetActive()->GetEditorAssetManager()->MarkDirty(m_Clip); // (no re-preview: it already shows this)
+  }
+}
+
 // ---- Drawing ----------------------------------------------------------------------------------
 
 void AnimationPanel::DrawToolbar(AnimationClip &clip) {
+  // Record: changes to the selected object become keys at the playhead.
+  {
+    const bool rec = m_Recording;
+    ImGui::PushStyleColor(ImGuiCol_Button, rec ? ImVec4(0.78f, 0.18f, 0.16f, 1.0f) : EditorTheme::Button);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rec ? ImVec4(0.88f, 0.25f, 0.22f, 1.0f) : EditorTheme::ButtonHovered);
+    ImGui::BeginDisabled(!GetTarget());
+    if (ImGui::Button(rec ? "Recording" : "Record", ImVec2(78.0f, 0.0f))) {
+      m_Recording = !m_Recording;
+      if (m_Recording) {
+        m_Playing = false;
+        m_Preview = true;
+        m_LockedByRecord = !m_LockTarget; // (the animated object stays put while children are selected)
+        m_LockTarget = true;
+        TakeBaseline(GetSelected());
+      } else if (m_LockedByRecord) {
+        m_LockTarget = false;
+        m_LockedByRecord = false;
+      }
+    }
+    ImGui::EndDisabled();
+    ImGui::PopStyleColor(2);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+      ImGui::SetTooltip("Record: move, turn or change the selected object (or one under it)\nand it's keyed at the playhead. Tracks are made as needed.");
+    ImGui::SameLine();
+  }
   // Transport
   if (ImGui::Button("|<")) {
     m_Time = 0.0f;
@@ -476,6 +579,8 @@ void AnimationPanel::OnImGuiRender(bool &isOpen) {
     title += " - " + Project::GetActive()->GetEditorAssetManager()->GetMetaData(m_Clip).AssetName;
   if (clip && Project::GetActive()->GetEditorAssetManager()->IsDirty(m_Clip))
     title += " *";
+  if (m_Recording)
+    title += "  [REC]";
   title += "###AnimationPanel";
   const bool visible = ImGui::Begin(title.c_str(), &isOpen);
   if (!isOpen || !visible) {
@@ -509,6 +614,12 @@ void AnimationPanel::OnImGuiRender(bool &isOpen) {
     ImGui::End();
     return;
   }
+
+  // Recording: key what changed since last frame (not while playing back).
+  if (m_Recording && !target)
+    m_Recording = false;
+  if (m_Recording && !m_Playing)
+    RecordChanges(*clip, target, GetSelected());
 
   // Playback.
   if (m_Playing) {
@@ -547,6 +658,12 @@ void AnimationPanel::OnImGuiRender(bool &isOpen) {
   if (m_NeedsApply) {
     ApplyPreview(*clip, target);
     m_NeedsApply = false;
+    if (m_Recording) // (the preview moved things: that's not an edit)
+      TakeBaseline(GetSelected());
+  }
+  if (m_Recording) { // a red frame round the panel while it records
+    const ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
+    ImGui::GetForegroundDrawList()->AddRect(a, b, IM_COL32(220, 50, 45, 255), 0.0f, 0, 2.0f);
   }
   ImGui::End();
 }

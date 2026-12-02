@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "ScriptEngine.h"
+#include "CatEngine/Packages/PackageManager.h"
 #include "CatEngine/Physics/Physics.h"
 
 #include "ScriptGlue.h"
@@ -111,6 +112,7 @@ size_t ScriptEngine::PlanLoadWork() {
                                          Application::Get().GetMainPath() / "CatScriptCore/src");
   Capybara::Capybara::SetExtraIncludeDirectories({Application::Get().GetMainPath() / "CatPhysics/include"});
   Capybara::Jit::SetSourcePath(Project::GetAssetDirectory());
+  PackageManager::ApplyScriptBuildFlags(); // (the system libraries installed packages' scripts use)
   if (!Capybara::Jit::HasSourceFiles())
     return 0;
   bool willLink = false;

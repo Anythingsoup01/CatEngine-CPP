@@ -161,6 +161,15 @@ CE_ADD_INTERNAL_CALL(MeshCollider3D_SetRestitution, void, uint64_t, float *);
 
 
 
+// Graphics Internal Calls
+namespace CatEngine { struct VulkanHandles; }
+CE_ADD_INTERNAL_CALL(Graphics_GetAPI, int32_t)
+CE_ADD_INTERNAL_CALL(Graphics_GetVulkanHandles, bool, CatEngine::VulkanHandles *)
+CE_ADD_INTERNAL_CALL(RenderTexture_Create, uint32_t, uint32_t, uint32_t)
+CE_ADD_INTERNAL_CALL(RenderTexture_Release, void, uint32_t)
+CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene, void, uint32_t, CatEngine::Vector3 *, CatEngine::Vector4 *, CatEngine::Vector4 *, float, float)
+CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage, bool, uint32_t, uint64_t, uint32_t, uint32_t, int32_t)
+
 // Audio Internal Calls
 CE_ADD_INTERNAL_CALL(AudioSource_GetClip, uint64_t, uint64_t)
 CE_ADD_INTERNAL_CALL(AudioSource_SetClip, void, uint64_t, uint64_t)

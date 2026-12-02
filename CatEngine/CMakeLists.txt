@@ -102,6 +102,9 @@ src/CatEngine/Audio/MiniAudio.cpp
 src/CatEngine/Animation/AnimationClip.cpp
 src/CatEngine/Animation/AnimatorController.cpp
 src/CatEngine/Editor/Panels/AudioMixerPanel.cpp
+src/CatEngine/Packages/PackageManager.cpp
+src/CatEngine/Renderer/ExternalRendering.cpp
+src/CatEngine/Editor/Panels/PackageManagerPanel.cpp
 src/CatEngine/Editor/Panels/AnimationPanel.cpp
 src/CatEngine/Editor/Panels/AnimatorPanel.cpp
 src/CatEngine/Editor/EditorLayouts.cpp
@@ -428,6 +431,9 @@ src/CatEngine/Prefab/PrefabManager.cpp
 )
 
 target_precompile_headers(CatEngine PUBLIC src/cepch.h)
+
+# (only for the script core's version: CatScriptCore/Core/Version.h)
+target_include_directories(CatEngine PRIVATE ../CatScriptCore/src)
 
 # Public: modules and the editor build against the same headers.
 target_include_directories(CatEngine PUBLIC

@@ -1,0 +1,8 @@
+#pragma once
+
+// The script core's API version: what packages build against. A package's package.yaml names the
+// lowest it needs (ScriptAPI: 2); the engine won't install one that needs more than this.
+//   Raise it when something is added that packages can use; old packages keep working.
+//   1: the first versioned API (components, audio, animation, UI, editor scripting)
+//   2: graphics interop (Graphics, RenderTexture), package-declared link libraries
+#define CE_SCRIPT_API_VERSION 2

@@ -59,7 +59,10 @@ public:
   uint32_t GetVersion(AssetHandle handle) const;  // 0 if not loaded
   bool IsDirty(AssetHandle handle) const;         // unsaved changes in memory
   void MarkDirty(AssetHandle handle);
-  bool SaveAsset(AssetHandle handle);             // false if not loaded, read-only, or the write failed
+  bool SaveAsset(AssetHandle handle);
+  // An asset file that came with its source from elsewhere (a package): registered under its own
+  // handle (a new one only if that's taken), its paths set to where it is now. 0 if unreadable.
+  AssetHandle AdoptAssetFile(const std::filesystem::path &assetFile);             // false if not loaded, read-only, or the write failed
   int SaveDirty();                                // returns how many were saved
 
   // Working Copy of Assets

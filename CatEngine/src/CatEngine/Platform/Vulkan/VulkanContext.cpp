@@ -237,6 +237,12 @@ void VulkanContext::CreateDevice() {
   std::vector<const char *> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
   if (HasDeviceExtension(m_PhysicalDevice, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME))
     extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME); // (ImGui's backend asks for it by name)
+  // Sharing images with other programs' code on this device (OpenXR runtimes, capture tools): what
+  // they ask for beyond Vulkan 1.3's core, when the driver has it.
+  for (const char *interop : {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
+                              VK_KHR_EXTERNAL_FENCE_FD_EXTENSION_NAME})
+    if (HasDeviceExtension(m_PhysicalDevice, interop))
+      extensions.push_back(interop);
   if (m_DepthClipControl)
     extensions.push_back(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 

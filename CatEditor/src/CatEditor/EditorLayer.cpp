@@ -36,6 +36,8 @@
 #include "CatEngine/Editor/Panels/AudioMixerPanel.h"
 #include "CatEngine/Editor/Panels/AnimationPanel.h"
 #include "CatEngine/Editor/Panels/AnimatorPanel.h"
+#include "CatEngine/Editor/Panels/PackageManagerPanel.h"
+#include "CatEngine/Packages/PackageManager.h"
 #include "CatEngine/Editor/Panels/SettingsPanel.h"
 #include "CatEngine/Editor/EditorPreferences.h"
 #include "CatEngine/Editor/EditorExtensions.h"
@@ -90,6 +92,7 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<AudioMixerPanel>("AudioMixerPanel", false);
   m_PanelManager->AddPanel<AnimationPanel>("AnimationPanel", false);
   m_PanelManager->AddPanel<AnimatorPanel>("AnimatorPanel", false);
+  m_PanelManager->AddPanel<PackageManagerPanel>("PackageManagerPanel", false);
   // The enabled modules (Modules.ini) add their panels and hooks, before the saved layout below
   // restores them.
   ModuleManager::LoadEnabled();
@@ -153,6 +156,7 @@ void EditorLayer::OnUpdate(Time deltaTime) {
   m_BlockKeyboardEvents = !(m_SceneViewportPanel.IsFocused() || m_SceneViewportPanel.IsHovered());
 
   if (m_ProjectActive) {
+    PackageManager::Update(); // (finishes package installs fetched in the background)
     Project::GetActive()->UpdateAssetManager();
     OnUpdateEditor(deltaTime);
     switch (m_SceneState) {

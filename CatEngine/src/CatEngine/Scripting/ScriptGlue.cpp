@@ -2,6 +2,9 @@
 
 #include "ScriptGlue.h"
 #include "CatEngine/Audio/AudioClip.h"
+#include "CatEngine/Renderer/ExternalRendering.h"
+#include "CatEngine/Renderer/RenderAPI.h"
+#include "CatEngine/Platform/Vulkan/VulkanContext.h"
 #include "CatEngine/Audio/AudioEngine.h"
 #include "CatEngine/AssetManager/AssetManager.h"
 
@@ -169,6 +172,38 @@ static uint64_t Object_FindObjectByName(const char *name) {
 }
 
 #pragma region Application
+
+// ---- Graphics (ExternalRendering) ----
+struct ScriptVulkanHandles { // (CatScriptCore/Core/Graphics.h's VulkanHandles)
+  uint64_t Instance, PhysicalDevice, Device, Queue;
+  uint32_t QueueFamilyIndex, QueueIndex;
+};
+static int32_t Graphics_GetAPI() {
+  switch (RenderAPI::Get()) {
+    case RenderAPI::API::OpenGL: return 1;
+    case RenderAPI::API::Vulkan: return 2;
+    default: return 0;
+  }
+}
+static bool Graphics_GetVulkanHandles(ScriptVulkanHandles *out) {
+  if (!out || RenderAPI::Get() != RenderAPI::API::Vulkan)
+    return false;
+  VulkanContext &ctx = VulkanContext::Get();
+  *out = {(uint64_t)ctx.GetInstance(), (uint64_t)ctx.GetPhysicalDevice(), (uint64_t)ctx.GetDevice(), (uint64_t)ctx.GetQueue(),
+          ctx.GetQueueFamily(), 0};
+  return true;
+}
+static uint32_t RenderTexture_Create(uint32_t w, uint32_t h) { return ExternalRendering::CreateTarget(w, h); }
+static void RenderTexture_Release(uint32_t id) { ExternalRendering::ReleaseTarget(id); }
+static void RenderTexture_RenderScene(uint32_t id, glm::vec3 *position, glm::vec4 *rotation, glm::vec4 *fov, float nearClip, float farClip) {
+  if (!position || !rotation || !fov)
+    return;
+  ExternalRendering::QueueRender(id, ScriptEngine::GetMutable().GetSceneContext(), *position,
+                                 glm::quat(rotation->w, rotation->x, rotation->y, rotation->z), *fov, nearClip, farClip);
+}
+static bool RenderTexture_CopyToVulkanImage(uint32_t id, uint64_t image, uint32_t w, uint32_t h, int32_t layout) {
+  return ExternalRendering::QueueCopyToVulkanImage(id, image, w, h, layout);
+}
 
 // ---- Audio ----
 static Entity AudioEntity(UUID id, Ref<Scene> &scene) {
@@ -1391,6 +1426,12 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Animator_SetSpeed);
   CE_ADD_INTERNAL_CALL(Animator_GetController);
   CE_ADD_INTERNAL_CALL(Animator_SetController);
+  CE_ADD_INTERNAL_CALL(Graphics_GetAPI);
+  CE_ADD_INTERNAL_CALL(Graphics_GetVulkanHandles);
+  CE_ADD_INTERNAL_CALL(RenderTexture_Create);
+  CE_ADD_INTERNAL_CALL(RenderTexture_Release);
+  CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);
+  CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage);
   CE_ADD_INTERNAL_CALL(Application_Quit);
   CE_ADD_INTERNAL_CALL(Application_IsEditor);
   CE_ADD_INTERNAL_CALL(Application_IsPlaying);
