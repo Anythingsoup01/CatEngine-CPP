@@ -1366,6 +1366,8 @@ CE_PROFILE_FUNCTION();
   (
       []() {
         const char *typeName = ComponentToString<Component>();
+        // (every component scripts can name needs one: REGISTER_COMPONENT_TYPE in Components.cpp)
+        CE_API_CHECK(std::string_view(typeName) != "NULL", "A component has no registered name (Components.cpp)");
 
         std::string name(typeName);
         name = name.substr(0, name.length() - strlen("Component"));

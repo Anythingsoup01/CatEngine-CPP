@@ -137,6 +137,12 @@ void ScriptEngine::SetSceneContext(Ref<Scene> scene) {
 
 void ScriptEngine::OnRuntimeStop() {
   CE_PROFILE_FUNCTION();
+  // Every script hears that it's going (play stopping, the scene changing), while its object and
+  // the scene still exist: the place to let go of what it holds outside the engine.
+  for (auto &[entity, scripts] : s_ScriptData->EntityInstances)
+    for (auto &[scriptID, script] : scripts)
+      if (script)
+        script->Invoke("OnDestroy");
   s_ScriptData->EntityInstances.clear();
   s_ScriptData->SceneContext = nullptr;
 }
@@ -825,8 +831,10 @@ void ScriptEngine::DeleteEntity(Entity entity) {
     const UUID id = entity.GetUUID();
     auto it = s_ScriptData->EntityInstances.find(id);
     if (it != s_ScriptData->EntityInstances.end()) {
-      for (auto &[scriptID, script] : it->second)
+      for (auto &[scriptID, script] : it->second) {
         script->Invoke("OnDelete");
+        script->Invoke("OnDestroy"); // (its object is going: the same as when play stops)
+      }
       s_ScriptData->EntityInstances.erase(it); // destructors destroy the instances
     }
 

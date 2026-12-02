@@ -71,6 +71,24 @@ template <> const char *ComponentToString<BoxCollider3DComponent>();
 template <> const char *ComponentToString<SphereCollider3DComponent>();
 template <> const char *ComponentToString<CapsuleCollider3DComponent>();
 template <> const char *ComponentToString<MeshCollider3DComponent>();
+template <> const char *ComponentToString<ObjectStateComponent>();
+template <> const char *ComponentToString<ScriptComponentContainer>();
+template <> const char *ComponentToString<PrefabLinkComponent>();
+template <> const char *ComponentToString<RectTransformComponent>();
+template <> const char *ComponentToString<ButtonVisualComponent>();
+template <> const char *ComponentToString<PanelComponent>();
+template <> const char *ComponentToString<TextComponent>();
+template <> const char *ComponentToString<SliderComponent>();
+template <> const char *ComponentToString<DropdownComponent>();
+template <> const char *ComponentToString<CanvasComponent>();
+template <> const char *ComponentToString<CanvasGroupComponent>();
+template <> const char *ComponentToString<GridLayoutComponent>();
+template <> const char *ComponentToString<EventSystemComponent>();
+template <> const char *ComponentToString<SelectableComponent>();
+template <> const char *ComponentToString<AudioSourceComponent>();
+template <> const char *ComponentToString<AudioListenerComponent>();
+template <> const char *ComponentToString<AnimatorComponent>();
+
 template <> const char *ComponentToString<ScriptComponent>();
 
 } // namespace CatEngine

@@ -28,5 +28,23 @@ namespace CatEngine
     REGISTER_COMPONENT_TYPE(CapsuleCollider3DComponent);
     REGISTER_COMPONENT_TYPE(MeshCollider3DComponent);
     REGISTER_COMPONENT_TYPE(ScriptComponent);
+    REGISTER_COMPONENT_TYPE(ObjectStateComponent);
+    REGISTER_COMPONENT_TYPE(ScriptComponentContainer);
+    REGISTER_COMPONENT_TYPE(PrefabLinkComponent);
+    REGISTER_COMPONENT_TYPE(RectTransformComponent);
+    REGISTER_COMPONENT_TYPE(ButtonVisualComponent);
+    REGISTER_COMPONENT_TYPE(PanelComponent);
+    REGISTER_COMPONENT_TYPE(TextComponent);
+    REGISTER_COMPONENT_TYPE(SliderComponent);
+    REGISTER_COMPONENT_TYPE(DropdownComponent);
+    REGISTER_COMPONENT_TYPE(CanvasComponent);
+    REGISTER_COMPONENT_TYPE(CanvasGroupComponent);
+    REGISTER_COMPONENT_TYPE(GridLayoutComponent);
+    REGISTER_COMPONENT_TYPE(EventSystemComponent);
+    REGISTER_COMPONENT_TYPE(SelectableComponent);
+    REGISTER_COMPONENT_TYPE(AudioSourceComponent);
+    REGISTER_COMPONENT_TYPE(AudioListenerComponent);
+    REGISTER_COMPONENT_TYPE(AnimatorComponent);
+
 
 }
