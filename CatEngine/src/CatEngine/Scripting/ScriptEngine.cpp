@@ -1008,6 +1008,8 @@ void ScriptEngine::CapyInit() {
       Application::Get().GetMainPath() / "CatScriptCore/src");
   // Scripts may implement a physics engine (CatPhysics::Backend): its header is theirs to include.
   Capybara::Capybara::SetExtraIncludeDirectories({Application::Get().GetMainPath() / "CatPhysics/include"});
+  // (and the system libraries packages' scripts link: the runtime comes here without PlanLoadWork)
+  PackageManager::ApplyScriptBuildFlags();
   Capybara::Jit::Init(Project::GetAssetDirectory());
 
   // Scripts changed since the project was last open compile on a worker thread, while this

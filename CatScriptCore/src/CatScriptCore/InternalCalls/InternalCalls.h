@@ -80,6 +80,8 @@ CE_ADD_INTERNAL_CALL(Camera_GetFar, void, uint64_t, float *);
 CE_ADD_INTERNAL_CALL(Camera_SetFar, void, uint64_t, float *);
 CE_ADD_INTERNAL_CALL(Camera_SetOrthographic, void, uint64_t);
 CE_ADD_INTERNAL_CALL(Camera_SetPerspective, void, uint64_t);
+CE_ADD_INTERNAL_CALL(Camera_GetBackgroundColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(Camera_SetBackgroundColor, void, uint64_t, CatEngine::Vector4 *);
 
 CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyForce, void, uint64_t, CatEngine::Vector2 *,
                      CatEngine::Vector2 *, bool);

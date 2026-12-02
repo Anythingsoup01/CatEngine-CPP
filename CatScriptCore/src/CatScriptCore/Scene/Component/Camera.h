@@ -20,6 +20,9 @@ public:
   Property<float> near() const { return {m_EntityID, Camera_GetNear, Camera_SetNear}; }
   Property<float> far() const { return {m_EntityID, Camera_GetFar, Camera_SetFar}; }
   Property<float> aspect_ratio() const { return {m_EntityID, Camera_GetAspect, Camera_SetAspect}; }
+  // What it clears to (r g b a, 0..1). An alpha of 0 leaves the background see-through where the
+  // output is composited (a headset's passthrough).
+  Property<Vector4> background_color() const { return {m_EntityID, Camera_GetBackgroundColor, Camera_SetBackgroundColor}; }
 
   void SetOrthographic() {
     if (m_EntityID != 0)
@@ -38,6 +41,7 @@ public:
     field("near", near());
     field("far", far());
     field("aspect_ratio", aspect_ratio());
+    field("background_color", background_color());
   }
 
 private:

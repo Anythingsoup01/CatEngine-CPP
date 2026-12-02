@@ -703,6 +703,20 @@ static void Camera_SetPerspective(UUID entityID) {
   cc.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspectice);
 }
 
+static void Camera_GetBackgroundColor(UUID entityID, glm::vec4 *outColor) {
+  CE_PROFILE_FUNCTION();
+  const Entity &entity = GetEntity(entityID);
+  if (entity && entity.HasComponent<CameraComponent>())
+    *outColor = entity.GetComponent<CameraComponent>().BackgroundColor;
+}
+
+static void Camera_SetBackgroundColor(UUID entityID, glm::vec4 *color) {
+  CE_PROFILE_FUNCTION();
+  const Entity &entity = GetEntity(entityID);
+  if (entity && entity.HasComponent<CameraComponent>())
+    entity.GetComponent<CameraComponent>().BackgroundColor = *color;
+}
+
 #pragma endregion
 
 #pragma region Rigidbody2D
@@ -1505,6 +1519,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Camera_SetFar);
   CE_ADD_INTERNAL_CALL(Camera_SetOrthographic);
   CE_ADD_INTERNAL_CALL(Camera_SetPerspective);
+  CE_ADD_INTERNAL_CALL(Camera_GetBackgroundColor);
+  CE_ADD_INTERNAL_CALL(Camera_SetBackgroundColor);
 #pragma endregion
 
 #pragma region Rigidbody2D

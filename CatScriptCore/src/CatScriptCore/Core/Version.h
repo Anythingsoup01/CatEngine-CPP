@@ -8,4 +8,5 @@
 //   3: Draw (lines for the frame), UIPointer (rays at world-space UI)
 //   4: OnDestroy when play stops / the object goes; HasComponent and Required for every component
 //   5: Graphics::Finish (GPU work done before external images go)
-#define CE_SCRIPT_API_VERSION 5
+//   6: Camera background_color (a see-through background for passthrough)
+#define CE_SCRIPT_API_VERSION 6
