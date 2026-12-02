@@ -14,7 +14,7 @@
 # (CMake checks).
 
 Engine: CatEngine
-Version: 0.1.0
+Version: 0.1.1
 ScriptAPI: 12
 BuildPlatformAPI: 2
 
@@ -79,9 +79,12 @@ Features:
 
   Editor:
     - {Id: Editor.Modules, Description: "Editor modules loaded at start-up (CatModules): code, shader, mesh and texture editors"}
+    - {Id: Editor.TexturePaintTips, Description: "Texture Editor brush tips: round, square, diamond, flat (with an angle) and spray"}
+    - {Id: Editor.TexturePaintShapes, Description: "Texture Editor Line, Rectangle and Ellipse tools, outlined or filled"}
     - {Id: Editor.PlayInEditor, Description: "Play, pause and simulate in the editor; the game in its own window (Run In Player)"}
     - {Id: Editor.OpenProjectArgument, Description: "CatEditor <Project.catproj> opens that project"}
     - {Id: Editor.NewProjectArgument, Description: "CatEditor --new-project <folder> <name> makes a project there and opens it"}
+    - {Id: Editor.ProjectTemplates, Description: "New projects from a template (--new-project ... --template 2d|3d|vr): 2D, a lit 3D scene with physics, or VR (Vulkan, the OpenXR package and its XR Rig)"}
 
   Build:
     - {Id: Build.EnginePlatforms, Description: "Build platforms (CatBuild-<Platform>) installed with the engine into build/BuildPlatforms; the editor shows those BuildPlatforms.yaml flags Visible (File > Build)"}
