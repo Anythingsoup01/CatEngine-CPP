@@ -161,6 +161,19 @@ void VulkanContext::CreateInstance() {
   uint32_t glfwCount = 0;
   const char **glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwCount);
   std::vector<const char *> extensions(glfwExtensions, glfwExtensions + glfwCount);
+  // Sharing images with other programs' code (OpenXR runtimes, capture tools): what they check is
+  // enabled by name, though Vulkan 1.1 made it core. Only those the driver lists.
+  {
+    uint32_t count = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> available(count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, available.data());
+    for (const char *interop : {"VK_KHR_external_memory_capabilities", "VK_KHR_external_semaphore_capabilities",
+                                "VK_KHR_external_fence_capabilities", "VK_KHR_get_physical_device_properties2"})
+      if (std::any_of(available.begin(), available.end(), [&](const auto &e) { return std::strcmp(e.extensionName, interop) == 0; }) &&
+          std::none_of(extensions.begin(), extensions.end(), [&](const char *e) { return std::strcmp(e, interop) == 0; }))
+        extensions.push_back(interop);
+  }
   std::vector<const char *> layers;
   const bool validation = kValidation && HasLayer("VK_LAYER_KHRONOS_validation");
   if (validation) {
@@ -239,8 +252,11 @@ void VulkanContext::CreateDevice() {
     extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME); // (ImGui's backend asks for it by name)
   // Sharing images with other programs' code on this device (OpenXR runtimes, capture tools): what
   // they ask for beyond Vulkan 1.3's core, when the driver has it.
+  // (as they ask for them: by name, core in 1.3 or not; SteamVR refuses a session otherwise)
   for (const char *interop : {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
-                              VK_KHR_EXTERNAL_FENCE_FD_EXTENSION_NAME})
+                              VK_KHR_EXTERNAL_FENCE_FD_EXTENSION_NAME, "VK_KHR_external_memory", "VK_KHR_external_semaphore",
+                              "VK_KHR_external_fence", "VK_KHR_timeline_semaphore", "VK_KHR_dedicated_allocation",
+                              "VK_KHR_get_memory_requirements2", "VK_KHR_image_format_list"})
     if (HasDeviceExtension(m_PhysicalDevice, interop))
       extensions.push_back(interop);
   if (m_DepthClipControl)
@@ -248,12 +264,20 @@ void VulkanContext::CreateDevice() {
 
   VkPhysicalDeviceDepthClipControlFeaturesEXT clip{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT};
   clip.depthClipControl = VK_TRUE;
+  // Timeline semaphores: OpenXR runtimes sync with them on our device.
+  VkPhysicalDeviceVulkan12Features have12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+  VkPhysicalDeviceFeatures2 query12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+  query12.pNext = &have12;
+  vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &query12);
+  VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+  v12.timelineSemaphore = have12.timelineSemaphore;
   VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+  v13.pNext = &v12;
   v13.dynamicRendering = VK_TRUE;
   v13.synchronization2 = VK_TRUE;
   v13.shaderDemoteToHelperInvocation = VK_TRUE; // (shaderc compiles `discard` to it; core in 1.3)
   if (m_DepthClipControl)
-    v13.pNext = &clip;
+    v12.pNext = &clip;
   VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
   features.pNext = &v13;
   features.features.wideLines = m_WideLines;
