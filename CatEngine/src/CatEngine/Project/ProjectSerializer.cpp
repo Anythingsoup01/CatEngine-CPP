@@ -57,6 +57,16 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "ShadowResolution" << YAML::Value << config.Graphics.ShadowResolution;
   out << YAML::Key << "ShadowSoftness" << YAML::Value << config.Graphics.ShadowSoftness;
   out << YAML::EndMap;
+  if (!config.PackageSettings.empty()) {
+    out << YAML::Key << "PackageSettings" << YAML::Value << YAML::BeginMap;
+    for (const auto &[package, settings] : config.PackageSettings) {
+      out << YAML::Key << package << YAML::Value << YAML::BeginMap;
+      for (const auto &[name, value] : settings)
+        out << YAML::Key << name << YAML::Value << value;
+      out << YAML::EndMap;
+    }
+    out << YAML::EndMap;
+  }
   {
     out << YAML::Key << "AudioMixer" << YAML::Value << YAML::BeginSeq;
     for (const AudioBus &b : config.Audio.Buses) {
@@ -261,6 +271,13 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
       gs.ShadowDistance = defaults.ShadowDistance;
     }
   }
+  config.PackageSettings.clear();
+  if (auto packages = projectNode["PackageSettings"]; packages && packages.IsMap())
+    for (const auto &package : packages)
+      if (package.second.IsMap())
+        for (const auto &setting : package.second)
+          config.PackageSettings[package.first.as<std::string>("")][setting.first.as<std::string>("")] =
+              setting.second.as<std::string>("");
   if (auto renderer = projectNode["Renderer"]) {
     const RenderAPI::API api = RenderAPI::FromName(renderer.as<std::string>(""));
     if (api != RenderAPI::API::None)

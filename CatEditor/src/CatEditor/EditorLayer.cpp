@@ -4008,6 +4008,7 @@ void EditorLayer::UI_ScriptWindows() {
     if (visible) {
       void (*draw)() = w.Draw;
       draw();
+      EditorScripting::PopLeftoverIDs();
     }
     ImGui::End();
   }

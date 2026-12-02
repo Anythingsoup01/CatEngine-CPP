@@ -99,6 +99,17 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
   };
   for (const auto &extra : EditorExtensions::GetSettingsPages())
     pages.push_back({extra.Name, extra.Section, extra.Draw, extra.Section == Section::Project, extra.Tooltip});
+  // A page for each installed package that has settings (its package.yaml's Settings).
+  if (ImGui::GetTime() - m_PackagesReadAt > 2.0 || m_PackagesReadAt < 0.0) {
+    m_PackagesReadAt = ImGui::GetTime();
+    m_Packages.clear();
+    for (InstalledPackage &p : PackageManager::GetInstalled())
+      if (!p.Manifest.Settings.empty())
+        m_Packages.push_back(std::move(p));
+  }
+  for (size_t i = 0; i < m_Packages.size(); ++i)
+    pages.push_back({m_Packages[i].Manifest.DisplayName, Section::Project, [this, i] { DrawPackagePage(m_Packages[i]); }, true,
+                     "What the " + m_Packages[i].Manifest.DisplayName + " package lets this project choose"});
   std::stable_sort(pages.begin(), pages.end(), [](const Page &a, const Page &b) {
     return a.Section != b.Section ? a.Section < b.Section : a.Name < b.Name;
   });
@@ -329,6 +340,42 @@ void SettingsPanel::DrawPhysicsPage() {
     ImGui::Text("2D: %s    3D: %s", Physics::Get().GetBackend(CatPhysics::Dimension::Two).empty() ? "-" : Physics::Get().GetBackend(CatPhysics::Dimension::Two).c_str(),
                 Physics::Get().GetBackend(CatPhysics::Dimension::Three).empty() ? "-" : Physics::Get().GetBackend(CatPhysics::Dimension::Three).c_str());
     ImGui::TextDisabled("A different engine chosen here applies from the next Play.");
+  }
+}
+
+void SettingsPanel::DrawPackagePage(const InstalledPackage &package) {
+  CE_PROFILE_FUNCTION();
+  const PackageManifest &m = package.Manifest;
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled("From the %s package (%s). Its scripts read these when the game runs.", m.DisplayName.c_str(), m.Version.c_str());
+  ImGui::PopTextWrapPos();
+  SectionTitle(m.DisplayName.c_str());
+  for (const PackageManifest::Setting &s : m.Settings) {
+    ImGui::PushID(s.Name.c_str());
+    std::string value = PackageManager::GetSetting(package, s);
+    bool changed = false;
+    if (s.Type == "Choice") {
+      changed = ImGuiDraw::Combo(s.Label, value, s.Options);
+    } else if (s.Type == "Toggle") {
+      bool on = value == "true" || value == "1";
+      if ((changed = ImGuiDraw::CheckBox(s.Label, on)))
+        value = on ? "true" : "false";
+    } else if (s.Type == "Number") {
+      float number = 0.0f;
+      try {
+        number = std::stof(value);
+      } catch (...) {
+      }
+      if ((changed = ImGuiDraw::Vec1(s.Label, number, 0.1f)))
+        value = std::to_string(number);
+    } else {
+      changed = ImGuiDraw::TextEdit(s.Label, value);
+    }
+    if (!s.Tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("%s", s.Tooltip.c_str());
+    if (changed)
+      PackageManager::SetSetting(m.Name, s.Name, value);
+    ImGui::PopID();
   }
 }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CatEngine/Packages/PackageManager.h"
+
 #include "CatEngine/Editor/EditorPanel.h"
 #include "CatEngine/Editor/ImGui/EditorFonts.h"
 
@@ -37,6 +39,7 @@ private:
   void DrawPlayerPage();
   void DrawModulesPage();
   void DrawFontsPage();
+  void DrawPackagePage(const InstalledPackage &package);
   // One font row; returns true when the choice changed.
   bool FontRow(const char *label, FontChoice &choice, const char *defaultLabel, ImFont *previewFont,
                float previewSize, const char *previewText, const char *id);
@@ -45,6 +48,8 @@ private:
   std::string m_Page = "Scene View"; // by name: modules add pages (EditorExtensions)
   std::string m_FontSearch;
   bool m_FocusFontSearch = false;
+  std::vector<InstalledPackage> m_Packages; // the ones with settings (re-read now and then)
+  double m_PackagesReadAt = -1.0;
 };
 
 } // namespace CatEngine

@@ -35,6 +35,7 @@ struct EditorScriptingState {
   EditorScripting::ViewportContext Viewport;
   uint64_t HandleOwner = 0;
   bool HandleActive = false;
+  int PushedIDs = 0; // (Editor::PushID without its PopID yet)
 };
 
 EditorScriptingState s_Editor;
@@ -262,6 +263,44 @@ void Editor_FieldSetting(int32_t kind, float a, float b, const char *text) {
   }
 }
 
+// Widgets drawn in a loop share labels: an ID around each keeps them apart.
+void Editor_PushID(const char *id) {
+  CE_PROFILE_FUNCTION();
+  if (InWindow()) {
+    ImGui::PushID(id ? id : "");
+    ++s_Editor.PushedIDs;
+  }
+}
+void Editor_PopID() {
+  CE_PROFILE_FUNCTION();
+  if (s_Editor.PushedIDs > 0 && InWindowAllowCollapsed()) {
+    ImGui::PopID();
+    --s_Editor.PushedIDs;
+  }
+}
+
+// Shows a window registered with CE_EDITOR_WINDOW (from a menu item, say).
+void Editor_OpenWindow(const char *title) {
+  CE_PROFILE_FUNCTION();
+  for (auto &w : s_Editor.Windows)
+    if (title && w.Title == title) {
+      w.Open = true;
+      ImGui::SetWindowFocus(w.Title.c_str());
+    }
+}
+
+// What the project chose for a package (ProjectConfig::PackageSettings); saved with the project.
+void Editor_SetPackageSetting(const char *package, const char *name, const char *value) {
+  CE_PROFILE_FUNCTION();
+  if (!package || !name || !*package || !*name || !Project::GetActive())
+    return;
+  std::string &slot = Project::GetConfig().PackageSettings[package][name];
+  if (slot == Str(value))
+    return;
+  slot = Str(value);
+  Project::SaveActive();
+}
+
 void Editor_RegisterMenuItem(const char *path, const char *shortcut, void (*function)()) {
   CE_PROFILE_FUNCTION();
   if (path && function)
@@ -461,6 +500,11 @@ void EditorScripting::OnScriptsUnloading() {
 
 std::vector<EditorScripting::MenuItem> &EditorScripting::GetMenuItems() { CE_PROFILE_FUNCTION(); return s_Editor.MenuItems; }
 std::vector<EditorScripting::ToolbarButton> &EditorScripting::GetToolbarButtons() { CE_PROFILE_FUNCTION(); return s_Editor.ToolbarButtons; }
+void EditorScripting::PopLeftoverIDs() {
+  for (; s_Editor.PushedIDs > 0; --s_Editor.PushedIDs)
+    ImGui::PopID();
+}
+
 std::vector<EditorScripting::Window> &EditorScripting::GetWindows() { CE_PROFILE_FUNCTION(); return s_Editor.Windows; }
 
 void EditorScripting::BeginFieldSettings(ScriptFieldSettings *target) { CE_PROFILE_FUNCTION(); s_Editor.FieldSettings = target; }
@@ -533,6 +577,10 @@ void EditorScripting::RegisterInternalCalls() {
   CE_ADD_EDITOR_CALL(Editor_PrefabField);
   CE_ADD_EDITOR_CALL(Editor_BeginFoldout);
   CE_ADD_EDITOR_CALL(Editor_EndFoldout);
+  CE_ADD_EDITOR_CALL(Editor_PushID);
+  CE_ADD_EDITOR_CALL(Editor_PopID);
+  CE_ADD_EDITOR_CALL(Editor_OpenWindow);
+  CE_ADD_EDITOR_CALL(Editor_SetPackageSetting);
   CE_ADD_EDITOR_CALL(Editor_FieldSetting);
   CE_ADD_EDITOR_CALL(Editor_RegisterMenuItem);
   CE_ADD_EDITOR_CALL(Editor_RegisterToolbarButton);

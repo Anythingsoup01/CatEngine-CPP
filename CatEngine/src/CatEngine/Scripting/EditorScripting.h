@@ -63,6 +63,8 @@ public:
   static std::vector<MenuItem> &GetMenuItems();
   static std::vector<ToolbarButton> &GetToolbarButtons();
   static std::vector<Window> &GetWindows();
+  // After a script drew into a window: pops IDs it pushed (Editor::PushID) and didn't pop.
+  static void PopLeftoverIDs();
 
   // ---- Passes ----
   // CE_FIELD collection: settings calls write into `target` until EndFieldSettings.

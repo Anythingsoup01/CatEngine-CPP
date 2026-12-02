@@ -9,4 +9,7 @@
 //   4: OnDestroy when play stops / the object goes; HasComponent and Required for every component
 //   5: Graphics::Finish (GPU work done before external images go)
 //   6: Camera background_color (a see-through background for passthrough)
-#define CE_SCRIPT_API_VERSION 6
+//   7: Application::GetPackageSetting (what a project chose for a package: Settings > <package>),
+//      GetAssetsPath;
+//      Editor::SetPackageSetting, OpenWindow, PushID / PopID; DynamicTexture
+#define CE_SCRIPT_API_VERSION 7

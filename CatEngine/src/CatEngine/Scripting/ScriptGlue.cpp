@@ -28,6 +28,7 @@
 
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Project/Project.h"
+#include "CatEngine/Packages/PackageManager.h"
 
 #include "CatEngine/Scene/Components/Components.h"
 
@@ -221,6 +222,54 @@ static void RenderTexture_RenderScene(uint32_t id, glm::vec3 *position, glm::vec
   ExternalRendering::QueueRender(id, ScriptEngine::GetMutable().GetSceneContext(), *position,
                                  glm::quat(rotation->w, rotation->x, rotation->y, rotation->z), *fov, nearClip, farClip);
 }
+// ---- Dynamic textures: pixels scripts fill (a web page, a video frame) ----
+static uint64_t DynamicTexture_Create(uint32_t width, uint32_t height) {
+  if (width == 0 || height == 0 || width > 16384 || height > 16384)
+    return 0;
+  TextureSpecification spec;
+  spec.Width = width;
+  spec.Height = height;
+  spec.Format = ImageFormat::RGBA8;
+  spec.MinFilter = spec.MagFilter = TextureParameter::Linear;
+  spec.WrapOption = TextureWrapParameter::ClampToEdge;
+  spec.GenerateMips = false;
+  Ref<Texture2D> texture = Texture2D::Create(spec);
+  return texture ? (uint64_t)AssetManager::AddRuntimeAsset(texture) : 0;
+}
+static Ref<Texture2D> DynamicTexture(uint64_t handle) {
+  Ref<Asset> asset = AssetManager::GetRuntimeAsset(handle);
+  return asset && asset->GetType() == AssetType::Texture2D ? std::static_pointer_cast<Texture2D>(asset) : nullptr;
+}
+// RGBA, 4 bytes a pixel, rows top first: the whole texture.
+static bool DynamicTexture_SetPixels(uint64_t handle, const void *rgba, uint64_t size) {
+  Ref<Texture2D> texture = DynamicTexture(handle);
+  if (!texture || !rgba)
+    return false;
+  const auto &spec = texture->GetSpecification();
+  if (size != (uint64_t)spec.Width * spec.Height * 4)
+    return false;
+  Buffer view; // (the script's pixels, not copied: SetData copies them on)
+  view.Data = (void *)rgba;
+  view.Size = size;
+  texture->SetData(view);
+  return true;
+}
+static bool DynamicTexture_Resize(uint64_t handle, uint32_t width, uint32_t height) {
+  Ref<Texture2D> texture = DynamicTexture(handle);
+  if (!texture || width == 0 || height == 0 || width > 16384 || height > 16384)
+    return false;
+  TextureSpecification spec = texture->GetSpecification();
+  if (spec.Width == width && spec.Height == height)
+    return true;
+  spec.Width = width;
+  spec.Height = height;
+  texture->RecreateTextureWithNewSpecification(spec, Buffer());
+  return true;
+}
+static void DynamicTexture_Release(uint64_t handle) {
+  if (DynamicTexture(handle))
+    AssetManager::RemoveRuntimeAsset(handle);
+}
 static bool RenderTexture_CopyToVulkanImage(uint32_t id, uint64_t image, uint32_t w, uint32_t h, int32_t layout) {
   return ExternalRendering::QueueCopyToVulkanImage(id, image, w, h, layout);
 }
@@ -402,6 +451,28 @@ static const char *Application_GetProductName() {
   if (Project::GetActive())
     s_ProductName = Project::GetConfig().Player.Title.empty() ? Project::GetConfig().Name : Project::GetConfig().Player.Title;
   return s_ProductName.c_str();
+}
+// The project's Assets folder, absolute (packages find their own files under Packages/<Name>).
+static std::string s_AssetsPath;
+static const char *Application_GetAssetsPath() {
+  s_AssetsPath = Project::GetActive() ? std::filesystem::absolute(Project::GetAssetDirectory()).lexically_normal().string() : std::string();
+  return s_AssetsPath.c_str();
+}
+// A package's setting for the project (null: neither set nor declared by an installed package).
+static std::string s_PackageSetting;
+static const char *Application_GetPackageSetting(const char *package, const char *name) {
+  if (!package || !name || !Project::GetActive())
+    return nullptr;
+  const auto &all = Project::GetConfig().PackageSettings;
+  if (auto p = all.find(package); p != all.end())
+    if (auto s = p->second.find(name); s != p->second.end())
+      return (s_PackageSetting = s->second).c_str();
+  for (const InstalledPackage &p : PackageManager::GetInstalled())
+    if (p.Manifest.Name == package)
+      for (const auto &s : p.Manifest.Settings)
+        if (s.Name == name)
+          return (s_PackageSetting = s.Default).c_str();
+  return nullptr;
 }
 // In the user's browser (or whatever opens the link). Only web links and files: nothing run.
 static void Application_OpenURL(const char *url) {
@@ -1469,6 +1540,10 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(RenderTexture_Release);
   CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);
   CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage);
+  CE_ADD_INTERNAL_CALL(DynamicTexture_Create);
+  CE_ADD_INTERNAL_CALL(DynamicTexture_SetPixels);
+  CE_ADD_INTERNAL_CALL(DynamicTexture_Resize);
+  CE_ADD_INTERNAL_CALL(DynamicTexture_Release);
   CE_ADD_INTERNAL_CALL(Draw_Line);
   CE_ADD_INTERNAL_CALL(UIPointer_SetRay);
   CE_ADD_INTERNAL_CALL(UIPointer_GetHit);
@@ -1482,6 +1557,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Application_GetTime);
   CE_ADD_INTERNAL_CALL(Application_GetFrameCount);
   CE_ADD_INTERNAL_CALL(Application_GetProductName);
+  CE_ADD_INTERNAL_CALL(Application_GetPackageSetting);
+  CE_ADD_INTERNAL_CALL(Application_GetAssetsPath);
   CE_ADD_INTERNAL_CALL(Application_OpenURL);
   CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate);
   CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate);

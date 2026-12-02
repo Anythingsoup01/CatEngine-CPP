@@ -43,6 +43,8 @@ CE_ADD_INTERNAL_CALL(Application_SetTitle, void, const char *);
 CE_ADD_INTERNAL_CALL(Application_GetTime, float);
 CE_ADD_INTERNAL_CALL(Application_GetFrameCount, int64_t);
 CE_ADD_INTERNAL_CALL(Application_GetProductName, const char *);
+CE_ADD_INTERNAL_CALL(Application_GetPackageSetting, const char *, const char *, const char *);
+CE_ADD_INTERNAL_CALL(Application_GetAssetsPath, const char *);
 CE_ADD_INTERNAL_CALL(Application_OpenURL, void, const char *);
 CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate, void, int32_t);
 CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate, int32_t);
@@ -175,6 +177,10 @@ CE_ADD_INTERNAL_CALL(Graphics_GetVulkanHandles, bool, CatEngine::VulkanHandles *
 CE_ADD_INTERNAL_CALL(Graphics_Finish, void)
 CE_ADD_INTERNAL_CALL(RenderTexture_Create, uint32_t, uint32_t, uint32_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_Release, void, uint32_t)
+CE_ADD_INTERNAL_CALL(DynamicTexture_Create, uint64_t, uint32_t, uint32_t)
+CE_ADD_INTERNAL_CALL(DynamicTexture_SetPixels, bool, uint64_t, const void *, uint64_t)
+CE_ADD_INTERNAL_CALL(DynamicTexture_Resize, bool, uint64_t, uint32_t, uint32_t)
+CE_ADD_INTERNAL_CALL(DynamicTexture_Release, void, uint64_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene, void, uint32_t, CatEngine::Vector3 *, CatEngine::Vector4 *, CatEngine::Vector4 *, float, float)
 CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage, bool, uint32_t, uint64_t, uint32_t, uint32_t, int32_t)
 

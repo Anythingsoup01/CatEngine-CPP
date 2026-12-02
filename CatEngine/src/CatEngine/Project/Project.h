@@ -64,6 +64,10 @@ struct ProjectConfig {
   LayerSettings Layers;
   // The audio mixer: its buses (Window > Audio Mixer).
   AudioMixerSettings Audio;
+  // What installed packages let a project choose (each package's page in Settings, from its
+  // package.yaml's Settings): package name -> setting name -> value. A setting not here has its
+  // package's default. Scripts read them with Application::GetPackageSetting.
+  std::map<std::string, std::map<std::string, std::string>> PackageSettings;
 };
 
 class Project {

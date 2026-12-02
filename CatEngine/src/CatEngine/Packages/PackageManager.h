@@ -59,6 +59,18 @@ struct PackageManifest {
     std::string Menu, Prefab;
   };
   std::vector<CreateItem> CreateMenu;
+  // What a project can choose for the package: a page of its own in Settings (Project), saved in
+  // the .catproj (ProjectConfig::PackageSettings), read by its scripts with
+  // Application::GetPackageSetting. In package.yaml:
+  //   Settings:
+  //     - {Name: Device, Type: Choice, Options: [Standard HMD, Quest 3], Default: Standard HMD,
+  //        Label: Target Device, Tooltip: ...}
+  // Types: Choice (one of Options), Toggle ("true" / "false"), Number, Text. Values are text.
+  struct Setting {
+    std::string Name, Label, Type = "Text", Default, Tooltip;
+    std::vector<std::string> Options;
+  };
+  std::vector<Setting> Settings;
 
   static bool Load(const std::filesystem::path &file, PackageManifest &out, std::string &error);
 };
@@ -125,6 +137,10 @@ public:
     AssetHandle Prefab = 0;
   };
   static std::vector<CreateMenuEntry> GetCreateMenu();
+  // A package's setting for the open project: what it was set to, else its package.yaml default
+  // ("" when the package doesn't declare it).
+  static std::string GetSetting(const InstalledPackage &package, const PackageManifest::Setting &setting);
+  static void SetSetting(const std::string &package, const std::string &name, const std::string &value); // (saves)
   static void RebuildScripts(); // (after packages change)
 
   static int CompareVersions(const std::string &a, const std::string &b); // -1, 0, 1 (numeric, dot by dot)

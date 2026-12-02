@@ -30,6 +30,19 @@ public:
     const char *name = Application_GetProductName ? Application_GetProductName() : nullptr;
     return name ? std::string(name) : std::string();
   }
+  // The project's Assets folder, absolute ("" before API 7). A package's own files are under
+  // Packages/<Name> there.
+  static std::string GetAssetsPath() {
+    const char *path = Application_GetAssetsPath ? Application_GetAssetsPath() : nullptr;
+    return path ? std::string(path) : std::string();
+  }
+  // What the project chose for a package's setting (Settings > <package>, declared in its
+  // package.yaml), else the package's default, else `fallback` (an engine before API 7, or a
+  // setting the package doesn't declare).
+  static std::string GetPackageSetting(const std::string &package, const std::string &name, const std::string &fallback = "") {
+    const char *value = Application_GetPackageSetting ? Application_GetPackageSetting(package.c_str(), name.c_str()) : nullptr;
+    return value ? std::string(value) : fallback;
+  }
 
   // ---- The screen ----
   // What the game draws into, in pixels (the window; in the editor, the game view).

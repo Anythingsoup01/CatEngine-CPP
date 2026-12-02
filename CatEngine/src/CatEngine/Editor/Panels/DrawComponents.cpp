@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/Scripting/EditorScripting.h"
 
 #include "DrawComponents.h"
 #include "CatEngine/Audio/AudioEngine.h"
@@ -3822,6 +3823,7 @@ bool DrawScriptComponent(Entity selection) {
         if (scriptInstance->HasMethod("OnInspectorGUI")) {
           ImGui::PushID("OnInspectorGUI");
           scriptInstance->Invoke("OnInspectorGUI");
+          EditorScripting::PopLeftoverIDs();
           ImGui::PopID();
         }
         ImGui::TreePop();

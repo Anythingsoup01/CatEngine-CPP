@@ -30,6 +30,10 @@ CE_ADD_INTERNAL_CALL(Editor_ObjectField, bool, const char *, uint64_t *);
 CE_ADD_INTERNAL_CALL(Editor_PrefabField, bool, const char *, uint64_t *);
 CE_ADD_INTERNAL_CALL(Editor_BeginFoldout, bool, const char *);
 CE_ADD_INTERNAL_CALL(Editor_EndFoldout, void);
+CE_ADD_INTERNAL_CALL(Editor_PushID, void, const char *);
+CE_ADD_INTERNAL_CALL(Editor_PopID, void);
+CE_ADD_INTERNAL_CALL(Editor_OpenWindow, void, const char *);
+CE_ADD_INTERNAL_CALL(Editor_SetPackageSetting, void, const char *, const char *, const char *);
 
 // ---- Registration (CE_FIELD, CE_MENU_ITEM, CE_TOOLBAR_BUTTON, CE_EDITOR_WINDOW, CE_CONTEXT_MENU) ----
 CE_ADD_INTERNAL_CALL(Editor_FieldSetting, void, int32_t, float, float, const char *);

@@ -216,7 +216,41 @@ bool PackageManifest::Load(const fs::path &file, PackageManifest &m, std::string
     if (!c.Menu.empty() && inside)
       m.CreateMenu.push_back(std::move(c));
   }
+  for (const auto &item : n["Settings"]) {
+    PackageManifest::Setting s;
+    s.Name = item["Name"].as<std::string>("");
+    if (s.Name.empty())
+      continue;
+    s.Label = item["Label"].as<std::string>(s.Name);
+    s.Type = item["Type"].as<std::string>("Text");
+    if (s.Type != "Choice" && s.Type != "Toggle" && s.Type != "Number")
+      s.Type = "Text";
+    for (const auto &o : item["Options"])
+      s.Options.push_back(o.as<std::string>(""));
+    if (s.Type == "Choice" && s.Options.empty())
+      s.Type = "Text";
+    s.Default = item["Default"].as<std::string>(s.Type == "Choice" ? s.Options.front() : s.Type == "Toggle" ? "false" : s.Type == "Number" ? "0" : "");
+    s.Tooltip = item["Tooltip"].as<std::string>("");
+    m.Settings.push_back(std::move(s));
+  }
   return true;
+}
+
+std::string PackageManager::GetSetting(const InstalledPackage &package, const PackageManifest::Setting &setting) {
+  if (Project::GetActive()) {
+    const auto &all = Project::GetConfig().PackageSettings;
+    if (auto p = all.find(package.Manifest.Name); p != all.end())
+      if (auto s = p->second.find(setting.Name); s != p->second.end())
+        return s->second;
+  }
+  return setting.Default;
+}
+
+void PackageManager::SetSetting(const std::string &package, const std::string &name, const std::string &value) {
+  if (!Project::GetActive())
+    return;
+  Project::GetConfig().PackageSettings[package][name] = value;
+  Project::SaveActive();
 }
 
 // ---- The index --------------------------------------------------------------------------------

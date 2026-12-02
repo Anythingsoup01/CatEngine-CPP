@@ -173,6 +173,31 @@ inline void EndFoldout() {
     Editor_EndFoldout();
 }
 
+// Widgets drawn in a loop (one row per item) share labels: put each row inside PushID / PopID
+// with something unique to it.
+inline void PushID(const std::string &id) {
+  if (Editor_PushID)
+    Editor_PushID(id.c_str());
+}
+inline void PopID() {
+  if (Editor_PopID)
+    Editor_PopID();
+}
+
+// Shows a CE_EDITOR_WINDOW by its title (from a CE_MENU_ITEM, say).
+inline void OpenWindow(const std::string &title) {
+  if (Editor_OpenWindow)
+    Editor_OpenWindow(title.c_str());
+}
+
+// Sets what the project chose for a package's setting (Application::GetPackageSetting reads it;
+// saved in the .catproj). A setting the package.yaml doesn't declare isn't shown in Settings:
+// a package's own editor windows can keep their data this way.
+inline void SetPackageSetting(const std::string &package, const std::string &name, const std::string &value) {
+  if (Editor_SetPackageSetting)
+    Editor_SetPackageSetting(package.c_str(), name.c_str(), value.c_str());
+}
+
 // True while the game is running in the editor (play mode).
 inline bool IsPlaying() { return Editor_IsPlaying && Editor_IsPlaying(); }
 

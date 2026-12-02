@@ -542,6 +542,7 @@ AnimatorPlayback *Scene::GetAnimatorPlayback(Entity e) {
 
 void Scene::StopAllAudio() {
   ExternalRendering::ReleaseAll(); // (scripts' render textures: their scripts are gone)
+  AssetManager::ClearRuntimeAssets(); // (and their dynamic textures)
   for (auto &[id, state] : m_AudioSources)
     AudioEngine::DestroySound(state.Sound);
   m_AudioSources.clear();
@@ -2290,6 +2291,8 @@ void Scene::SetEntityChildActiveRecursive(Entity entity, bool parentActive) {
   auto &state = entity.GetComponent<ObjectStateComponent>();
   state.HierarchyActive = parentActive;
   bool effectiveActive = state.SelfActive && state.HierarchyActive;
+  // (a child turned on while its parent was off comes on with the parent)
+  state.Active = effectiveActive;
 
   if (entity.HasComponent<Rigidbody2DComponent>() || entity.HasComponent<Rigidbody3DComponent>()) {
     if (!m_IsRunning)
@@ -2394,12 +2397,15 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
 
+  std::vector<UUID> created{newUUID}; // (every entity this makes, for their scripts below)
+
   // Recursive lambda to clone the prefab hierarchy
   std::function<void(Entity, UUID)> cloneEntityRecursive =
     [&](Entity srcEntity, UUID currentParentUUID) {
       UUID cloneUUID = UUID(); // fresh ID for this instantiation
 
       Entity cloned = CreateEntityWithUUID(cloneUUID, srcEntity.GetName(), currentParentUUID);
+      created.push_back(cloneUUID);
 
       CopyComponentIfExists<
         TagComponent,
@@ -2464,6 +2470,23 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
   std::unordered_map<UUID, UUID> remap;
   UIEvents::BuildHierarchyMap(prefabRootEntity, newEntity, remap);
   UIEvents::RemapTargets(newEntity, remap);
+
+  // Made while playing: its scripts come to life now (all made and given their fields first, so
+  // one's OnStart can find another's), as the scene's own do when play starts.
+  if (m_IsRunning) {
+    ScriptEngine &scripts = ScriptEngine::GetMutable();
+    std::vector<Entity> withScripts;
+    for (UUID id : created)
+      if (Entity e = GetEntityByUUID(id); e && e.HasComponent<ScriptComponentContainer>())
+        withScripts.push_back(e);
+    for (Entity e : withScripts)
+      scripts.LoadEntityScriptInstances(e);
+    for (Entity e : withScripts)
+      scripts.LoadEnityFieldInstances(e);
+    for (Entity e : withScripts)
+      if (e.GetComponent<ObjectStateComponent>().SelfActive && e.GetComponent<ObjectStateComponent>().HierarchyActive)
+        scripts.OnStartEntity(e);
+  }
 
   return newEntity;
 }
