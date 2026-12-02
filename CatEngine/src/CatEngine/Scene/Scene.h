@@ -164,6 +164,9 @@ public:
   bool IsAudioPlaying(Entity entity);
   float GetAudioTime(Entity entity); // seconds into its clip
 
+  // ---- Script drawing (Draw::Line...): this frame's lines, in the game view and render textures ----
+  void AddScriptLine(const glm::vec3 &a, const glm::vec3 &b, const glm::vec4 &color);
+
   // ---- Animators (while running) ----
   AnimatorPlayback *GetAnimatorPlayback(Entity entity); // null when it has none
   static constexpr uint64_t kPrefabCanvasID = 1; // that canvas, in UIDrawItem::Canvas
@@ -323,6 +326,12 @@ private:
   std::unordered_set<UUID> m_AudioStarted; // Play On Start done
   bool m_AudioPaused = false;
   std::unordered_map<UUID, AnimatorPlayback> m_Animators;
+  struct ScriptLine {
+    glm::vec3 A, B;
+    glm::vec4 Color;
+  };
+  std::vector<ScriptLine> m_ScriptLines;
+  void DrawScriptLines();
   void UpdateAnimators(float dt);
   void UpdateAudio();
   void StopAllAudio();

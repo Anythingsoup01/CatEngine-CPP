@@ -161,6 +161,11 @@ CE_ADD_INTERNAL_CALL(MeshCollider3D_SetRestitution, void, uint64_t, float *);
 
 
 
+// Draw and UI pointer Internal Calls
+CE_ADD_INTERNAL_CALL(Draw_Line, void, CatEngine::Vector3 *, CatEngine::Vector3 *, CatEngine::Vector4 *)
+CE_ADD_INTERNAL_CALL(UIPointer_SetRay, void, CatEngine::Vector3 *, CatEngine::Vector3 *, bool, float)
+CE_ADD_INTERNAL_CALL(UIPointer_GetHit, bool, uint64_t *, CatEngine::Vector3 *, float *)
+
 // Graphics Internal Calls
 namespace CatEngine { struct VulkanHandles; }
 CE_ADD_INTERNAL_CALL(Graphics_GetAPI, int32_t)

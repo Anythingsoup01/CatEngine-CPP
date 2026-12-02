@@ -16,6 +16,17 @@ public:
   ~EventSystem() { m_Context = nullptr; }
 
   void SetInput(const UIInputFrame &frame) { m_Frame = frame; }
+  // A pointer that's a ray in the world (a VR controller's laser, a crosshair) instead of the mouse,
+  // for the next update only: set it every frame it points. It hits world-space canvases; `down` is
+  // its button (the left mouse button's part).
+  void SetRay(const glm::vec3 &origin, const glm::vec3 &direction, bool down, float maxDistance);
+  struct RayHit {
+    bool Hit = false;
+    UUID Entity = 0;
+    glm::vec3 Point{0.0f};
+    float Distance = 0.0f;
+  };
+  const RayHit &GetRayHit() const { return m_RayHit; } // (the last update's)
   // viewOrigin/layoutSize map the framebuffer pointer into canvas space.
   void Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, const EventSystemComponent &settings);
   void Reset();
@@ -91,6 +102,11 @@ private:
   UIInputFrame m_Frame;
   EventSystemComponent m_Settings; // copy of the active component's settings
   glm::vec2 m_Pointer{0.0f};
+  bool m_RayPending = false, m_RayMode = false, m_RayDown = false;
+  glm::vec3 m_RayOrigin{0.0f}, m_RayDirection{0.0f, 0.0f, -1.0f};
+  float m_RayMax = 20.0f;
+  RayHit m_RayHit;
+  UUID RaycastRay(); // (ray mode's Raycast)
   UUID m_RawHit = 0, m_Selected = 0;
   std::vector<UUID> m_HoverChain, m_PressChain;
   std::array<ButtonState, 3> m_Btn;

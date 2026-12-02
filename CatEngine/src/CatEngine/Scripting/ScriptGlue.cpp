@@ -3,6 +3,7 @@
 #include "ScriptGlue.h"
 #include "CatEngine/Audio/AudioClip.h"
 #include "CatEngine/Renderer/ExternalRendering.h"
+#include "CatEngine/Scene/UI/EventSystem.h"
 #include "CatEngine/Renderer/RenderAPI.h"
 #include "CatEngine/Platform/Vulkan/VulkanContext.h"
 #include "CatEngine/Audio/AudioEngine.h"
@@ -172,6 +173,24 @@ static uint64_t Object_FindObjectByName(const char *name) {
 }
 
 #pragma region Application
+
+// ---- Draw / UI pointer ----
+static void Draw_Line(glm::vec3 *a, glm::vec3 *b, glm::vec4 *color) {
+  if (Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext(); scene && a && b && color)
+    scene->AddScriptLine(*a, *b, *color);
+}
+static void UIPointer_SetRay(glm::vec3 *origin, glm::vec3 *direction, bool pressed, float maxDistance) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  if (scene && scene->IsRunning() && origin && direction)
+    EventSystem::Get().SetRay(*origin, *direction, pressed, maxDistance);
+}
+static bool UIPointer_GetHit(uint64_t *entity, glm::vec3 *point, float *distance) {
+  const EventSystem::RayHit &hit = EventSystem::Get().GetRayHit();
+  if (entity) *entity = hit.Hit ? (uint64_t)hit.Entity : 0;
+  if (point) *point = hit.Point;
+  if (distance) *distance = hit.Distance;
+  return hit.Hit;
+}
 
 // ---- Graphics (ExternalRendering) ----
 struct ScriptVulkanHandles { // (CatScriptCore/Core/Graphics.h's VulkanHandles)
@@ -1134,7 +1153,7 @@ static void Transform_SetRotation(UUID entityID, glm::vec3 *rotation) {
   Math::DecomposeTransform(localMatrix, localTranslation, localRotation,
                            localScale);
 
-  transform.LocalRotation = glm::degrees(localRotation);
+  transform.LocalRotation = localRotation; // (radians, as LocalRotation is everywhere)
 }
 
 static void Transform_GetScale(UUID entityID, glm::vec3 *outScale) {
@@ -1432,6 +1451,9 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(RenderTexture_Release);
   CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);
   CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage);
+  CE_ADD_INTERNAL_CALL(Draw_Line);
+  CE_ADD_INTERNAL_CALL(UIPointer_SetRay);
+  CE_ADD_INTERNAL_CALL(UIPointer_GetHit);
   CE_ADD_INTERNAL_CALL(Application_Quit);
   CE_ADD_INTERNAL_CALL(Application_IsEditor);
   CE_ADD_INTERNAL_CALL(Application_IsPlaying);

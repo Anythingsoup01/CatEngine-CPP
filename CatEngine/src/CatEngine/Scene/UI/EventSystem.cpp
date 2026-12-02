@@ -28,6 +28,8 @@ bool Has(const std::vector<UUID> &v, UUID id) { CE_PROFILE_FUNCTION(); return st
 
 void EventSystem::Reset() {
   m_ScrollbarGrid = 0;
+  m_RayPending = m_RayMode = false;
+  m_RayHit = {};
   CE_PROFILE_FUNCTION();
   m_Frame = {};
   m_Pointer = {0.0f, 0.0f};
@@ -76,9 +78,51 @@ UUID EventSystem::FirstNavigationTarget() {
   return FindTabTarget(0, true);
 }
 
+void EventSystem::SetRay(const glm::vec3 &origin, const glm::vec3 &direction, bool down, float maxDistance) {
+  const float len = glm::length(direction);
+  if (len < 1e-6f)
+    return;
+  m_RayPending = true;
+  m_RayOrigin = origin;
+  m_RayDirection = direction / len;
+  m_RayDown = down;
+  m_RayMax = std::max(maxDistance, 0.01f);
+}
+
+// The nearest world-space canvas element along the ray (within a canvas, the topmost).
+UUID EventSystem::RaycastRay() {
+  CE_PROFILE_FUNCTION();
+  m_RayHit = {};
+  const auto &list = m_Context->GetUIDrawList();
+  for (auto it = list.rbegin(); it != list.rend(); ++it) {
+    if (!it->BlocksRaycasts)
+      continue;
+    const UICanvasSpace *space = m_Context->GetCanvasSpace(it->Entity);
+    if (!space || !space->World)
+      continue;
+    glm::vec2 local;
+    if (!m_Context->RayToCanvas(it->Entity, m_RayOrigin, m_RayDirection, local))
+      continue;
+    const UIScreenRect *r = m_Context->GetUIRect(it->Entity);
+    if (!r || !r->Contains(local) || !Scene::InsideClip(*it, local))
+      continue;
+    const glm::vec3 point = glm::vec3(space->CanvasToWorld * glm::vec4(local, 0.0f, 1.0f));
+    const float distance = glm::dot(point - m_RayOrigin, m_RayDirection);
+    if (distance < 0.0f || distance > m_RayMax || (m_RayHit.Hit && distance >= m_RayHit.Distance - 1e-4f))
+      continue;
+    Entity e = m_Context->GetEntityByUUID(it->Entity);
+    if (!e || !IsRaycastTarget(e))
+      continue;
+    m_RayHit = {true, it->Entity, point, distance};
+  }
+  return m_RayHit.Hit ? m_RayHit.Entity : UUID(0);
+}
+
 glm::vec2 EventSystem::PointerFor(UUID uiEntity) const {
   CE_PROFILE_FUNCTION();
   glm::vec2 local;
+  if (m_RayMode) // (where the ray crosses that element's canvas)
+    return m_Context->RayToCanvas(uiEntity, m_RayOrigin, m_RayDirection, local) ? local : m_Pointer;
   return m_Context->ViewToCanvas(uiEntity, m_Pointer, local) ? local : m_Pointer;
 }
 
@@ -506,13 +550,24 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
 
   Validate();
 
+  // A ray pointer set for this update replaces the mouse (its button is the left one).
+  m_RayMode = std::exchange(m_RayPending, false);
+  if (m_RayMode && settings.PointerInput) {
+    f.PointerValid = true;
+    f.Buttons = {m_RayDown, false, false};
+  }
+
   // Framebuffer pointer -> canvas space. The letterbox bars count as outside.
   const glm::vec2 local = f.PointerPos - viewOrigin;
-  const bool inside = f.PointerValid && local.x >= 0.0f && local.y >= 0.0f &&
-                      local.x <= layoutSize.x && local.y <= layoutSize.y;
+  const bool inside = m_RayMode ? settings.PointerInput
+                                : f.PointerValid && local.x >= 0.0f && local.y >= 0.0f && local.x <= layoutSize.x &&
+                                      local.y <= layoutSize.y;
 
-  m_Pointer = inside ? local : m_Pointer;
-  m_RawHit = inside ? Raycast(m_Pointer) : UUID(0); // against last frame's layout
+  if (!m_RayMode) {
+    m_Pointer = inside ? local : m_Pointer;
+    m_RayHit = {};
+  }
+  m_RawHit = !inside ? UUID(0) : m_RayMode ? RaycastRay() : Raycast(m_Pointer); // against last frame's layout
   if (inside && m_OpenDropdown != 0) {
     UIScreenRect list;
     const glm::vec2 pointer = PointerFor(m_OpenDropdown);

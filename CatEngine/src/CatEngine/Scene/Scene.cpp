@@ -292,6 +292,7 @@ void Scene::OnUpdateMainCameraPreview(Time ts, const glm::vec2 &viewSize) {
         DrawEntityRecursive(rootEntity, glm::mat4(1.0f));
     }
     DrawWorldCanvases(); // world-space UI is part of what this camera sees
+    DrawScriptLines();
     Renderer2D::EndScene();
     m_RenderMask = 0xFFFFFFFFu;
   }
@@ -319,6 +320,7 @@ void Scene::OnRuntimeStart() {
 void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
   CE_PROFILE_FUNCTION();
   ExecuteSceneCommandQueue();
+  m_ScriptLines.clear(); // (last frame's: drawn there, and into its render textures)
 
   float frameTime = time.deltaTime();
 
@@ -1440,8 +1442,19 @@ void Scene::RenderView(Framebuffer &target, const glm::mat4 &projection, const g
     if (Entity root = GetEntityByUUID(entityID))
       DrawEntityRecursive(root, glm::mat4(1.0f));
   DrawWorldCanvases();
+  DrawScriptLines();
   Renderer2D::EndScene();
   m_RenderMask = 0xFFFFFFFFu;
+}
+
+void Scene::AddScriptLine(const glm::vec3 &a, const glm::vec3 &b, const glm::vec4 &color) {
+  if (m_ScriptLines.size() < 200000) // (a runaway loop can't eat the memory)
+    m_ScriptLines.push_back({a, b, color});
+}
+
+void Scene::DrawScriptLines() {
+  for (const ScriptLine &l : m_ScriptLines)
+    Renderer2D::DrawLine(l.A, l.B, l.Color, -1);
 }
 
 glm::vec2 Scene::CameraCanvasLayoutSize(Entity camera, const CanvasComponent &canvas) const {

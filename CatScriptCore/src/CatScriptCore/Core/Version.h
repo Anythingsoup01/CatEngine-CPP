@@ -5,4 +5,5 @@
 //   Raise it when something is added that packages can use; old packages keep working.
 //   1: the first versioned API (components, audio, animation, UI, editor scripting)
 //   2: graphics interop (Graphics, RenderTexture), package-declared link libraries
-#define CE_SCRIPT_API_VERSION 2
+//   3: Draw (lines for the frame), UIPointer (rays at world-space UI)
+#define CE_SCRIPT_API_VERSION 3

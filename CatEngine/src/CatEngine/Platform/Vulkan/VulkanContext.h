@@ -250,6 +250,14 @@ private:
     int Taken = 0; // (CE_CAPTURE_COUNT: frames saved so far)
   } m_Capture;
   uint64_t m_PresentedFrames = 0;
+  bool m_CaptureRequested = false;
+
+public:
+  // With CE_CAPTURE_FRAME set: the next presented frame is saved too (tests capturing a moment
+  // rather than a frame number).
+  void RequestCapture() { m_CaptureRequested = true; }
+
+private:
   void CaptureWindowImage(VulkanImage &image);
   void WriteCapture();
   float m_LineWidth = 1.0f;

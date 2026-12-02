@@ -1278,9 +1278,9 @@ void VulkanContext::CaptureWindowImage(VulkanImage &image) {
     return frames.empty() ? std::vector<uint64_t>{120} : frames;
   }();
   static const int s_Count = std::getenv("CE_CAPTURE_COUNT") ? std::max(1, std::atoi(std::getenv("CE_CAPTURE_COUNT"))) : 1;
-  if (!s_Path || m_Capture.Done || m_Capture.Buffer)
+  if (!s_Path || m_Capture.Buffer || (m_Capture.Done && !m_CaptureRequested))
     return;
-  bool due = false; // (in one of the runs asked for)
+  bool due = std::exchange(m_CaptureRequested, false); // (in one of the runs asked for, or requested)
   for (uint64_t at : s_At)
     due |= m_PresentedFrames >= at && m_PresentedFrames < at + (uint64_t)s_Count;
   if (!due)

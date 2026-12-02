@@ -103,19 +103,34 @@ static bool AllowedRef(const std::string &ref) {
                          }));
 }
 
+// A folder's entries, as far as they can be read (one going away mid-scan is skipped).
+static std::vector<fs::directory_entry> ListEntries(const fs::path &dir, bool recursive) {
+  std::vector<fs::directory_entry> out;
+  std::error_code ec;
+  if (recursive) {
+    for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+      if (it->path().filename() == ".git")
+        it.disable_recursion_pending();
+      else
+        out.push_back(*it);
+  } else {
+    for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+      out.push_back(*it);
+  }
+  return out;
+}
+
 // Copies a folder, leaving out Git's own files.
 static void CopyTree(const fs::path &from, const fs::path &to) {
-  fs::create_directories(to);
-  for (auto it = fs::recursive_directory_iterator(from); it != fs::recursive_directory_iterator(); ++it) {
-    if (it->path().filename() == ".git") {
-      it.disable_recursion_pending();
-      continue;
-    }
-    const fs::path target = to / fs::relative(it->path(), from);
-    if (it->is_directory())
-      fs::create_directories(target);
-    else if (it->is_regular_file())
-      fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing);
+  std::error_code ec;
+  fs::create_directories(to, ec);
+  for (const auto &entry : ListEntries(from, true)) {
+    const fs::path target = to / fs::relative(entry.path(), from, ec);
+    if (entry.is_directory(ec))
+      fs::create_directories(target, ec);
+    else if (entry.is_regular_file(ec))
+      fs::copy_file(entry.path(), target, fs::copy_options::overwrite_existing, ec);
   }
 }
 
@@ -217,7 +232,7 @@ void PackageManager::SetIndexURL(const std::string &url) {
 static std::vector<PackageIndexEntry> ReadIndex(const fs::path &dir) {
   std::vector<PackageIndexEntry> index;
   std::error_code ec;
-  for (const auto &file : fs::directory_iterator(dir / "packages", ec)) {
+  for (const auto &file : ListEntries(dir / "packages", false)) {
     if (file.path().extension() != ".yaml")
       continue;
     try {
@@ -295,7 +310,7 @@ std::vector<InstalledPackage> PackageManager::GetInstalled() {
     return out;
   const auto entries = GetProjectEntries();
   std::error_code ec;
-  for (const auto &dir : fs::directory_iterator(PackagesFolder(), ec)) {
+  for (const auto &dir : ListEntries(PackagesFolder(), false)) {
     InstalledPackage p;
     std::string error;
     if (!dir.is_directory() || !PackageManifest::Load(dir.path() / "package.yaml", p.Manifest, error))
@@ -573,7 +588,7 @@ bool PackageManager::FinishInstall(const Fetched &f, std::string &error) {
   // Its assets: the asset files it ships (their handles kept, so references between them hold),
   // then anything importable that came without one.
   std::vector<fs::path> assetFiles, sources;
-  for (const auto &entry : fs::recursive_directory_iterator(target, ec)) {
+  for (const auto &entry : ListEntries(target, true)) {
     if (!entry.is_regular_file())
       continue;
     const std::string ext = entry.path().extension().string();

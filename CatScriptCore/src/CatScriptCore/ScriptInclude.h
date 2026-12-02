@@ -34,6 +34,8 @@
 #include "CatScriptCore/Core/Audio.h"
 #include "CatScriptCore/Core/Version.h"
 #include "CatScriptCore/Core/Graphics.h"
+#include "CatScriptCore/Core/Draw.h"
+#include "CatScriptCore/Core/UIPointer.h"
 #include "CatScriptCore/Asset/AudioClip.h"
 #include "CatScriptCore/Asset/AnimationAssets.h"
 #include "CatScriptCore/Scene/Editor/Console.h"
