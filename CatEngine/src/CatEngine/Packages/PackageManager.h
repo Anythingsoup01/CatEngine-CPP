@@ -128,6 +128,9 @@ public:
 
   // Installs run in the background (Git), then finish on the main thread in Update().
   static void Install(const std::string &name, const std::string &version = ""); // from the index ("" = newest)
+  // The index brought up to date first, then the newest of `name`: for when the index may never
+  // have been fetched (a project made from a template).
+  static void InstallLatest(const std::string &name);
   static void InstallFromGit(const std::string &url, const std::string &ref = "", const std::string &path = "");
   static void InstallFromFolder(const std::filesystem::path &folder);
   static void RestoreMissing();
@@ -164,6 +167,7 @@ private:
     ProjectPackageEntry Entry;
   };
   static void RunInBackground(std::string status, std::function<void()> work);
+  static bool FetchIndex(const std::string &url); // (background: clones or updates the cache)
   static void QueueFetch(ProjectPackageEntry entry, std::string what);
   static bool Fetch(const ProjectPackageEntry &entry, std::vector<Fetched> &out, std::vector<std::string> &chain);
   static bool FinishInstall(const Fetched &fetched, std::string &error);

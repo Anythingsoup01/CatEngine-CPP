@@ -307,32 +307,35 @@ const PackageIndexEntry *PackageManager::FindInIndex(const std::string &name) {
   return nullptr;
 }
 
+bool PackageManager::FetchIndex(const std::string &url) {
+  const fs::path dir = IndexCache();
+  std::string out;
+  std::error_code ec;
+  bool ok = false;
+  if (fs::exists(dir / ".git")) {
+    std::string remote;
+    Run({"git", "-C", dir.string(), "remote", "get-url", "origin"}, remote);
+    if (LastLine(remote) == url) // (the same index: just what's new)
+      ok = Run({"git", "-C", dir.string(), "fetch", "--depth", "1", "origin"}, out) == 0 &&
+           Run({"git", "-C", dir.string(), "reset", "--hard", "FETCH_HEAD"}, out) == 0;
+  }
+  if (!ok) {
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir.parent_path(), ec);
+    ok = AllowedURL(url) && Run({"git", "clone", "--depth", "1", "--", url, dir.string()}, out) == 0;
+  }
+  if (!ok) {
+    Message("Couldn't fetch the package index (" + url + "): " + LastLine(out));
+    return false;
+  }
+  std::scoped_lock lock(s_Mutex);
+  s_IndexReady = true;
+  return true;
+}
+
 void PackageManager::RefreshIndex() {
   const std::string url = GetIndexURL();
-  RunInBackground("Updating the package index", [url] {
-    const fs::path dir = IndexCache();
-    std::string out;
-    std::error_code ec;
-    bool ok = false;
-    if (fs::exists(dir / ".git")) {
-      std::string remote;
-      Run({"git", "-C", dir.string(), "remote", "get-url", "origin"}, remote);
-      if (LastLine(remote) == url) // (the same index: just what's new)
-        ok = Run({"git", "-C", dir.string(), "fetch", "--depth", "1", "origin"}, out) == 0 &&
-             Run({"git", "-C", dir.string(), "reset", "--hard", "FETCH_HEAD"}, out) == 0;
-    }
-    if (!ok) {
-      fs::remove_all(dir, ec);
-      fs::create_directories(dir.parent_path(), ec);
-      ok = AllowedURL(url) && Run({"git", "clone", "--depth", "1", "--", url, dir.string()}, out) == 0;
-    }
-    if (!ok) {
-      Message("Couldn't fetch the package index (" + url + "): " + LastLine(out));
-      return;
-    }
-    std::scoped_lock lock(s_Mutex);
-    s_IndexReady = true;
-  });
+  RunInBackground("Updating the package index", [url] { FetchIndex(url); });
 }
 
 // ---- The project's packages -------------------------------------------------------------------
@@ -581,6 +584,25 @@ void PackageManager::QueueFetch(ProjectPackageEntry entry, std::string what) {
 
 void PackageManager::Install(const std::string &name, const std::string &version) {
   QueueFetch({name, version, "index", "", ""}, "Installing " + name);
+}
+
+void PackageManager::InstallLatest(const std::string &name) {
+  const std::string url = GetIndexURL();
+  RunInBackground("Installing " + name, [name, url] {
+    // (A failed refresh still leaves the copy fetched before, if there is one.)
+    if (FetchIndex(url)) {
+      std::vector<PackageIndexEntry> fresh = ReadIndex(IndexCache());
+      std::scoped_lock lock(s_Mutex);
+      if (s_Index.empty())
+        s_Index = std::move(fresh); // (Fetch looks it up; Update reads the new one in too)
+    }
+    std::vector<Fetched> fetched;
+    std::vector<std::string> chain;
+    if (!Fetch({name, "", "index", "", ""}, fetched, chain))
+      return;
+    std::scoped_lock lock(s_Mutex);
+    s_Done.insert(s_Done.end(), fetched.begin(), fetched.end());
+  });
 }
 
 void PackageManager::InstallFromGit(const std::string &url, const std::string &ref, const std::string &path) {

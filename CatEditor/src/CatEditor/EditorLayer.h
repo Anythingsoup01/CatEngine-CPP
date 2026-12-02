@@ -191,7 +191,16 @@ private:
   void OpenProject(const std::filesystem::path &filePath);
 
   void NewProject();
-  void CreateProject(const std::filesystem::path &parent, const std::string &name);
+  // What a new project starts as (CatEditor --new-project <folder> <name> --template 2d|3d|vr):
+  // 2D, the 2D sample scene; 3D, a lit 3D scene with physics; VR, the 3D scene on the Vulkan
+  // renderer with the OpenXR package, whose XR Rig takes the camera's place once it's in.
+  enum class ProjectTemplate { TwoD, ThreeD, VR };
+  static bool ParseProjectTemplate(const std::string &name, ProjectTemplate &out);
+  void CreateProject(const std::filesystem::path &parent, const std::string &name,
+                     ProjectTemplate type = ProjectTemplate::TwoD);
+  void NewSampleScene3D(const std::filesystem::path &loadPath);
+  void OpenNewSceneFile(const std::filesystem::path &file); // (imported, then opened for editing)
+  void PlaceXRRigWhenReady(); // (each frame while a VR project waits for its OpenXR package)
 
   void OnScenePlay();
   void OnScenePause(bool isPaused);
@@ -274,6 +283,10 @@ private:
   bool m_IsScenePaused = false;
   bool m_ProjectActive = false;
   bool m_ProjectPromptShown = false; // the Open dialog is offered once at start-up, not every frame
+  ProjectTemplate m_NewProjectTemplate = ProjectTemplate::TwoD; // (while a new project opens)
+  bool m_PendingXRRig = false;
+  bool m_XRRigPlaced = false; // (saved the frame after: the camera's deletion is queued till then)
+  int m_PendingXRRigFrames = 0; // (frames since its package went in, waiting for the prefab)
 
   struct DragPreview {
     UUID Entity = 0;      // the instance following the cursor

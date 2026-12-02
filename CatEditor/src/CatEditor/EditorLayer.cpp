@@ -10,6 +10,9 @@
 #include "CatEngine/FileDialog/FileDialog.h"
 #include <Capybara/Core/Capybara.h>
 #include <sys/wait.h>
+
+#include <algorithm>
+#include <cctype>
 #include <unistd.h>
 
 #include "CatEngine/Renderer/Mesh.h"
@@ -122,7 +125,12 @@ void EditorLayer::OnAttach() {
   // CatEditor <Project.catproj>, or CatEditor --new-project <folder> <name> (CatHub opens and
   // makes projects this way).
   if (commandLineArgs.Count > 3 && std::string(commandLineArgs[1]) == "--new-project") {
-    CreateProject(commandLineArgs[2], commandLineArgs[3]);
+    // (then, optionally: --template 2d|3d|vr)
+    ProjectTemplate type = ProjectTemplate::TwoD;
+    for (int i = 4; i + 1 < (int)commandLineArgs.Count; ++i)
+      if (std::string(commandLineArgs[i]) == "--template" && !ParseProjectTemplate(commandLineArgs[i + 1], type))
+        CE_CLI_WARN("No template called '{}' (2d, 3d or vr): making a 2D project", commandLineArgs[i + 1]);
+    CreateProject(commandLineArgs[2], commandLineArgs[3], type);
     m_ProjectPromptShown = true;
   } else if (commandLineArgs.Count > 1) {
     auto projectFilePath = commandLineArgs[1];
@@ -164,6 +172,8 @@ void EditorLayer::OnUpdate(Time deltaTime) {
 
   if (m_ProjectActive) {
     PackageManager::Update(); // (finishes package installs fetched in the background)
+    if (m_PendingXRRig)
+      PlaceXRRigWhenReady();
     Project::GetActive()->UpdateAssetManager();
     // The camera preview lays the UI out for its own size and camera: it goes first, so the
     // layout left for the rest of the frame (framing with F, the UI overlays and handles,
@@ -1808,58 +1818,86 @@ void EditorLayer::SaveScene() {
   Project::GetActive()->GetEditorAssetManager()->SaveAsset(m_CurrentSceneHandle);
 }
 
+// <dir>/<stem>.catscene, or <stem>1, <stem>2... when that's taken.
+static std::filesystem::path UniqueScenePath(const std::filesystem::path &dir, const std::string &stem) {
+  std::filesystem::path path = dir / (stem + ".catscene");
+  for (int i = 1; std::filesystem::exists(path); ++i)
+    path = dir / (stem + std::to_string(i) + ".catscene");
+  return path;
+}
+
 void EditorLayer::NewSampleScene(const std::filesystem::path &loadPath) {
   CE_PROFILE_FUNCTION();
-
-  std::filesystem::path sampleScenePath = std::filesystem::absolute(Application::Get().GetMainPath() / "Resources/Samples/SampleScene2D.catscene");
-  std::filesystem::path newSourcePath = loadPath / "SampleScene2D.catscene";
-  int i = 1;
-  while (std::filesystem::exists(newSourcePath)) {
-    std::string fileName = newSourcePath.filename();
-    std::string extension = newSourcePath.extension();
-    newSourcePath = newSourcePath.parent_path();
-
-    fileName = fileName.erase(fileName.find('.'));
-    newSourcePath = newSourcePath / (fileName + std::to_string(i) + extension);
-  }
-
-  std::filesystem::copy(sampleScenePath, newSourcePath);
-
-  auto sceneHandle = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(newSourcePath);
-
-  auto assetManager = Project::GetActive()->GetEditorAssetManager();
-  Ref<Scene> readOnlyScene = AssetManager::GetAsset<Scene>(sceneHandle);
-  Ref<Scene> newScene = CreateRef<Scene>();
-  readOnlyScene->CopyTo(newScene);   // CopyTo sets the handle and clears dirty, so register after it
-  Project::GetActive()->OpenScene(sceneHandle);
-  SetEditorScene(sceneHandle, newScene, false);
-  m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(sceneHandle);
+  const std::filesystem::path sample = std::filesystem::absolute(Application::Get().GetMainPath() / "Resources/Samples/SampleScene2D.catscene");
+  const std::filesystem::path file = UniqueScenePath(loadPath, "SampleScene2D");
+  std::filesystem::copy(sample, file);
+  OpenNewSceneFile(file);
 }
 
 void EditorLayer::NewEmptyScene(const std::filesystem::path &loadPath) {
   CE_PROFILE_FUNCTION();
+  const std::filesystem::path sample = std::filesystem::absolute(Application::Get().GetMainPath() / "Resources/Samples/EmptyScene2D.catscene");
+  const std::filesystem::path file = UniqueScenePath(loadPath, "EmptyScene2D");
+  std::filesystem::copy(sample, file);
+  OpenNewSceneFile(file);
+}
 
-  std::filesystem::path sampleScenePath = std::filesystem::absolute(Application::Get().GetMainPath() / "Resources/Samples/EmptyScene2D.catscene");
-  std::filesystem::path newSourcePath = loadPath / "EmptyScene2D.catscene";
-  int i = 1;
-  while (std::filesystem::exists(newSourcePath)) {
-    std::string fileName = newSourcePath.filename();
-    std::string extension = newSourcePath.extension();
-    newSourcePath = newSourcePath.parent_path();
+// The 3D (and VR) template's first scene, made here rather than copied: its meshes are the
+// built-in primitives. A camera and a light over a ground, with a cube and a sphere that fall on
+// it when played.
+void EditorLayer::NewSampleScene3D(const std::filesystem::path &loadPath) {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> scene = CreateRef<Scene>();
+  auto place = [](Entity e, glm::vec3 position, glm::vec3 degrees, glm::vec3 scale = glm::vec3(1.0f)) {
+    auto &t = e.GetComponent<TransformComponent>();
+    t.LocalPosition = position;
+    t.LocalRotation = glm::radians(degrees);
+    t.LocalScale = scale;
+  };
 
-    fileName = fileName.erase(fileName.find('.'));
-    newSourcePath = newSourcePath / (fileName + std::to_string(i) + extension);
+  Entity camera = scene->CreateEntity("Main Camera");
+  place(camera, {0.0f, 3.0f, 9.0f}, {-15.0f, 0.0f, 0.0f});
+  auto &cc = camera.AddComponent<CameraComponent>();
+  cc.Camera.SetProjectionType(SceneCamera::ProjectionType::Perspectice);
+  cc.Primary = true;
+
+  Entity light = scene->CreateEntity("Directional Light");
+  place(light, {0.0f, 6.0f, 0.0f}, {-50.0f, -30.0f, 0.0f}); // (down and across: faces and sides differ)
+  light.AddComponent<DirectionalLightComponent>();
+
+  using Body = Rigidbody3DComponent::BodyType;
+  auto body = [&](const char *name, MeshPrimitive shape, Body type, glm::vec3 position, glm::vec3 degrees,
+                  glm::vec3 scale = glm::vec3(1.0f)) {
+    Entity e = scene->CreateEntity(name);
+    place(e, position, degrees, scale);
+    e.AddComponent<MeshRendererComponent>(MeshLibrary::GetPrimitiveHandle(shape));
+    e.AddComponent<Rigidbody3DComponent>().Type = type;
+    return e;
+  };
+  body("Ground", MeshPrimitive::Cube, Body::Static, {0.0f, -0.25f, 0.0f}, {}, {20.0f, 0.5f, 20.0f})
+      .AddComponent<BoxCollider3DComponent>();
+  body("Cube", MeshPrimitive::Cube, Body::Dynamic, {-1.0f, 3.0f, 0.0f}, {20.0f, 30.0f, 10.0f})
+      .AddComponent<BoxCollider3DComponent>();
+  body("Sphere", MeshPrimitive::Sphere, Body::Dynamic, {1.2f, 5.0f, 0.5f}, {})
+      .AddComponent<SphereCollider3DComponent>();
+
+  const std::filesystem::path file = UniqueScenePath(loadPath, "SampleScene3D");
+  if (!SceneSerializer::Serialize(file, scene)) {
+    CE_CLI_ERROR("Couldn't write {}: starting from the 2D sample instead", file.string());
+    NewSampleScene(loadPath);
+    return;
   }
+  OpenNewSceneFile(file);
+}
 
-  std::filesystem::copy(sampleScenePath, newSourcePath);
-
-  auto sceneHandle = Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(newSourcePath);
-
-
+// A scene file just written into the project: imported, and opened for editing.
+void EditorLayer::OpenNewSceneFile(const std::filesystem::path &file) {
+  CE_PROFILE_FUNCTION();
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
+  const AssetHandle sceneHandle = assetManager->ImportNewAsset(file);
   Ref<Scene> readOnlyScene = AssetManager::GetAsset<Scene>(sceneHandle);
   Ref<Scene> newScene = CreateRef<Scene>();
-  readOnlyScene->CopyTo(newScene);   // CopyTo sets the handle and clears dirty, so register after it
+  readOnlyScene->CopyTo(newScene); // CopyTo sets the handle and clears dirty, so register after it
   Project::GetActive()->OpenScene(sceneHandle);
   SetEditorScene(sceneHandle, newScene, false);
   m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(sceneHandle);
@@ -2975,7 +3013,10 @@ void EditorLayer::OpenProject(const std::filesystem::path &filePath) {
       std::error_code ec;
       if (!std::filesystem::is_directory(sceneDir, ec))
         sceneDir = Project::GetAssetDirectory();
-      NewSampleScene(sceneDir);
+      if (m_NewProjectTemplate == ProjectTemplate::TwoD)
+        NewSampleScene(sceneDir);
+      else
+        NewSampleScene3D(sceneDir);
     }
     LoadingScreen::Status("Starting the script engine");
     ScriptEngine::GetMutable().Init();
@@ -3044,7 +3085,21 @@ void EditorLayer::NewProject() {
 
 // <parent>/<name>/<name>.catproj with an Assets folder, then opened (an existing one is just
 // opened). Also from the command line: CatEditor --new-project <parent> <name> (CatHub).
-void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::string &name) {
+bool EditorLayer::ParseProjectTemplate(const std::string &name, ProjectTemplate &out) {
+  std::string n = name;
+  std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+  if (n == "2d")
+    out = ProjectTemplate::TwoD;
+  else if (n == "3d")
+    out = ProjectTemplate::ThreeD;
+  else if (n == "vr")
+    out = ProjectTemplate::VR;
+  else
+    return false;
+  return true;
+}
+
+void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::string &name, ProjectTemplate type) {
   CE_PROFILE_FUNCTION();
   const std::filesystem::path dir = parent / name;
   const std::filesystem::path projectFile = dir / (name + ".catproj");
@@ -3071,6 +3126,8 @@ void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::
     out << YAML::Key << "LastLoadedAssetPath" << YAML::Value << (dir / "Assets").string();
     out << YAML::Key << "OpenScenes" << YAML::Value << YAML::BeginSeq << YAML::EndSeq;
     out << YAML::Key << "SceneCameras" << YAML::Value << YAML::BeginSeq << YAML::EndSeq;
+    if (type == ProjectTemplate::VR) // (OpenXR renders through Vulkan)
+      out << YAML::Key << "Renderer" << YAML::Value << RenderAPI::GetName(RenderAPI::API::Vulkan);
     out << YAML::EndMap << YAML::EndMap;
     std::ofstream fout(projectFile);
     fout << out.c_str();
@@ -3082,9 +3139,52 @@ void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::
 
   // A fresh config, so nothing carries over from the project that was open.
   Project::GetConfig() = ProjectConfig{};
+  m_NewProjectTemplate = type; // (its first scene: OpenProject makes it)
   OpenProject(projectFile);
-  if (m_ProjectActive)
-    SaveProject(); // the sample scene is now its open scene
+  m_NewProjectTemplate = ProjectTemplate::TwoD;
+  if (!m_ProjectActive)
+    return;
+  SaveProject(); // the sample scene is now its open scene
+  if (type == ProjectTemplate::VR) {
+    PackageManager::InstallLatest("OpenXR");
+    m_PendingXRRig = true;
+    m_PendingXRRigFrames = 0;
+  }
+}
+
+// A VR project's OpenXR package is in once its install finishes (PackageManager::Update): its
+// XR Rig then goes into the scene in place of the Main Camera (the rig's Head is the primary
+// camera), and the scene is saved (the next frame: the scene deletes entities at the end of one).
+void EditorLayer::PlaceXRRigWhenReady() {
+  if (m_SceneState != SceneState::Edit || PackageManager::IsBusy() || !m_EditorScene)
+    return;
+  if (m_XRRigPlaced) {
+    m_PendingXRRig = m_XRRigPlaced = false;
+    SaveScene();
+    CE_CLI_INFO("VR project ready: the XR Rig is in the scene");
+    return;
+  }
+  bool installed = false;
+  for (const auto &item : PackageManager::GetCreateMenu()) {
+    if (item.Package != "OpenXR" || item.Menu != "XR/XR Rig")
+      continue;
+    installed = true;
+    if (!item.Prefab)
+      break; // (not imported yet)
+    if (Entity camera = m_EditorScene->FindEntityByName("Main Camera"); camera && camera.HasComponent<CameraComponent>())
+      m_EditorScene->DeleteEntity(camera);
+    if (m_EditorScene->InstantiatePrefab(item.Prefab)) {
+      m_XRRigPlaced = true;
+    } else {
+      m_PendingXRRig = false;
+      CE_CLI_WARN("Couldn't place the XR Rig: Create > XR > XR Rig in the Hierarchy adds it");
+    }
+    return;
+  }
+  if (!installed || ++m_PendingXRRigFrames > 600) {
+    m_PendingXRRig = false;
+    CE_CLI_WARN("The OpenXR package didn't go in: add it from the Package Manager, then Create > XR > XR Rig");
+  }
 }
 
 void EditorLayer::OnScenePlay() {
