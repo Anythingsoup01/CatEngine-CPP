@@ -67,6 +67,9 @@ public:
 
   // Working Copy of Assets
   void SetWorkingCopy(AssetHandle h, const Ref<Asset> &copy) { m_WorkingCopies[h] = copy; }
+  // Whether `asset` is what saving `h` would write (the editor's working copy, or else the loaded
+  // asset): a copy of it (the play scene) isn't, and its changes are nothing to save.
+  bool IsSaveSource(AssetHandle h, const Asset *asset) const { return asset && GetSaveSource(h).get() == asset; }
   void ClearWorkingCopy(AssetHandle h) { m_WorkingCopies.erase(h); }
 
 

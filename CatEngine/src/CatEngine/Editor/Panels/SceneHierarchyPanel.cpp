@@ -14,6 +14,7 @@
 #include "CatEngine/Project/Project.h"
 
 
+#include "CatEngine/Packages/PackageManager.h"
 #include "CatEngine/Prefab/PrefabManager.h"
 
 #include <imgui.h>
@@ -757,6 +758,37 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
 
   if (ImGui::MenuItem("Camera"))
     make("Camera", [](Entity e) { e.AddComponent<CameraComponent>().Primary = false; });
+
+  // What installed packages add ("XR/XR Rig": an XR menu with an XR Rig item), placing a prefab.
+  // (Read once each time the menu opens.)
+  static std::vector<PackageManager::CreateMenuEntry> s_PackageItems;
+  if (ImGui::IsWindowAppearing())
+    s_PackageItems = PackageManager::GetCreateMenu();
+  if (!s_PackageItems.empty())
+    ImGui::Separator();
+  for (const auto &item : s_PackageItems) {
+    std::vector<std::string> parts;
+    for (size_t start = 0;;) {
+      const size_t slash = item.Menu.find('/', start);
+      parts.push_back(item.Menu.substr(start, slash - start));
+      if (slash == std::string::npos)
+        break;
+      start = slash + 1;
+    }
+    int opened = 0;
+    while (opened + 1 < (int)parts.size() && ImGui::BeginMenu(parts[opened].c_str()))
+      ++opened;
+    if (opened + 1 == (int)parts.size()) {
+      if (ImGui::MenuItem(parts.back().c_str(), nullptr, false, item.Prefab != 0)) {
+        if (Entity e = m_Context->InstantiatePrefab(item.Prefab, parent))
+          FinishCreate(e, parent);
+      }
+      if (item.Prefab == 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s: its prefab isn't imported yet", item.Package.c_str());
+    }
+    for (int i = 0; i < opened; ++i)
+      ImGui::EndMenu();
+  }
 }
 
 } // namespace CatEngine

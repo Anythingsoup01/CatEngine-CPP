@@ -1198,8 +1198,11 @@ Entity Scene::PickUI(const glm::vec3 &rayOrigin, const glm::vec3 &rayDir) {
 }
 void Scene::MarkDirty() {
   CE_PROFILE_FUNCTION();
+  // Only the scene that gets saved: the play copy shares its handle, and what happens while
+  // playing (objects created, deleted, switched on and off) is nothing to save.
   auto assetManager = Project::GetActive()->GetEditorAssetManager();
-  assetManager->MarkDirty(m_Handle);
+  if (assetManager->IsSaveSource(m_Handle, this))
+    assetManager->MarkDirty(m_Handle);
 }
 
 Scene::UIElementInfo Scene::GetUIElementInfo(UUID id) const {

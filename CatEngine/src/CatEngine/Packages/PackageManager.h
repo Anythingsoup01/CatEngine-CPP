@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CatEngine/AssetManager/Asset.h"
+
 #include <atomic>
 #include <filesystem>
 #include <functional>
@@ -22,6 +24,8 @@ namespace CatEngine {
 //   ScriptAPI: 2                 (the lowest script core API it needs: CatScriptCore/Core/Version.h)
 //   Dependencies: {Other: ">=1.2.0"}
 //   Link: [openxr_loader]        (system libraries its scripts use: -l<name>)
+//   CreateMenu:                  (the Hierarchy's Create menu: a prefab of the package's to place)
+//     - {Menu: XR/XR Rig, Prefab: Prefabs/XR Rig.catprefab}
 //
 // Installed into <Project>/Assets/Packages/<Name>/, so its assets import and its scripts compile
 // with the project's. The project's Packages.yaml lists what it uses (and from where), so a fresh
@@ -49,6 +53,12 @@ struct PackageManifest {
   std::vector<std::pair<std::string, std::string>> Dependencies; // name, version requirement
   std::vector<std::string> Link;
   std::vector<std::string> Keywords;
+  // Entries the package adds to the Hierarchy's Create menu: a menu path ("XR/XR Rig") and a
+  // prefab in the package that it places. (Data only: the engine knows nothing of the package.)
+  struct CreateItem {
+    std::string Menu, Prefab;
+  };
+  std::vector<CreateItem> CreateMenu;
 
   static bool Load(const std::filesystem::path &file, PackageManifest &out, std::string &error);
 };
@@ -108,6 +118,12 @@ public:
 
   // Tells the script compiler what installed packages link to. On project open and after changes.
   static void ApplyScriptBuildFlags();
+  // The installed packages' Create menu entries, with their prefabs' handles (0: not imported).
+  struct CreateMenuEntry {
+    std::string Package, Menu;
+    AssetHandle Prefab = 0;
+  };
+  static std::vector<CreateMenuEntry> GetCreateMenu();
   static void RebuildScripts(); // (after packages change)
 
   static int CompareVersions(const std::string &a, const std::string &b); // -1, 0, 1 (numeric, dot by dot)

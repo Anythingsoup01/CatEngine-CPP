@@ -207,6 +207,15 @@ bool PackageManifest::Load(const fs::path &file, PackageManifest &m, std::string
   }
   for (const auto &k : n["Keywords"])
     m.Keywords.push_back(k.as<std::string>(""));
+  for (const auto &item : n["CreateMenu"]) {
+    PackageManifest::CreateItem c{item["Menu"].as<std::string>(""), item["Prefab"].as<std::string>("")};
+    // (inside the package: no absolute paths, no climbing out)
+    const fs::path prefab(c.Prefab);
+    const bool inside = !prefab.empty() && prefab.is_relative() &&
+                        std::none_of(prefab.begin(), prefab.end(), [](const fs::path &part) { return part == ".."; });
+    if (!c.Menu.empty() && inside)
+      m.CreateMenu.push_back(std::move(c));
+  }
   return true;
 }
 
@@ -322,6 +331,27 @@ std::vector<InstalledPackage> PackageManager::GetInstalled() {
     out.push_back(std::move(p));
   }
   std::sort(out.begin(), out.end(), [](const auto &a, const auto &b) { return a.Manifest.DisplayName < b.Manifest.DisplayName; });
+  return out;
+}
+
+std::vector<PackageManager::CreateMenuEntry> PackageManager::GetCreateMenu() {
+  CE_PROFILE_FUNCTION();
+  std::vector<CreateMenuEntry> out;
+  if (!Project::GetActive())
+    return out;
+  auto assets = Project::GetActive()->GetEditorAssetManager();
+  const fs::path assetRoot = Project::GetAssetDirectory();
+  for (const InstalledPackage &p : GetInstalled())
+    for (const auto &item : p.Manifest.CreateMenu) {
+      CreateMenuEntry e{p.Manifest.DisplayName, item.Menu, 0};
+      const fs::path source = fs::relative(p.Folder / item.Prefab, assetRoot).lexically_normal();
+      for (const auto &[handle, meta] : assets->GetAssetRegistry())
+        if (meta.Type == AssetType::Prefab && meta.SourceFilePath.lexically_normal() == source) {
+          e.Prefab = handle;
+          break;
+        }
+      out.push_back(std::move(e));
+    }
   return out;
 }
 
