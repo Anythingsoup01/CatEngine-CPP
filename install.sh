@@ -21,7 +21,7 @@
 #   --repo URL      the repository                        CATENGINE_REPO
 #   --branch NAME   the branch to follow                  CATENGINE_BRANCH (main)
 #   --debug         a debug build (default: release)
-#   --jobs N        parallel build jobs (default: all cores)
+#   --jobs N        parallel build jobs (default: 75% of the cores)
 #   --purge         (uninstall) also delete the source and build
 # ---------------------------------------------------------------------------------------------
 set -euo pipefail
@@ -31,7 +31,8 @@ CATENGINE_BIN="${CATENGINE_BIN:-$HOME/.local/bin}"
 CATENGINE_REPO="${CATENGINE_REPO:-https://github.com/Anythingsoup01/CatEngine-CPP}"
 CATENGINE_BRANCH="${CATENGINE_BRANCH:-main}"
 BUILD_TYPE="Release"
-JOBS="$(nproc 2>/dev/null || echo 4)"
+CORES="$(nproc 2>/dev/null || echo 4)"
+JOBS=$(( CORES * 3 / 4 > 0 ? CORES * 3 / 4 : 1 )) # (the rest keep the computer usable)
 PURGE=0
 EXTRA_CMAKE=()
 COMMAND="install"
