@@ -279,6 +279,16 @@ void EditorLayer::OnImGuiDraw() {
           if (auto *node = (ImGuiDockNode *)g.DockContext.Nodes.Data[n].val_p; node && node->SelectedTabId)
             m_SavedSelectedTabs[node->ID] = node->SelectedTabId;
       }
+      // The first load: with no layout saved (a fresh install has no imgui.ini; it's the user's,
+      // not in the repository) the panels would float wherever ImGui put them. The Default
+      // preset instead. (Checked once, after imgui.ini was read on the first frame; a dockspace
+      // that was never split counts as none.)
+      if (!m_InitialLayoutChecked) {
+        m_InitialLayoutChecked = true;
+        const ImGuiDockNode *node = ImGui::DockBuilderGetNode(dockspace_id);
+        if (!node || node->IsLeafNode())
+          ApplyPresetLayout("Default");
+      }
       // A preset layout picked (Window > Layout): the dockspace built again, before it's drawn.
       if (!m_PendingPreset.empty()) {
         BuildPresetLayout(dockspace_id, m_PendingPreset);
@@ -1901,6 +1911,7 @@ void EditorLayer::OpenNewSceneFile(const std::filesystem::path &file) {
   Project::GetActive()->OpenScene(sceneHandle);
   SetEditorScene(sceneHandle, newScene, false);
   m_EditorScenePath = Project::GetAssetDirectory() / assetManager->GetSourceFilePath(sceneHandle);
+  RestoreSceneCamera(); // (a new scene: the view its content needs, 2D or 3D)
 }
 
 void EditorLayer::OpenScene(const AssetHandle &handle) {
@@ -1969,10 +1980,24 @@ void EditorLayer::RestoreSceneCamera() {
     return;
   }
   auto &cameras = Project::GetConfig().SceneCameras;
-  auto it = cameras.find(m_CurrentSceneHandle);
-  const EditorCameraState state = it != cameras.end() ? it->second : EditorCameraState{};
-  m_EditorCamera.SetState(state);
-  SetViewMode(state.View3D ? ViewMode::Mode3D : ViewMode::Mode2D, /*snapCamera*/ false);
+  if (auto it = cameras.find(m_CurrentSceneHandle); it != cameras.end()) {
+    m_EditorCamera.SetState(it->second);
+    SetViewMode(it->second.View3D ? ViewMode::Mode3D : ViewMode::Mode2D, /*snapCamera*/ false);
+    return;
+  }
+  // A scene opened for the first time: the view its content needs. A 3D scene (meshes, 3D
+  // physics or 3D lights) in 3D, looking down over the grid at an angle; otherwise 2D, face on.
+  m_EditorCamera.SetState(EditorCameraState{});
+  SetViewMode(SceneIs3D(m_CurrentScene) ? ViewMode::Mode3D : ViewMode::Mode2D, /*snapCamera*/ true);
+}
+
+bool EditorLayer::SceneIs3D(const Ref<Scene> &scene) {
+  if (!scene)
+    return false;
+  auto any = [&](auto view) { return view.begin() != view.end(); };
+  return any(scene->GetAllComponentsWith<MeshRendererComponent>()) || any(scene->GetAllComponentsWith<Rigidbody3DComponent>()) ||
+         any(scene->GetAllComponentsWith<DirectionalLightComponent>()) || any(scene->GetAllComponentsWith<PointLightComponent>()) ||
+         any(scene->GetAllComponentsWith<SpotLightComponent>());
 }
 
 bool EditorLayer::ComputeWorldBounds(Entity root, bool includeChildren, glm::vec3 &outMin, glm::vec3 &outMax) {

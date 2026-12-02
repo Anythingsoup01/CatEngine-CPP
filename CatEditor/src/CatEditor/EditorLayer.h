@@ -200,7 +200,8 @@ private:
                      ProjectTemplate type = ProjectTemplate::TwoD);
   void NewSampleScene3D(const std::filesystem::path &loadPath);
   void OpenNewSceneFile(const std::filesystem::path &file); // (imported, then opened for editing)
-  void PlaceXRRigWhenReady(); // (each frame while a VR project waits for its OpenXR package)
+  void PlaceXRRigWhenReady();
+  static bool SceneIs3D(const Ref<Scene> &scene); // (its first view: 3D for meshes, 3D physics, 3D lights) // (each frame while a VR project waits for its OpenXR package)
 
   void OnScenePlay();
   void OnScenePause(bool isPaused);
@@ -305,6 +306,7 @@ private:
   const char *m_FocusWindowPending = nullptr;
   std::unordered_map<ImGuiID, ImGuiID> m_SavedSelectedTabs; // dock node -> its tab saved as selected
   bool m_SavedTabsSettled = false;
+  bool m_InitialLayoutChecked = false; // (the first load: no layout saved means the Default preset)
   // What script requirements were last applied for: the scripts' load, and the scene.
   uint64_t m_RequirementsGeneration = 0;
   const Scene *m_RequirementsScene = nullptr;
