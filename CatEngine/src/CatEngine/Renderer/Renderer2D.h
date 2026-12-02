@@ -15,6 +15,12 @@ namespace CatEngine {
 
 class Renderer2D {
 public:
+  // Its shaders' files (relative to the engine's root: a built game has them in its executable).
+  struct ShaderFiles {
+    const char *Name, *Vertex, *Fragment;
+  };
+  static const std::vector<ShaderFiles> &GetShaderFiles();
+
   static void Init();
   static void Shutdown();
 

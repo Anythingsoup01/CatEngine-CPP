@@ -4,10 +4,61 @@
 
 #include "RenderAPI.h"
 
+#include "CatEngine/Build/ShaderPack.h"
 #include "CatEngine/Platform/OpenGL/OpenGLShader.h"
 #include "CatEngine/Platform/Vulkan/VulkanShader.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 namespace CatEngine {
+
+namespace {
+
+std::filesystem::path OwnExecutable() {
+#if defined(_WIN32)
+  wchar_t path[32768];
+  const DWORD length = GetModuleFileNameW(nullptr, path, 32768);
+  return length ? std::filesystem::path(std::wstring(path, length)) : std::filesystem::path();
+#else
+  std::error_code ec;
+  return std::filesystem::read_symlink("/proc/self/exe", ec);
+#endif
+}
+
+// The executable's shaders (read once; empty when it carries none).
+const ShaderPack::Pack &Precompiled() {
+  static const ShaderPack::Pack s_Pack = [] {
+    ShaderPack::Pack pack;
+    if (const auto exe = OwnExecutable(); !exe.empty() && ShaderPack::ReadFrom(exe, pack))
+      CE_API_INFO("Shaders: {} stages and {} files built into the game", pack.Spirv.size(), pack.Files.size());
+    return pack;
+  }();
+  return s_Pack;
+}
+
+} // namespace
+
+std::string Shader::ReadSourceFile(const std::filesystem::path &path) {
+  if (const ShaderPack::Entry *file = Precompiled().FindFile(path))
+    return file->Data;
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    return {};
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+bool Shader::FindPrecompiled(char stage, const std::string &glsl, std::vector<uint32_t> &spirv) {
+  const ShaderPack::Entry *entry = Precompiled().FindSpirv((ShaderPack::Stage)stage, glsl);
+  if (!entry || entry->Data.size() % 4 != 0 || entry->Data.empty())
+    return false;
+  spirv.resize(entry->Data.size() / 4);
+  std::memcpy(spirv.data(), entry->Data.data(), entry->Data.size());
+  return true;
+}
 Ref<Shader> Shader::Create(const std::string &name,
                            const std::filesystem::path &vertShaderPath,
                            const std::filesystem::path &fragShaderPath) {

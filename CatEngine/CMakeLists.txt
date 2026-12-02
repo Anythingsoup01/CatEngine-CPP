@@ -482,7 +482,8 @@ GLFW_INCLUDE_NONE
 CE_DISPLAY_WAYLAND
 )
 # Where ModuleManager looks for modules first: this build's (see CatModules/).
-target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}" CE_PHYSICS_BUILD_DIR="${CATPHYSICS_OUTPUT_DIR}")
+target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}" CE_PHYSICS_BUILD_DIR="${CATPHYSICS_OUTPUT_DIR}"
+                                              CE_BUILD_PLATFORMS_DIR="${CATBUILD_OUTPUT_DIR}")
 
 if(CMAKE_BUILD_TYPE STREQUAL Debug)
 

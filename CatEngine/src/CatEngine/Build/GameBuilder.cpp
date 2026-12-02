@@ -2,16 +2,25 @@
 
 #include "GameBuilder.h"
 
+#include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/AssetManager/Assets/Shader/ShaderAsset.h"
+#include "CatEngine/Build/BuildPlatformAPI.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Core/LoadingScreen.h"
 #include "CatEngine/Project/Project.h"
+#include "CatEngine/Renderer/Renderer2D.h"
+#include "CatEngine/Renderer/Renderer3D.h"
 #include "CatEngine/Scene/SceneManager.h"
 
 #include <Capybara/JIT/JIT.h>
 
-#include <dlfcn.h>
 #include <fstream>
-#include <sys/stat.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 namespace CatEngine {
 
@@ -29,62 +38,251 @@ std::string SafeName(const std::string &name) {
   return safe.empty() ? std::string("Game") : safe;
 }
 
-// The engine's own shared library (where this code is).
-fs::path EngineLibrary() {
-  Dl_info info{};
-  if (dladdr((void *)&GameBuilder::Build, &info) && info.dli_fname)
-    return fs::absolute(info.dli_fname);
-  return {};
+fs::path ExecutablePath() {
+#if defined(_WIN32)
+  wchar_t path[32768];
+  const DWORD length = GetModuleFileNameW(nullptr, path, 32768);
+  return length ? fs::path(std::wstring(path, length)) : fs::path();
+#else
+  std::error_code ec;
+  return fs::read_symlink("/proc/self/exe", ec);
+#endif
 }
 
+// The engine's own shared library (where this code is).
+fs::path EngineLibrary() {
+#if defined(_WIN32)
+  HMODULE module = nullptr;
+  wchar_t path[32768];
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         (LPCWSTR)(void *)&EngineLibrary, &module))
+    if (const DWORD length = GetModuleFileNameW(module, path, 32768))
+      return fs::path(std::wstring(path, length));
+  return {};
+#else
+  Dl_info info{};
+  if (dladdr((void *)&EngineLibrary, &info) && info.dli_fname)
+    return fs::absolute(info.dli_fname);
+  return {};
+#endif
+}
+
+#if defined(_WIN32)
+constexpr const char *kExe = ".exe", *kLibPrefix = "", *kLibSuffix = ".dll";
+#else
+constexpr const char *kExe = "", *kLibPrefix = "lib", *kLibSuffix = ".so";
+#endif
+
+// The player, beside the editor (build/CatEditor/CatEditor -> build/CatRuntime/CatRuntime) or
+// installed with it.
 fs::path RuntimeExecutable() {
+  const fs::path exe = ExecutablePath();
+  const std::string name = std::string("CatRuntime") + kExe;
   std::error_code ec;
-  const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
-  for (const fs::path &candidate : {exe.parent_path().parent_path() / "CatRuntime" / "CatRuntime", exe.parent_path() / "CatRuntime"})
+  for (const fs::path &candidate : {exe.parent_path().parent_path() / "CatRuntime" / name, exe.parent_path() / name})
     if (fs::exists(candidate, ec))
       return candidate;
   return {};
 }
 
-// Copies `from` into `to`, except what `skip` says (given the path relative to `from`).
-template <typename Skip> void CopyTree(const fs::path &from, const fs::path &to, Skip &&skip, size_t &files) {
-  fs::create_directories(to);
-  for (auto it = fs::recursive_directory_iterator(from); it != fs::recursive_directory_iterator(); ++it) {
-    const fs::path relative = fs::relative(it->path(), from);
-    if (skip(relative, it->is_directory())) {
-      if (it->is_directory())
-        it.disable_recursion_pending();
-      continue;
-    }
-    const fs::path target = to / relative;
-    if (it->is_directory())
-      fs::create_directories(target);
-    else if (it->is_regular_file()) {
-      fs::create_directories(target.parent_path());
-      fs::copy_file(it->path(), target, fs::copy_options::overwrite_existing);
-      ++files;
+std::string ReadText(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+// ---- Platforms ----
+
+struct PlatformState {
+  std::vector<GameBuilder::PlatformInfo> Platforms;
+  std::unordered_map<std::string, std::unique_ptr<CatBuild::Platform>> Loaded;
+  bool Discovered = false;
+};
+
+PlatformState &State() {
+  static PlatformState s_State;
+  return s_State;
+}
+
+std::vector<fs::path> SearchPaths() {
+  std::vector<fs::path> paths;
+  if (const char *env = std::getenv("CE_BUILD_PLATFORMS_PATH"); env && *env) {
+#if defined(_WIN32)
+    const char separator = ';';
+#else
+    const char separator = ':';
+#endif
+    std::stringstream ss(env);
+    for (std::string dir; std::getline(ss, dir, separator);)
+      if (!dir.empty())
+        paths.emplace_back(dir);
+  }
+#ifdef CE_BUILD_PLATFORMS_DIR
+  paths.emplace_back(CE_BUILD_PLATFORMS_DIR); // where this build put them
+#endif
+  const fs::path exe = ExecutablePath().parent_path();
+  paths.push_back(exe / "BuildPlatforms");
+  paths.push_back(exe.parent_path() / "BuildPlatforms");
+  return paths;
+}
+
+void Discover() {
+  PlatformState &s = State();
+  if (s.Discovered)
+    return;
+  s.Discovered = true;
+  for (const fs::path &dir : SearchPaths()) {
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+      if (it->path().extension() != ".catbuild")
+        continue;
+      GameBuilder::PlatformInfo info;
+      std::ifstream in(it->path());
+      for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r')
+          line.pop_back();
+        const size_t eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos)
+          continue;
+        const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key == "Name")
+          info.Name = value;
+        else if (key == "DisplayName")
+          info.DisplayName = value;
+        else if (key == "Description")
+          info.Description = value;
+        else if (key == "Library")
+          info.Library = it->path().parent_path() / value;
+        else if (key == "Architectures") {
+          std::stringstream list(value);
+          for (std::string arch; std::getline(list, arch, ',');)
+            if (!arch.empty())
+              info.Architectures.push_back(arch);
+        }
+      }
+      if (info.Name.empty() || GameBuilder::FindPlatform(info.Name))
+        continue; // (the first found wins: CE_BUILD_PLATFORMS_PATH, then the build's)
+      if (info.DisplayName.empty())
+        info.DisplayName = info.Name;
+      s.Platforms.push_back(std::move(info));
     }
   }
 }
 
-// Debug information out of a copied binary (a debug build's engine is hundreds of MB of it). Not
-// the scripts' library: its classes are read from its debug information. Kept as it is if
-// there's no `strip` here.
-bool StripDebug(const fs::path &binary) {
-  const std::string command = "strip --strip-debug \"" + binary.string() + "\" 2>/dev/null";
-  return std::system(command.c_str()) == 0;
+CatBuild::Platform *LoadPlatform(GameBuilder::PlatformInfo &info) {
+  PlatformState &s = State();
+  if (auto it = s.Loaded.find(info.Name); it != s.Loaded.end())
+    return it->second.get();
+  if (!info.Error.empty())
+    return nullptr;
+  // Kept loaded: it's asked again next time.
+#if defined(_WIN32)
+  void *library = (void *)LoadLibraryW(info.Library.wstring().c_str());
+  auto symbol = [library](const char *name) { return (void *)GetProcAddress((HMODULE)library, name); };
+  if (!library)
+    info.Error = "couldn't load " + info.Library.string();
+#else
+  void *library = dlopen(info.Library.c_str(), RTLD_NOW | RTLD_LOCAL);
+  auto symbol = [library](const char *name) { return dlsym(library, name); };
+  if (!library)
+    info.Error = dlerror();
+#endif
+  if (!library)
+    return nullptr;
+  auto version = (uint32_t (*)())symbol("CatBuildApiVersion");
+  auto create = (CatBuild::Platform * (*)()) symbol("CatBuildCreatePlatform");
+  if (!version || !create) {
+    info.Error = "not a CatEngine build platform";
+    return nullptr;
+  }
+  if (version() != CatBuild::kApiVersion) {
+    info.Error = "built for build platform API " + std::to_string(version()) + ", the engine has " +
+                 std::to_string(CatBuild::kApiVersion) + ": rebuild it";
+    return nullptr;
+  }
+  CatBuild::Platform *platform = create();
+  if (!platform) {
+    info.Error = "it made no platform";
+    return nullptr;
+  }
+  s.Loaded[info.Name].reset(platform);
+  return platform;
 }
 
-void WriteText(const fs::path &path, const std::string &text, bool executable = false) {
-  std::ofstream(path) << text;
-  if (executable)
-    fs::permissions(path, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read |
-                              fs::perms::others_exec);
+// Every shader the game compiles: the engine's (2D from its files, 3D from code) and each of the
+// project's .catshader assets, as the exact GLSL the engine compiles; and every file in the
+// engine's Resources/Shader, which the engine reads (the game has them in its executable).
+void GatherShaders(CatBuild::Request &request, std::vector<std::string> &notes) {
+  std::error_code ec;
+  const fs::path shaderDir = request.EngineRoot / "Resources/Shader";
+  for (auto it = fs::recursive_directory_iterator(shaderDir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+    if (it->is_regular_file() && !it->path().filename().string().ends_with("~"))
+      request.ShaderFiles.push_back({fs::relative(it->path(), request.EngineRoot).generic_string(), ReadText(it->path())});
+  for (const Renderer2D::ShaderFiles &files : Renderer2D::GetShaderFiles())
+    request.Shaders.push_back({files.Name, ReadText(request.EngineRoot / files.Vertex), ReadText(request.EngineRoot / files.Fragment)});
+  for (Renderer3D::ShaderSource &source : Renderer3D::GetShaderSources())
+    request.Shaders.push_back({source.Name, std::move(source.Vertex), std::move(source.Fragment)});
+
+  auto editorAssets = Project::GetActive()->GetEditorAssetManager();
+  std::vector<std::pair<AssetHandle, fs::path>> shaders;
+  for (const auto *registry : {&editorAssets->GetEngineAssetRegistry(), &editorAssets->GetAssetRegistry()})
+    for (const auto &[handle, meta] : *registry)
+      if (meta.Type == AssetType::Shader)
+        shaders.emplace_back(handle, meta.FilePath);
+  std::sort(shaders.begin(), shaders.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+  for (const auto &[handle, path] : shaders) {
+    Ref<ShaderAsset> shader = AssetManager::GetAsset<ShaderAsset>(handle);
+    if (!shader)
+      continue;
+    CatBuild::ShaderProgram program;
+    program.Name = path.generic_string();
+    program.Required = false;
+    std::string error;
+    if (!shader->GetSources(program.Vertex, program.Fragment, error)) {
+      notes.push_back("Shader " + program.Name + " left out: " + error);
+      continue;
+    }
+    request.Shaders.push_back(std::move(program));
+  }
 }
 
 } // namespace
 
-GameBuilder::Result GameBuilder::Build(const fs::path &outputDirectory, const std::string &requestedName) {
+const std::vector<GameBuilder::PlatformInfo> &GameBuilder::GetPlatforms() {
+  Discover();
+  return State().Platforms;
+}
+
+const GameBuilder::PlatformInfo *GameBuilder::FindPlatform(const std::string &name) {
+  for (const PlatformInfo &info : State().Platforms)
+    if (info.Name == name)
+      return &info;
+  return nullptr;
+}
+
+std::string GameBuilder::GetHostPlatform() {
+#if defined(_WIN32)
+  return "Windows";
+#elif defined(__APPLE__)
+  return "macOS";
+#else
+  return "Linux";
+#endif
+}
+
+std::string GameBuilder::GetHostArchitecture() {
+#if defined(__x86_64__) || defined(_M_X64)
+  return "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  return "aarch64";
+#else
+  return "unknown";
+#endif
+}
+
+GameBuilder::Result GameBuilder::Build(const std::string &platformName, const std::string &architecture,
+                                       const fs::path &outputDirectory, const std::string &requestedName) {
   CE_PROFILE_FUNCTION();
   Result result;
   auto fail = [&](const std::string &why) {
@@ -94,35 +292,52 @@ GameBuilder::Result GameBuilder::Build(const fs::path &outputDirectory, const st
   };
   if (!Project::GetActive())
     return fail("no project is open");
+  Discover();
+  PlatformInfo *info = nullptr;
+  for (PlatformInfo &candidate : State().Platforms)
+    if (candidate.Name == platformName)
+      info = &candidate;
+  if (!info)
+    return fail("there's no " + platformName + " build platform (build CatBuild-" + platformName + ")");
+  const std::string arch = architecture.empty() && !info->Architectures.empty() ? info->Architectures.front() : architecture;
+
   const ProjectConfig &config = Project::GetConfig();
   const std::string title = requestedName.empty() ? (config.Player.Title.empty() ? config.Name : config.Player.Title) : requestedName;
-  const std::string name = SafeName(title);
-  LoadingScreen::Scope loading("Building " + title);
-  LoadingScreen::SetPlan(7);
+  LoadingScreen::Scope loading("Building " + title + " for " + info->DisplayName + " (" + arch + ")");
+  LoadingScreen::SetPlan(10);
+
+  CatBuild::Platform *platform = LoadPlatform(*info);
+  if (!platform)
+    return fail("the " + info->DisplayName + " build platform didn't load: " + info->Error);
 
   // ---- What goes in: everything must be there before anything is written ----
-  const fs::path engineLib = EngineLibrary();
-  const fs::path runtime = RuntimeExecutable();
-  const fs::path mainPath = Application::Get().GetMainPath();
-  const fs::path scriptCore = mainPath / "build/CatScriptCore/libCatScriptCore.so";
-  const fs::path scriptHeaders = mainPath / "CatScriptCore/src";
-  const fs::path resources = mainPath / "Resources";
+  CatBuild::Request request;
+  request.Title = title;
+  request.Name = SafeName(title);
+  request.OutputDirectory = outputDirectory;
+  request.Architecture = arch;
+  request.ProjectFile = Project::GetProjectFilePath();
+  request.ProjectDirectory = Project::GetProjectDirectory();
+  request.AssetDirectory = Project::GetAssetDirectory();
+  request.EngineRoot = Application::Get().GetMainPath();
+  request.ScriptCoreHeaders = request.EngineRoot / "CatScriptCore/src";
+  request.HostOS = GetHostPlatform();
+  request.HostArchitecture = GetHostArchitecture();
+  request.Runtime = RuntimeExecutable();
+  request.EngineLibrary = EngineLibrary();
+  request.ScriptCoreLibrary = request.EngineRoot / "build/CatScriptCore" / (std::string(kLibPrefix) + "CatScriptCore" + kLibSuffix);
 #ifdef CE_PHYSICS_BUILD_DIR
-  const fs::path physics = CE_PHYSICS_BUILD_DIR;
+  request.PhysicsDirectory = CE_PHYSICS_BUILD_DIR;
 #else
-  const fs::path physics = runtime.parent_path() / "Physics";
+  request.PhysicsDirectory = request.Runtime.parent_path() / "Physics";
 #endif
-  const fs::path projectFile = Project::GetProjectFilePath();
-  const fs::path projectDir = Project::GetProjectDirectory();
-  const fs::path assets = Project::GetAssetDirectory();
+  request.Step = [](const std::string &step) { LoadingScreen::Step(step); };
+#ifdef CE_DEBUG
+  request.OptimizeShaders = false; // (as this engine compiles them: its binaries ship)
+#endif
+
   std::error_code ec;
-  if (runtime.empty())
-    return fail("CatRuntime isn't built (cmake --build build --target CatRuntime)");
-  if (engineLib.empty() || !fs::exists(engineLib, ec))
-    return fail("couldn't find the engine's library");
-  if (!fs::exists(scriptCore, ec))
-    return fail("the script core isn't built (" + scriptCore.string() + ")");
-  if (projectFile.empty() || !fs::exists(projectFile, ec))
+  if (request.ProjectFile.empty() || !fs::exists(request.ProjectFile, ec))
     return fail("save the project first");
   if (!SceneManager::GetStartScene() && config.OpenScenes.empty())
     return fail("there's no scene to start in: pick a start scene (Settings > Scenes)");
@@ -132,125 +347,38 @@ GameBuilder::Result GameBuilder::Build(const fs::path &outputDirectory, const st
   // ---- The scripts, built: a game can't ship with ones that don't compile ----
   LoadingScreen::Step("Compiling scripts");
   Capybara::Jit::WaitForCompile(); // (one already running finishes first)
-  const fs::path scripts = assets / ".capy/CapyRuntimeLib.so";
-  const bool hasScripts = Capybara::Jit::HasSourceFiles();
-  if (hasScripts) {
+  if (Capybara::Jit::HasSourceFiles()) {
     Capybara::Jit::CompileOutdated();
     if (Capybara::Jit::GetLastErrorCount() > 0)
       return fail("the scripts have compile errors: fix them first (see the Console)");
-    if (!fs::exists(scripts, ec))
+    request.ScriptsLibrary = request.AssetDirectory / ".capy/CapyRuntimeLib.so";
+    if (!fs::exists(request.ScriptsLibrary, ec))
       return fail("the scripts didn't build");
-  }
-
-  // ---- The folder: a fresh one (only ever replacing a previous build) ----
-  const fs::path folder = outputDirectory / name;
-  if (fs::exists(folder, ec)) {
-    if (!fs::exists(folder / "CatGame.yaml", ec) && !fs::is_empty(folder, ec))
-      return fail(folder.string() + " already exists and isn't a game build: pick another folder");
-    fs::remove_all(folder, ec);
-    if (ec)
-      return fail("couldn't replace the previous build: " + ec.message());
-  }
-
-  try {
-    size_t files = 0;
-    // The player and its libraries.
-    LoadingScreen::Step("Copying the player");
-    fs::create_directories(folder / "bin");
-    fs::create_directories(folder / "lib");
-    fs::copy_file(runtime, folder / "bin/CatRuntime");
-    fs::copy_file(engineLib, folder / "lib" / engineLib.filename());
-    fs::copy_file(scriptCore, folder / "lib/libCatScriptCore.so");
-    files += 3;
-    // The physics engines (their manifests and libraries; not the test program).
-    if (fs::exists(physics, ec))
-      CopyTree(physics, folder / "bin/Physics",
-               [](const fs::path &rel, bool dir) {
-                 const std::string ext = rel.extension().string();
-                 return dir || (ext != ".physics" && ext != ".so");
-               },
-               files);
-
-    // The engine's resources (not the editor's tools: language servers and the like).
-    LoadingScreen::Step("Copying the engine's resources");
-    CopyTree(resources, folder / "Resources",
-             [](const fs::path &rel, bool) { return *rel.begin() == "Tools" || rel.filename().string().ends_with("~"); },
-             files);
-    // The script core's headers: only their type names are read (so they aren't taken for
-    // scripts).
-    CopyTree(scriptHeaders, folder / "ScriptCore",
-             [](const fs::path &rel, bool dir) { return !dir && rel.extension() != ".h" && rel.extension() != ".hpp"; },
-             files);
-
-    // The game: its project file and assets, without script sources, caches or editor state.
-    LoadingScreen::Step("Copying the game's assets");
-    fs::create_directories(folder / "Game");
-    fs::copy_file(projectFile, folder / "Game" / projectFile.filename());
-    const fs::path assetsRelative = fs::relative(assets, projectDir);
-    CopyTree(assets, folder / "Game" / assetsRelative,
-             [](const fs::path &rel, bool dir) {
-               for (const auto &part : rel)
-                 if (part.string().starts_with(".")) // .capy .cache .clangd .editor .build
-                   return true;
-               if (dir)
-                 return false;
-               const std::string ext = rel.extension().string();
-               const std::string file = rel.filename().string();
-               return ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".cc" || ext == ".c" || ext == ".tmp" ||
-                      file == "compile_commands.json" || file.ends_with("~");
-             },
-             files);
-    if (hasScripts) {
-      fs::copy_file(scripts, folder / "Game/Scripts.so"); // (not stripped: its classes are read from its debug info)
-      ++files;
+    for (auto it = fs::recursive_directory_iterator(request.AssetDirectory, ec); !ec && it != fs::recursive_directory_iterator();
+         it.increment(ec)) {
+      if (it->path().filename().string().starts_with(".")) {
+        if (it->is_directory())
+          it.disable_recursion_pending();
+        continue;
+      }
+      if (it->is_regular_file() && it->path().extension() == ".cpp")
+        request.ScriptSources.push_back(it->path());
     }
-
-    // Smaller: the engine's and the physics engines' debug information left out.
-    LoadingScreen::Step("Stripping debug information");
-    std::vector<fs::path> binaries = {folder / "bin/CatRuntime", folder / "lib" / engineLib.filename()};
-    if (fs::exists(folder / "bin/Physics", ec))
-      for (const auto &entry : fs::directory_iterator(folder / "bin/Physics"))
-        if (entry.path().extension() == ".so")
-          binaries.push_back(entry.path());
-    size_t stripped = 0;
-    for (const fs::path &binary : binaries)
-      stripped += StripDebug(binary) ? 1 : 0;
-    result.Steps.push_back(stripped == binaries.size() ? "Debug information stripped"
-                                                       : "Couldn't strip debug information (no `strip`): the build is larger");
-    // How it's found and started.
-    LoadingScreen::Step("Writing the launcher");
-    std::string manifest;
-    manifest += "# Written by CatEngine's Build: what CatRuntime plays, and where everything is.\n";
-    manifest += "Name: \"" + title + "\"\n";
-    manifest += "Project: Game/" + projectFile.filename().string() + "\n";
-    if (hasScripts)
-      manifest += "Scripts: Game/Scripts.so\n";
-    manifest += "ScriptCore: lib/libCatScriptCore.so\n";
-    manifest += "ScriptCoreHeaders: ScriptCore\n";
-    WriteText(folder / "CatGame.yaml", manifest);
-    WriteText(folder / name,
-              "#!/bin/sh\n"
-              "# " + title + " (built with CatEngine)\n"
-              "cd \"$(dirname \"$(readlink -f \"$0\")\")\" || exit 1\n"
-              "export LD_LIBRARY_PATH=\"$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"\n"
-              "exec ./bin/CatRuntime \"$@\"\n",
-              /*executable*/ true);
-    WriteText(folder / "README.txt",
-              title + "\n\n"
-              "Run it with ./" + name + " (or open it from a file manager).\n\n"
-              "It needs these system libraries (most Linux desktops have them; package names vary):\n"
-              "  GLFW 3, Vulkan (loader and a driver) or OpenGL, shaderc, glslang/SPIRV-Tools,\n"
-              "  yaml-cpp, libffi, libdwarf, libelf, zlib, GTK 3.\n"
-              "  Arch:   pacman -S glfw vulkan-icd-loader shaderc yaml-cpp libffi libdwarf libelf gtk3\n"
-              "  Debian: apt install libglfw3 libvulkan1 libshaderc1 libyaml-cpp0.8 libffi8 libdwarf1 libelf1 libgtk-3-0\n");
-    result.Steps.push_back(std::to_string(files) + " files copied");
-  } catch (const std::exception &e) {
-    return fail(std::string("couldn't write the build: ") + e.what());
   }
 
+  // ---- Shaders: compiled into the game by the platform ----
+  LoadingScreen::Step("Gathering shaders");
+  GatherShaders(request, result.Steps);
+
+  const CatBuild::Result built = platform->Build(request);
+  for (const std::string &note : built.Notes)
+    result.Steps.push_back(note);
+  if (!built.Succeeded)
+    return fail(built.Error.empty() ? std::string("the build failed") : built.Error);
   result.Succeeded = true;
-  result.Folder = folder;
-  CE_API_INFO("Build: {} -> {}", title, folder.string());
+  result.Folder = built.Folder;
+  result.Launcher = built.Launcher;
+  CE_API_INFO("Build: {} ({} {}) -> {}", title, info->DisplayName, arch, built.Folder.string());
   return result;
 }
 

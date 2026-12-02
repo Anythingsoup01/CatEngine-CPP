@@ -59,6 +59,9 @@ public:
 
   // The Surface() source for the current mode (generated for nodes), or empty and `error`.
   std::string GetSurfaceCode(std::string &error) const;
+  // The whole program's GLSL, exactly as Compile() compiles it (a game's build compiles the same
+  // text ahead of time). False, and `error`, when the node graph doesn't make code.
+  bool GetSources(std::string &vertex, std::string &fragment, std::string &error) const;
 
   static const char *DefaultCode(ShaderTarget target = ShaderTarget::Sprite);
   // The full fragment stage around a Surface() function. Its line numbers start at 1 at the

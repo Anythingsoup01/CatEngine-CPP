@@ -29,6 +29,8 @@ struct PlayerSettings {
   bool Fullscreen = false;    // the whole primary monitor, at its resolution
   bool VSync = true;
   std::string BuildDirectory; // where File > Build Game last put it ("": asks)
+  std::string BuildPlatform;  // what it last built for ("Linux": a build platform's name)
+  std::string BuildArchitecture; // ("x86_64"; "": the platform's first)
 };
 
 // How the project draws (Settings > Graphics).

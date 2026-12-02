@@ -10,15 +10,6 @@ namespace CatEngine {
 
 namespace {
 
-std::string ReadFile(const std::filesystem::path &path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in)
-    return {};
-  std::stringstream ss;
-  ss << in.rdbuf();
-  return ss.str();
-}
-
 // Colour outputs (by location) a fragment module writes, read from its SPIR-V.
 uint32_t FragmentOutputMask(const std::vector<uint32_t> &spirv) {
   constexpr uint32_t OpDecorate = 71, OpVariable = 59, DecorationLocation = 30, StorageOutput = 3;
@@ -56,7 +47,7 @@ VulkanShader::VulkanShader(const std::string &name, const std::filesystem::path 
                            const std::filesystem::path &fragmentPath)
     : m_Name(name) {
   CE_PROFILE_FUNCTION();
-  const std::string vertex = ReadFile(vertexPath), fragment = ReadFile(fragmentPath);
+  const std::string vertex = ReadSourceFile(vertexPath), fragment = ReadSourceFile(fragmentPath);
   if (vertex.empty() || fragment.empty()) {
     m_Log = "Couldn't read " + (vertex.empty() ? vertexPath : fragmentPath).string();
     CE_API_ERROR("Shader '{}': {}", m_Name, m_Log);
@@ -101,6 +92,9 @@ void VulkanShader::Build(const std::string &vertexSource, const std::string &fra
   const std::pair<const std::string *, shaderc_shader_kind> stages[2] = {{&vertexSource, shaderc_vertex_shader},
                                                                          {&fragmentSource, shaderc_fragment_shader}};
   for (int s = 0; s < 2; ++s) {
+    // Compiled already when the game was built (the same GLSL).
+    if (FindPrecompiled(s == 0 ? 'v' : 'f', *stages[s].first, spirv[s]))
+      continue;
     const char *stageName = s == 0 ? "vertex" : "fragment";
     shaderc::SpvCompilationResult result =
         compiler.CompileGlslToSpv(*stages[s].first, stages[s].second, (m_Name + "." + stageName).c_str(), options);

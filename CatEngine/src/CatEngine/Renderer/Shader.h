@@ -40,6 +40,14 @@ public:
   // check IsValid() / GetCompileLog().
   static Ref<Shader> CreateFromSource(const std::string &name, const std::string &vertexSource,
                                       const std::string &fragmentSource);
+
+  // ---- Shaders built into a game (CatEngine/Build/ShaderPack.h) ----
+  // A built game carries its shaders compiled, at the end of its executable; the editor has none.
+  // A shader file's text: from the game's executable when it's there, else from disk.
+  static std::string ReadSourceFile(const std::filesystem::path &path);
+  // A stage ('v' vertex, 'f' fragment) compiled ahead of time from exactly this GLSL. False:
+  // it wasn't, compile it.
+  static bool FindPrecompiled(char stage, const std::string &glsl, std::vector<uint32_t> &spirv);
 };
 
 class ShaderLibrary {

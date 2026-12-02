@@ -102,6 +102,15 @@ struct Renderer2DData {
 
 static Renderer2DData s_Data;
 
+const std::vector<Renderer2D::ShaderFiles> &Renderer2D::GetShaderFiles() {
+  static const std::vector<ShaderFiles> s_Files = {
+      {"QuadShader", "Resources/Shader/2D/QuadShader.vert", "Resources/Shader/2D/QuadShader.frag"},
+      {"CircleShader", "Resources/Shader/2D/CircleShader.vert", "Resources/Shader/2D/CircleShader.frag"},
+      {"LineShader", "Resources/Shader/2D/LineShader.vert", "Resources/Shader/2D/LineShader.frag"},
+  };
+  return s_Files;
+}
+
 void Renderer2D::Init() {
   CE_PROFILE_FUNCTION();
   s_Data.QuadVertexArray = VertexArray::Create();
@@ -177,12 +186,8 @@ void Renderer2D::Init() {
   s_Data.QuadVertexPositions[2] = {0.5f, 0.5f, 0.0f, 1.0f};
   s_Data.QuadVertexPositions[3] = {-0.5f, 0.5f, 0.0f, 1.0f};
 
-  s_Data.Shaders.Load("QuadShader", "Resources/Shader/2D/QuadShader.vert",
-                      "Resources/Shader/2D/QuadShader.frag");
-  s_Data.Shaders.Load("CircleShader", "Resources/Shader/2D/CircleShader.vert",
-                      "Resources/Shader/2D/CircleShader.frag");
-  s_Data.Shaders.Load("LineShader", "Resources/Shader/2D/LineShader.vert",
-                      "Resources/Shader/2D/LineShader.frag");
+  for (const ShaderFiles &files : GetShaderFiles())
+    s_Data.Shaders.Load(files.Name, files.Vertex, files.Fragment);
 
   int32_t samplers[s_Data.MaxTextureSlots];
   for (uint32_t i = 0; i < s_Data.MaxTextureSlots; i++)

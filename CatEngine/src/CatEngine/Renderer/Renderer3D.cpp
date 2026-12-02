@@ -139,14 +139,21 @@ LightEnvironment LightEnvironment::Default() {
   return env;
 }
 
+std::vector<Renderer3D::ShaderSource> Renderer3D::GetShaderSources() {
+  // The built-in lit shader is the Lit Mesh target with the default Surface(): its lighting is
+  // the same code a custom lit shader gets.
+  return {
+      {"MeshShader", ShaderAsset::GetVertexSource(ShaderTarget::LitMesh),
+       ShaderAsset::BuildFragmentSource(ShaderTarget::LitMesh, ShaderAsset::DefaultCode(ShaderTarget::LitMesh))},
+      {"ShadowShader", kShadowVertex, kShadowFragment},
+  };
+}
+
 void Renderer3D::Init() {
   CE_PROFILE_FUNCTION();
   s_Data = new Renderer3DData();
-  // The built-in lit shader is the Lit Mesh target with the default Surface(): its lighting is
-  // the same code a custom lit shader gets.
-  s_Data->MeshShader = Shader::CreateFromSource(
-      "MeshShader", ShaderAsset::GetVertexSource(ShaderTarget::LitMesh),
-      ShaderAsset::BuildFragmentSource(ShaderTarget::LitMesh, ShaderAsset::DefaultCode(ShaderTarget::LitMesh)));
+  const std::vector<ShaderSource> shaders = GetShaderSources();
+  s_Data->MeshShader = Shader::CreateFromSource(shaders[0].Name, shaders[0].Vertex, shaders[0].Fragment);
   if (!s_Data->MeshShader || !s_Data->MeshShader->IsValid())
     CE_API_CRITICAL("The built-in mesh shader didn't compile:\n{}",
                     s_Data->MeshShader ? s_Data->MeshShader->GetCompileLog() : std::string("(no shader)"));
@@ -166,7 +173,7 @@ void Renderer3D::Init() {
   s_Data->ObjectBuffer = UniformBuffer::Create(sizeof(ObjectData), 3);
   s_Data->LightingBuffer = UniformBuffer::Create(sizeof(LightingData), 4);
 
-  s_Data->ShadowShader = Shader::CreateFromSource("ShadowShader", kShadowVertex, kShadowFragment);
+  s_Data->ShadowShader = Shader::CreateFromSource(shaders[1].Name, shaders[1].Vertex, shaders[1].Fragment);
   if (!s_Data->ShadowShader || !s_Data->ShadowShader->IsValid()) {
     CE_API_ERROR("The shadow shader didn't compile (shadows are off):\n{}",
                  s_Data->ShadowShader ? s_Data->ShadowShader->GetCompileLog() : std::string("(no shader)"));

@@ -1560,12 +1560,34 @@ void EditorLayer::UI_MenuBar() {
       SaveProject();
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Build Game...", "Ctrl+Shift+B", false, project && editing))
-      BuildGame(/*pickFolder*/ true, /*run*/ false);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-      ImGui::SetTooltip("The game in a folder of its own, to run without the editor (or on another machine)");
-    if (ImGui::MenuItem("Build And Run", nullptr, false, project && editing))
+    // One entry per build platform (CatBuild-Linux...) and architecture; Ctrl+Shift+B: the last
+    // one used.
+    const auto &platforms = GameBuilder::GetPlatforms();
+    if (ImGui::BeginMenu("Build Game", project && editing)) {
+      if (platforms.empty())
+        ImGui::TextDisabled("No build platforms (build CatBuild-Linux)");
+      for (const GameBuilder::PlatformInfo &platform : platforms) {
+        const std::vector<std::string> archs = platform.Architectures.empty() ? std::vector<std::string>{""} : platform.Architectures;
+        for (const std::string &arch : archs) {
+          const std::string label = platform.DisplayName + (arch.empty() ? "" : " (" + arch + ")") + "...";
+          const PlayerSettings &player = Project::GetConfig().Player;
+          const bool last = player.BuildPlatform == platform.Name && (player.BuildArchitecture == arch || arch.empty());
+          if (ImGui::MenuItem(label.c_str(), last ? "Ctrl+Shift+B" : nullptr)) {
+            Project::GetConfig().Player.BuildPlatform = platform.Name;
+            Project::GetConfig().Player.BuildArchitecture = arch;
+            BuildGame(/*pickFolder*/ true, /*run*/ false);
+          }
+          if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("%s", platform.Description.empty() ? "The game in a folder of its own, to run without the editor"
+                                                                  : platform.Description.c_str());
+        }
+      }
+      ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Build And Run", nullptr, false, project && editing && !platforms.empty()))
       BuildGame(/*pickFolder*/ Project::GetConfig().Player.BuildDirectory.empty(), /*run*/ true);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("Builds for this computer and starts the game from its folder");
     ImGui::Separator();
     if (ImGui::MenuItem("Exit"))
       // Asks about unsaved changes first, like switching scenes does.
@@ -3130,7 +3152,19 @@ void EditorLayer::BuildGame(bool pickFolder, bool run) {
   SaveProject();
 
   auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel");
-  const GameBuilder::Result result = GameBuilder::Build(directory);
+  // The platform last built for (this computer's, to run it; or the first there is).
+  PlayerSettings &player = Project::GetConfig().Player;
+  if (run || player.BuildPlatform.empty() || !GameBuilder::FindPlatform(player.BuildPlatform)) {
+    const std::string host = GameBuilder::GetHostPlatform();
+    if (run || GameBuilder::FindPlatform(host)) {
+      player.BuildPlatform = host;
+      player.BuildArchitecture = GameBuilder::GetHostArchitecture();
+    } else if (!GameBuilder::GetPlatforms().empty()) {
+      player.BuildPlatform = GameBuilder::GetPlatforms().front().Name;
+      player.BuildArchitecture.clear();
+    }
+  }
+  const GameBuilder::Result result = GameBuilder::Build(player.BuildPlatform, player.BuildArchitecture, directory);
   if (!result.Succeeded) {
     if (console)
       console->WriteError("Build failed: " + result.Error);
@@ -3143,7 +3177,12 @@ void EditorLayer::BuildGame(bool pickFolder, bool run) {
   }
   if (!run)
     return;
-  const std::string launcher = (result.Folder / result.Folder.filename()).string();
+  if (result.Launcher.empty()) {
+    if (console)
+      console->WriteError("Build: the game can't be started on this computer");
+    return;
+  }
+  const std::string launcher = result.Launcher.string();
   const pid_t child = fork(); // (twice: the game isn't left as the editor's zombie)
   if (child == 0) {
     if (fork() == 0) {

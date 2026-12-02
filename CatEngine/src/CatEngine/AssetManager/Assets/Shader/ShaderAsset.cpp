@@ -58,10 +58,7 @@ const std::string &ShaderAsset::GetVertexSource(ShaderTarget target) {
   std::string &source = IsMeshTarget(target) ? s_Mesh : s_Sprite;
   if (source.empty()) {
     const char *path = IsMeshTarget(target) ? "Resources/Shader/3D/MeshShader.vert" : "Resources/Shader/2D/QuadShader.vert";
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    source = ss.str();
+    source = Shader::ReadSourceFile(path); // (a built game's from its executable)
     CE_API_CHECK(!source.empty(), "Couldn't read the vertex stage for custom shaders");
   }
   return source;
@@ -345,16 +342,23 @@ std::string ShaderAsset::GetSurfaceCode(std::string &error) const {
   return Code;
 }
 
+bool ShaderAsset::GetSources(std::string &vertex, std::string &fragment, std::string &error) const {
+  const std::string surface = GetSurfaceCode(error);
+  if (!error.empty())
+    return false;
+  vertex = GetVertexSource(Target);
+  fragment = BuildFragmentSource(Target, surface);
+  return true;
+}
+
 bool ShaderAsset::Compile() {
   CE_PROFILE_FUNCTION();
-  std::string error;
-  const std::string surface = GetSurfaceCode(error);
-  if (!error.empty()) {
+  std::string error, vertex, fragment;
+  if (!GetSources(vertex, fragment, error)) {
     m_Errors = error;
     return false;
   }
-  Ref<Shader> program =
-      Shader::CreateFromSource("CustomShader", GetVertexSource(Target), BuildFragmentSource(Target, surface));
+  Ref<Shader> program = Shader::CreateFromSource("CustomShader", vertex, fragment);
   if (!program || !program->IsValid()) {
     m_Errors = program ? program->GetCompileLog() : "The shader couldn't be created";
     if (m_Errors.empty())

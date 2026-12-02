@@ -78,6 +78,12 @@ struct SurfaceMaterial {
 
 class Renderer3D {
 public:
+  // Its built-in shaders' GLSL, exactly as it compiles it: {name, vertex, fragment}.
+  struct ShaderSource {
+    std::string Name, Vertex, Fragment;
+  };
+  static std::vector<ShaderSource> GetShaderSources();
+
   static void Init();
   static void Shutdown();
 

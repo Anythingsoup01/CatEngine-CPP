@@ -7,34 +7,44 @@
 namespace CatEngine {
 
 // ---------------------------------------------------------------------------------------------
-// GameBuilder: the open project as a game that runs on its own, in one folder:
+// GameBuilder: the open project as a game that runs on its own, made by a build platform: a
+// library of its own per operating system (CatBuild-Linux...; CatEngine/Build/BuildPlatformAPI.h)
+// found through its manifest (<Name>.catbuild) in the build's BuildPlatforms folder, beside the
+// editor, or in $CE_BUILD_PLATFORMS_PATH.
 //
-//   <Output>/<Name>/
-//     <Name>             the launcher: ./<Name> plays it
-//     CatGame.yaml       what CatRuntime reads to find everything below
-//     README.txt         how to run it, and the system packages it needs
-//     bin/CatRuntime     the player (bin/Physics: the physics engines)
-//     lib/               the engine and the script core
-//     Resources/         the engine's fonts, shaders, icons
-//     ScriptCore/        the script core's headers (only its type names are read)
-//     Game/              the project: its .catproj and assets (no script sources, no caches)
-//     Game/Scripts.so    the scripts, built: no compiler or sources needed to play
-//
-// The scripts are compiled first (a game can't ship with ones that don't build). System
-// libraries (GLFW, Vulkan, shaderc...) aren't copied: README.txt lists them.
+// Here: what every platform needs, gathered once. The scripts compiled (a game can't ship with
+// ones that don't build), the engine's binaries, and every shader the game uses as the exact GLSL
+// it compiles (the engine's and each .catshader's), for the platform to compile into the game.
 // ---------------------------------------------------------------------------------------------
 class GameBuilder {
 public:
+  struct PlatformInfo {
+    std::string Name;                       // "Linux"
+    std::string DisplayName;
+    std::string Description;
+    std::vector<std::string> Architectures; // "x86_64", "aarch64" (the first: its default)
+    std::filesystem::path Library;
+    std::string Error;                      // why it couldn't be loaded (once tried)
+  };
+  static const std::vector<PlatformInfo> &GetPlatforms();
+  static const PlatformInfo *FindPlatform(const std::string &name);
+  // The platform and architecture the editor runs on ("Linux", "x86_64").
+  static std::string GetHostPlatform();
+  static std::string GetHostArchitecture();
+
   struct Result {
     bool Succeeded = false;
     std::filesystem::path Folder;   // the game's folder
+    std::filesystem::path Launcher; // what starts it (empty: not on this computer)
     std::string Error;              // why it failed
-    std::vector<std::string> Steps; // what it did, for the log
+    std::vector<std::string> Steps; // what it did, for the Console
   };
 
-  // Builds the active project into `outputDirectory`/<name> ("" name: the project's / player
-  // title). A previous build there is replaced (only a folder this made: it has CatGame.yaml).
-  static Result Build(const std::filesystem::path &outputDirectory, const std::string &name = "");
+  // Builds the active project for `platform` (and `architecture`: "" its first) into
+  // `outputDirectory`/<name> ("" name: the project's / player title). A previous build there is
+  // replaced (only a folder a build made).
+  static Result Build(const std::string &platform, const std::string &architecture,
+                      const std::filesystem::path &outputDirectory, const std::string &name = "");
 };
 
 } // namespace CatEngine

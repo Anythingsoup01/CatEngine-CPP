@@ -12,7 +12,7 @@ OpenGLShader::OpenGLShader(const std::string &name,
                            const std::filesystem::path &fragShaderPath)
     : m_Name(name) {
   CE_PROFILE_FUNCTION();
-  Build(Utils::ReadFile(vertShaderPath), Utils::ReadFile(fragShaderPath), /*report*/ true);
+  Build(ReadSourceFile(vertShaderPath), ReadSourceFile(fragShaderPath), /*report*/ true);
 }
 
 OpenGLShader::OpenGLShader(const std::string &name, const std::string &vertexSource,

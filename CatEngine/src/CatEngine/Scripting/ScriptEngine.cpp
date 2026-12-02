@@ -1051,7 +1051,9 @@ void ScriptEngine::LoadBinaryClasses(bool reloadLibrary) {
   ClearEditorInstances();
   s_ScriptData->ContextMenus.clear();
   s_ScriptData->EntityClasses.clear();
-  if (reloadLibrary) {
+  // (Not a built game's: CapyInit loaded its prebuilt scripts, and there's no .capy library or
+  // script source to load in their place.)
+  if (reloadLibrary && !IsPrebuilt()) {
     EditorScripting::OnScriptsUnloading(); // (a fresh load re-registers them)
     Physics::Get().OnScriptsUnloading();
     Capybara::Capybara::ReloadLibrary(Project::GetAssetDirectory() / ".capy/CapyRuntimeLib.so");
