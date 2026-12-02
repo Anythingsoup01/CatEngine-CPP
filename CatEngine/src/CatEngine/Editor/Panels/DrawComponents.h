@@ -33,6 +33,10 @@ bool DrawScriptComponent(Entity selection);
 
 bool DrawCanvasComponent(Entity selection);
 bool DrawCanvasGroupComponent(Entity selection);
+bool DrawGridLayoutComponent(Entity selection);
+bool DrawAudioSourceComponent(Entity selection);
+bool DrawAudioListenerComponent(Entity selection);
+bool DrawAnimatorComponent(Entity selection);
 bool DrawPanelComponent(Entity selection);
 bool DrawTextComponent(Entity selection);
 bool DrawSliderComponent(Entity selection);

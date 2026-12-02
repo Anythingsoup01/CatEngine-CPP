@@ -195,6 +195,41 @@ private:
   uint64_t m_EntityID = 0;
 };
 
+// Lays its children out in equal cells, clips them to its rect (mask) and scrolls them.
+struct GridLayout {
+  // Whether it belongs to an object (one from a missing component or field is empty).
+  explicit operator bool() const { return m_EntityID != 0; }
+public:
+  GridLayout() = default;
+  GridLayout(uint64_t entityID) : m_EntityID(entityID) {}
+
+  // How far it's scrolled, in canvas units (x right, y down from the top).
+  Property<Vector2> scroll() const { return {m_EntityID, GridLayout_GetScroll, GridLayout_SetScroll}; }
+  // The same as 0..1 of the way (0 = the top / left, 1 = the bottom / right).
+  Property<Vector2> normalizedScroll() const { return {m_EntityID, GridLayout_GetNormalizedScroll, GridLayout_SetNormalizedScroll}; }
+  Property<Vector2> cellSize() const { return {m_EntityID, GridLayout_GetCellSize, GridLayout_SetCellSize}; }
+  Property<Vector2> spacing() const { return {m_EntityID, GridLayout_GetSpacing, GridLayout_SetSpacing}; }
+  Property<bool> mask() const { return {m_EntityID, GridLayout_GetMask, GridLayout_SetMask}; }
+
+  // The size of everything in it, and of the part that shows (canvas units, as of the last layout).
+  Vector2 GetContentSize() const { Vector2 v{0.0f, 0.0f}; GridLayout_GetContentSize(m_EntityID, &v); return v; }
+  Vector2 GetViewSize() const { Vector2 v{0.0f, 0.0f}; GridLayout_GetViewSize(m_EntityID, &v); return v; }
+  void ScrollToTop() const { Vector2 v{0.0f, 0.0f}; GridLayout_GetNormalizedScroll(m_EntityID, &v); v.Y = 0.0f; GridLayout_SetNormalizedScroll(m_EntityID, &v); }
+  void ScrollToBottom() const { Vector2 v{0.0f, 0.0f}; GridLayout_GetNormalizedScroll(m_EntityID, &v); v.Y = 1.0f; GridLayout_SetNormalizedScroll(m_EntityID, &v); }
+
+  static constexpr const char *TypeName = "GridLayout";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  template <typename F> void ForEachField(F &&field) const {
+    field("scroll", scroll());
+    field("cellSize", cellSize());
+    field("spacing", spacing());
+    field("mask", mask());
+  }
+
+private:
+  uint64_t m_EntityID = 0;
+};
+
 // Fades and enables/disables a whole UI subtree.
 struct CanvasGroup {
   // Whether it belongs to an object (one from a missing component or field is empty).

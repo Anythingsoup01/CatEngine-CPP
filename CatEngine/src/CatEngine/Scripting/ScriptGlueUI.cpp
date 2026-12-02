@@ -325,6 +325,33 @@ static void Canvas_SetMatchWidthOrHeight(UUID id, float *in) {
   Touch(c);
 }
 
+// ---- GridLayout ----
+static glm::vec2 GridMaxScroll(const GridLayoutComponent &g) { return g.MaxScroll(); }
+static void GridLayout_GetScroll(UUID id, glm::vec2 *out) { if (auto *c = UIGet<GridLayoutComponent>(id)) *out = c->Scroll; }
+static void GridLayout_SetScroll(UUID id, glm::vec2 *in) { if (auto *c = UIGet<GridLayoutComponent>(id)) c->Scroll = glm::max(*in, glm::vec2(0.0f)); } // (clamped by the next layout)
+static void GridLayout_GetNormalizedScroll(UUID id, glm::vec2 *out) {
+  if (auto *c = UIGet<GridLayoutComponent>(id)) {
+    const glm::vec2 max = GridMaxScroll(*c);
+    *out = {max.x > 0.0f ? c->Scroll.x / max.x : 0.0f, max.y > 0.0f ? c->Scroll.y / max.y : 0.0f};
+  }
+}
+static void GridLayout_SetNormalizedScroll(UUID id, glm::vec2 *in) {
+  if (auto *c = UIGet<GridLayoutComponent>(id))
+    c->Scroll = glm::clamp(*in, glm::vec2(0.0f), glm::vec2(1.0f)) * GridMaxScroll(*c);
+}
+static void GridLayout_GetCellSize(UUID id, glm::vec2 *out) { if (auto *c = UIGet<GridLayoutComponent>(id)) *out = c->CellSize; }
+static void GridLayout_SetCellSize(UUID id, glm::vec2 *in) { if (auto *c = UIGet<GridLayoutComponent>(id)) { c->CellSize = glm::max(*in, glm::vec2(1.0f)); Touch(c); } }
+static void GridLayout_GetSpacing(UUID id, glm::vec2 *out) { if (auto *c = UIGet<GridLayoutComponent>(id)) *out = c->Spacing; }
+static void GridLayout_SetSpacing(UUID id, glm::vec2 *in) { if (auto *c = UIGet<GridLayoutComponent>(id)) { c->Spacing = glm::max(*in, glm::vec2(0.0f)); Touch(c); } }
+static void GridLayout_GetMask(UUID id, bool *out) { if (auto *c = UIGet<GridLayoutComponent>(id)) *out = c->Mask; }
+static void GridLayout_SetMask(UUID id, bool *in) { if (auto *c = UIGet<GridLayoutComponent>(id)) { c->Mask = *in; Touch(c); } }
+static void GridLayout_GetContentSize(UUID id, glm::vec2 *out) {
+  if (auto *c = UIGet<GridLayoutComponent>(id)) *out = c->ContentSize / std::max(c->LayoutScale, 0.0001f);
+}
+static void GridLayout_GetViewSize(UUID id, glm::vec2 *out) {
+  if (auto *c = UIGet<GridLayoutComponent>(id)) *out = c->ViewSize / std::max(c->LayoutScale, 0.0001f);
+}
+
 static void CanvasGroup_GetAlpha(UUID id, float *out) {
   CE_PROFILE_FUNCTION();
   auto *c = UIGet<CanvasGroupComponent>(id);
@@ -1389,6 +1416,18 @@ void ScriptGlue::RegisterUIFunctions() {
   CE_ADD_UI_INTERNAL_CALL(Canvas_SetScreenMatchMode);
   CE_ADD_UI_INTERNAL_CALL(Canvas_GetMatchWidthOrHeight);
   CE_ADD_UI_INTERNAL_CALL(Canvas_SetMatchWidthOrHeight);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetScroll);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_SetScroll);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetNormalizedScroll);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_SetNormalizedScroll);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetCellSize);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_SetCellSize);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetSpacing);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_SetSpacing);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetMask);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_SetMask);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetContentSize);
+  CE_ADD_UI_INTERNAL_CALL(GridLayout_GetViewSize);
   CE_ADD_UI_INTERNAL_CALL(CanvasGroup_GetAlpha);
   CE_ADD_UI_INTERNAL_CALL(CanvasGroup_SetAlpha);
   CE_ADD_UI_INTERNAL_CALL(CanvasGroup_GetInteractable);

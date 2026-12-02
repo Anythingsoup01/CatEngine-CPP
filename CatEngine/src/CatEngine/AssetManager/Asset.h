@@ -17,6 +17,9 @@ enum class AssetType : uint16_t {
   Shader,
   Mesh,
   Material,
+  AudioClip,
+  AnimationClip,
+  AnimatorController,
 };
 
 static std::string AssetTypeToString(AssetType type) {
@@ -39,6 +42,12 @@ static std::string AssetTypeToString(AssetType type) {
       return "Mesh";
     case AssetType::Material:
       return "Material";
+    case AssetType::AudioClip:
+      return "AudioClip";
+    case AssetType::AnimationClip:
+      return "AnimationClip";
+    case AssetType::AnimatorController:
+      return "AnimatorController";
   }
   return "<Invalid>";
 }
@@ -62,6 +71,12 @@ static AssetType StringToAssetType(const std::string &type) {
     return AssetType::Mesh;
   if (type == "Material")
     return AssetType::Material;
+  if (type == "AudioClip")
+    return AssetType::AudioClip;
+  if (type == "AnimationClip")
+    return AssetType::AnimationClip;
+  if (type == "AnimatorController")
+    return AssetType::AnimatorController;
 
 
   return AssetType::None;

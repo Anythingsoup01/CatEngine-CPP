@@ -398,7 +398,11 @@ AssetHandle CreateNewAtlas(const std::filesystem::path &dir, const std::string &
   std::filesystem::path path = dir / (name + ".cattextureatlas");
   for (int i = 1; std::filesystem::exists(path); ++i)
     path = dir / (name + "_" + std::to_string(i) + ".cattextureatlas");
-  if (!AtlasSerializer::Serialize(path, CreateRef<TextureAtlas>()))
+  // The texture goes in the atlas file (where an atlas reads it from), not only its metadata.
+  Ref<TextureAtlas> atlas = CreateRef<TextureAtlas>();
+  if (texture != 0)
+    atlas->SetTextureQuiet(texture);
+  if (!AtlasSerializer::Serialize(path, atlas))
     return 0;
   return Project::GetActive()->GetEditorAssetManager()->ImportNewAsset(path, [&](Asset::MetaData &m) { m.RootTexture = texture; });
 }

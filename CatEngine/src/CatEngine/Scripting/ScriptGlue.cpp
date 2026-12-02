@@ -1,8 +1,14 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "ScriptGlue.h"
+#include "CatEngine/Audio/AudioClip.h"
+#include "CatEngine/Audio/AudioEngine.h"
+#include "CatEngine/AssetManager/AssetManager.h"
 
 #include "CatEngine/Scene/SceneManager.h"
+#include "CatEngine/Core/Application.h"
+#include <sys/wait.h>
+#include <unistd.h>
 #include "CatEngine/Scripting/ScriptConsole.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
@@ -161,6 +167,209 @@ static uint64_t Object_FindObjectByName(const char *name) {
   Entity entity = scene->FindEntityByName(name);
   return entity ? (uint64_t)entity.GetUUID() : 0;
 }
+
+#pragma region Application
+
+// ---- Audio ----
+static Entity AudioEntity(UUID id, Ref<Scene> &scene) {
+  scene = ScriptEngine::GetMutable().GetSceneContext();
+  Entity e = scene ? scene->GetEntityByUUID(id) : Entity{};
+  return e && e.HasComponent<AudioSourceComponent>() ? e : Entity{};
+}
+static void AudioSource_Play(UUID id) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) s->PlayAudio(e); }
+static void AudioSource_Pause(UUID id) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) s->PauseAudio(e); }
+static void AudioSource_Stop(UUID id) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) s->StopAudio(e); }
+static bool AudioSource_IsPlaying(UUID id) { Ref<Scene> s; Entity e = AudioEntity(id, s); return e && s->IsAudioPlaying(e); }
+static void AudioSource_PlayOneShot(UUID id, float volume) {
+  Ref<Scene> s;
+  Entity e = AudioEntity(id, s);
+  if (!e)
+    return;
+  const auto &src = e.GetComponent<AudioSourceComponent>();
+  if (src.Clip && AssetManager::IsAssetHandleValid(src.Clip) && AssetManager::GetAssetType(src.Clip) == AssetType::AudioClip)
+    if (Ref<AudioClip> clip = AssetManager::GetAsset<AudioClip>(src.Clip))
+      AudioEngine::PlayOneShot(clip->GetPath(), src.Bus, std::max(volume, 0.0f) * src.Volume);
+}
+static void AudioSource_GetVolume(UUID id, float *out) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) *out = e.GetComponent<AudioSourceComponent>().Volume; }
+static void AudioSource_SetVolume(UUID id, float *in) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) e.GetComponent<AudioSourceComponent>().Volume = std::max(*in, 0.0f); }
+static void AudioSource_GetPitch(UUID id, float *out) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) *out = e.GetComponent<AudioSourceComponent>().Pitch; }
+static void AudioSource_SetPitch(UUID id, float *in) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) e.GetComponent<AudioSourceComponent>().Pitch = std::clamp(*in, 0.01f, 8.0f); }
+static void AudioSource_GetLoop(UUID id, bool *out) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) *out = e.GetComponent<AudioSourceComponent>().Loop; }
+static void AudioSource_SetLoop(UUID id, bool *in) { Ref<Scene> s; if (Entity e = AudioEntity(id, s)) e.GetComponent<AudioSourceComponent>().Loop = *in; }
+static void Audio_SetBusVolume(const char *bus, float db) { if (bus) AudioEngine::SetBusVolume(bus, db); }
+static float Audio_GetBusVolume(const char *bus) { return bus ? AudioEngine::GetBusVolume(bus) : 0.0f; }
+static void Audio_SetBusMute(const char *bus, bool mute) { if (bus) AudioEngine::SetBusMute(bus, mute); }
+
+static uint64_t AudioSource_GetClip(UUID id) { Ref<Scene> s; Entity e = AudioEntity(id, s); return e ? (uint64_t)e.GetComponent<AudioSourceComponent>().Clip : 0; }
+static void AudioSource_SetClip(UUID id, uint64_t clip) {
+  Ref<Scene> s;
+  if (Entity e = AudioEntity(id, s)) {
+    s->StopAudio(e);
+    e.GetComponent<AudioSourceComponent>().Clip = clip; // (the next update makes its sound)
+  }
+}
+static float AudioSource_GetTime(UUID id) { Ref<Scene> s; Entity e = AudioEntity(id, s); return e ? s->GetAudioTime(e) : 0.0f; }
+static Ref<AudioClip> ClipAsset(uint64_t handle) {
+  if (handle == 0 || !AssetManager::IsAssetHandleValid(handle) || AssetManager::GetAssetType(handle) != AssetType::AudioClip)
+    return nullptr;
+  return AssetManager::GetAsset<AudioClip>(handle);
+}
+static void Audio_PlayClip(uint64_t clip, const char *bus, float volume) {
+  if (Ref<AudioClip> c = ClipAsset(clip))
+    AudioEngine::PlayOneShot(c->GetPath(), bus ? bus : "Master", std::max(volume, 0.0f));
+}
+static float AudioClip_GetDuration(uint64_t clip) { Ref<AudioClip> c = ClipAsset(clip); return c ? c->GetDuration() : 0.0f; }
+static Entity SceneEntityWith(UUID id, bool (*has)(Entity)) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  Entity e = scene ? scene->GetEntityByUUID(id) : Entity{};
+  return e && has(e) ? e : Entity{};
+}
+static bool HasListener(Entity e) { return e.HasComponent<AudioListenerComponent>(); }
+static bool HasAnimator(Entity e) { return e.HasComponent<AnimatorComponent>(); }
+static void AudioListener_GetActive(UUID id, bool *out) { if (Entity e = SceneEntityWith(id, HasListener)) *out = e.GetComponent<AudioListenerComponent>().Active; }
+static void AudioListener_SetActive(UUID id, bool *in) { if (Entity e = SceneEntityWith(id, HasListener)) e.GetComponent<AudioListenerComponent>().Active = *in; }
+
+// ---- Animation ----
+static Ref<AnimationClip> AnimClipAsset(uint64_t handle) {
+  if (handle == 0 || !AssetManager::IsAssetHandleValid(handle) || AssetManager::GetAssetType(handle) != AssetType::AnimationClip)
+    return nullptr;
+  return AssetManager::GetAsset<AnimationClip>(handle);
+}
+static float AnimationClip_GetDuration(uint64_t clip) { auto c = AnimClipAsset(clip); return c ? c->Duration : 0.0f; }
+static bool AnimationClip_IsLooping(uint64_t clip) { auto c = AnimClipAsset(clip); return c && c->Loop; }
+static Ref<AnimatorController> ControllerOf(Entity e) {
+  const AssetHandle h = e.GetComponent<AnimatorComponent>().Controller;
+  if (h == 0 || !AssetManager::IsAssetHandleValid(h) || AssetManager::GetAssetType(h) != AssetType::AnimatorController)
+    return nullptr;
+  return AssetManager::GetAsset<AnimatorController>(h);
+}
+static AnimatorPlayback *PlaybackOf(UUID id, Entity *out = nullptr) {
+  Entity e = SceneEntityWith(id, HasAnimator);
+  if (out)
+    *out = e;
+  return e ? e.GetScene()->GetAnimatorPlayback(e) : nullptr;
+}
+static void Animator_SetFloat(UUID id, const char *name, float value) { if (auto *p = PlaybackOf(id); p && name) p->Values[name] = value; }
+static void Animator_SetTrigger(UUID id, const char *name, bool set) {
+  if (auto *p = PlaybackOf(id); p && name)
+    set ? (void)p->Triggers.insert(name) : (void)p->Triggers.erase(name);
+}
+static float Animator_GetFloat(UUID id, const char *name) {
+  Entity e;
+  auto *p = PlaybackOf(id, &e);
+  if (!p || !name)
+    return 0.0f;
+  if (auto it = p->Values.find(name); it != p->Values.end())
+    return it->second;
+  if (auto c = ControllerOf(e))
+    if (const AnimParam *param = c->FindParam(name))
+      return p->Triggers.contains(name) ? 1.0f : param->Default;
+  return 0.0f;
+}
+static void Animator_Play(UUID id, const char *state, float blend) {
+  Entity e;
+  auto *p = PlaybackOf(id, &e);
+  auto c = p ? ControllerOf(e) : nullptr;
+  const int index = c && state ? c->FindState(state) : -1;
+  if (index < 0)
+    return;
+  if (p->State < 0)
+    p->Reset(*c);
+  if (blend <= 0.0f) {
+    p->State = index;
+    p->Time = 0.0f;
+    p->Next = -1;
+  } else {
+    p->Next = index;
+    p->NextTime = 0.0f;
+    p->Blend = 0.0f;
+    p->BlendDuration = blend;
+  }
+}
+static bool Animator_IsInState(UUID id, const char *state) {
+  Entity e;
+  auto *p = PlaybackOf(id, &e);
+  auto c = p ? ControllerOf(e) : nullptr;
+  return c && state && p->State >= 0 && p->State < (int)c->States.size() && c->States[p->State].Name == state;
+}
+static const char *Animator_GetStateName(UUID id) {
+  Entity e;
+  auto *p = PlaybackOf(id, &e);
+  auto c = p ? ControllerOf(e) : nullptr;
+  return c && p->State >= 0 && p->State < (int)c->States.size() ? c->States[p->State].Name.c_str() : "";
+}
+static float Animator_GetStateTime(UUID id) { auto *p = PlaybackOf(id); return p ? p->Time : 0.0f; }
+static bool Animator_IsInTransition(UUID id) { auto *p = PlaybackOf(id); return p && p->Next >= 0; }
+static void Animator_GetSpeed(UUID id, float *out) { if (Entity e = SceneEntityWith(id, HasAnimator)) *out = e.GetComponent<AnimatorComponent>().Speed; }
+static void Animator_SetSpeed(UUID id, float *in) { if (Entity e = SceneEntityWith(id, HasAnimator)) e.GetComponent<AnimatorComponent>().Speed = *in; }
+static uint64_t Animator_GetController(UUID id) { Entity e = SceneEntityWith(id, HasAnimator); return e ? (uint64_t)e.GetComponent<AnimatorComponent>().Controller : 0; }
+static void Animator_SetController(UUID id, uint64_t controller) {
+  Entity e;
+  auto *p = PlaybackOf(id, &e);
+  if (!e)
+    return;
+  e.GetComponent<AnimatorComponent>().Controller = controller;
+  if (p)
+    p->State = -1; // (starts over in the new one's default state)
+}
+
+static void Application_Quit() { Application::Get().RequestQuit(); }
+static bool Application_IsEditor() { return Application::Get().IsEditor(); }
+static bool Application_IsPlaying() {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  return scene && scene->IsRunning();
+}
+// The game's view: the window in a player, the game view in the editor.
+static void Application_GetScreenSize(glm::vec2 *out) {
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  glm::uvec2 size = scene ? scene->GetViewportSize() : glm::uvec2(0);
+  if (size.x == 0 || size.y == 0)
+    size = {Application::Get().GetWindow().GetWidth(), Application::Get().GetWindow().GetHeight()};
+  *out = glm::vec2(size);
+}
+// (The editor's own window isn't the game's: fullscreen and the title are for a player.)
+static void Application_SetFullscreen(bool fullscreen) {
+  if (Application::Get().IsEditor())
+    CE_API_WARN("Application::SetFullscreen: only in a built game (the editor's window stays as it is)");
+  else
+    Application::Get().GetWindow().SetFullscreen(fullscreen);
+}
+static bool Application_IsFullscreen() { return Application::Get().GetWindow().IsFullscreen(); }
+static void Application_SetTitle(const char *title) {
+  if (title && !Application::Get().IsEditor())
+    Application::Get().GetWindow().SetTitle(title);
+}
+static float Application_GetTime() { return Time::GetTime(); }
+static int64_t Application_GetFrameCount() { return (int64_t)Application::Get().GetFrameCount(); }
+static std::string s_ProductName;
+static const char *Application_GetProductName() {
+  s_ProductName.clear();
+  if (Project::GetActive())
+    s_ProductName = Project::GetConfig().Player.Title.empty() ? Project::GetConfig().Name : Project::GetConfig().Player.Title;
+  return s_ProductName.c_str();
+}
+// In the user's browser (or whatever opens the link). Only web links and files: nothing run.
+static void Application_OpenURL(const char *url) {
+  if (!url)
+    return;
+  const std::string link = url;
+  if (!(link.starts_with("http://") || link.starts_with("https://") || link.starts_with("mailto:") || link.starts_with("file://"))) {
+    CE_API_WARN("Application::OpenURL: only http(s), mailto and file links ({})", link);
+    return;
+  }
+  if (fork() == 0) {
+    if (fork() == 0) {
+      execlp("xdg-open", "xdg-open", link.c_str(), (char *)nullptr);
+      _exit(127);
+    }
+    _exit(0);
+  }
+  wait(nullptr);
+}
+static void Application_SetTargetFrameRate(int32_t fps) { Application::Get().SetTargetFrameRate(fps); }
+static int32_t Application_GetTargetFrameRate() { return Application::Get().GetTargetFrameRate(); }
+
+#pragma endregion
 
 #pragma region SceneManager
 
@@ -1147,6 +1356,54 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Object_HasScript);
   CE_ADD_INTERNAL_CALL(Object_GetScript);
   CE_ADD_INTERNAL_CALL(Object_FindObjectByName);
+  CE_ADD_INTERNAL_CALL(AudioSource_Play);
+  CE_ADD_INTERNAL_CALL(AudioSource_Pause);
+  CE_ADD_INTERNAL_CALL(AudioSource_Stop);
+  CE_ADD_INTERNAL_CALL(AudioSource_IsPlaying);
+  CE_ADD_INTERNAL_CALL(AudioSource_PlayOneShot);
+  CE_ADD_INTERNAL_CALL(AudioSource_GetVolume);
+  CE_ADD_INTERNAL_CALL(AudioSource_SetVolume);
+  CE_ADD_INTERNAL_CALL(AudioSource_GetPitch);
+  CE_ADD_INTERNAL_CALL(AudioSource_SetPitch);
+  CE_ADD_INTERNAL_CALL(AudioSource_GetLoop);
+  CE_ADD_INTERNAL_CALL(AudioSource_SetLoop);
+  CE_ADD_INTERNAL_CALL(Audio_SetBusVolume);
+  CE_ADD_INTERNAL_CALL(Audio_GetBusVolume);
+  CE_ADD_INTERNAL_CALL(Audio_SetBusMute);
+  CE_ADD_INTERNAL_CALL(AudioSource_GetClip);
+  CE_ADD_INTERNAL_CALL(AudioSource_SetClip);
+  CE_ADD_INTERNAL_CALL(AudioSource_GetTime);
+  CE_ADD_INTERNAL_CALL(Audio_PlayClip);
+  CE_ADD_INTERNAL_CALL(AudioClip_GetDuration);
+  CE_ADD_INTERNAL_CALL(AudioListener_GetActive);
+  CE_ADD_INTERNAL_CALL(AudioListener_SetActive);
+  CE_ADD_INTERNAL_CALL(AnimationClip_GetDuration);
+  CE_ADD_INTERNAL_CALL(AnimationClip_IsLooping);
+  CE_ADD_INTERNAL_CALL(Animator_SetFloat);
+  CE_ADD_INTERNAL_CALL(Animator_SetTrigger);
+  CE_ADD_INTERNAL_CALL(Animator_GetFloat);
+  CE_ADD_INTERNAL_CALL(Animator_Play);
+  CE_ADD_INTERNAL_CALL(Animator_IsInState);
+  CE_ADD_INTERNAL_CALL(Animator_GetStateName);
+  CE_ADD_INTERNAL_CALL(Animator_GetStateTime);
+  CE_ADD_INTERNAL_CALL(Animator_IsInTransition);
+  CE_ADD_INTERNAL_CALL(Animator_GetSpeed);
+  CE_ADD_INTERNAL_CALL(Animator_SetSpeed);
+  CE_ADD_INTERNAL_CALL(Animator_GetController);
+  CE_ADD_INTERNAL_CALL(Animator_SetController);
+  CE_ADD_INTERNAL_CALL(Application_Quit);
+  CE_ADD_INTERNAL_CALL(Application_IsEditor);
+  CE_ADD_INTERNAL_CALL(Application_IsPlaying);
+  CE_ADD_INTERNAL_CALL(Application_GetScreenSize);
+  CE_ADD_INTERNAL_CALL(Application_SetFullscreen);
+  CE_ADD_INTERNAL_CALL(Application_IsFullscreen);
+  CE_ADD_INTERNAL_CALL(Application_SetTitle);
+  CE_ADD_INTERNAL_CALL(Application_GetTime);
+  CE_ADD_INTERNAL_CALL(Application_GetFrameCount);
+  CE_ADD_INTERNAL_CALL(Application_GetProductName);
+  CE_ADD_INTERNAL_CALL(Application_OpenURL);
+  CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate);
+  CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByName);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByIndex);
   CE_ADD_INTERNAL_CALL(SceneManager_ReloadScene);

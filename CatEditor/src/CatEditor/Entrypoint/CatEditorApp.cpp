@@ -14,6 +14,7 @@ namespace CatEngine
         ApplicationSpecification spec;
         spec.Name = "CatEditor";
         spec.CommandlineArgs = args;
+        spec.IsEditor = true;
 
         // The project's renderer (Settings > Graphics), unless --renderer said otherwise: the
         // window, and so the graphics API, exists before the project is opened.

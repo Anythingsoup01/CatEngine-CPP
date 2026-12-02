@@ -67,6 +67,9 @@ void SceneSerializer::SerializeEntityScriptVector(YAML::Emitter &out,
   case DataType::Entity:
   CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
   case DataType::Texture2D:
+  case DataType::AudioClip:
+  case DataType::AnimationClip:
+  case DataType::AnimatorController:
   case DataType::Prefab:
   case DataType::ScriptComponent:
     out << *reinterpret_cast<const uint64_t *>(elementPtr);
@@ -216,6 +219,65 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
 
     if (s_ClearEditFlags) cg.EditDirty = false;
     out << YAML::EndMap; // CanvasGroupComponent
+  }
+
+  if (entity.HasComponent<AudioSourceComponent>()) {
+    auto &a = entity.GetComponent<AudioSourceComponent>();
+    out << YAML::Key << "AudioSourceComponent" << YAML::BeginMap;
+    out << YAML::Key << "Clip" << YAML::Value << a.Clip;
+    out << YAML::Key << "Bus" << YAML::Value << a.Bus;
+    out << YAML::Key << "Volume" << YAML::Value << a.Volume;
+    out << YAML::Key << "Pitch" << YAML::Value << a.Pitch;
+    out << YAML::Key << "Loop" << YAML::Value << a.Loop;
+    out << YAML::Key << "PlayOnStart" << YAML::Value << a.PlayOnStart;
+    out << YAML::Key << "Spatial" << YAML::Value << a.Spatial;
+    out << YAML::Key << "MinDistance" << YAML::Value << a.MinDistance;
+    out << YAML::Key << "MaxDistance" << YAML::Value << a.MaxDistance;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << a.PrefabDirty;
+    if (s_ClearEditFlags) a.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<AnimatorComponent>()) {
+    auto &a = entity.GetComponent<AnimatorComponent>();
+    out << YAML::Key << "AnimatorComponent" << YAML::BeginMap;
+    out << YAML::Key << "Controller" << YAML::Value << a.Controller;
+    out << YAML::Key << "Speed" << YAML::Value << a.Speed;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << a.PrefabDirty;
+    if (s_ClearEditFlags) a.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<AudioListenerComponent>()) {
+    auto &l = entity.GetComponent<AudioListenerComponent>();
+    out << YAML::Key << "AudioListenerComponent" << YAML::BeginMap;
+    out << YAML::Key << "Active" << YAML::Value << l.Active;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << l.PrefabDirty;
+    if (s_ClearEditFlags) l.EditDirty = false;
+    out << YAML::EndMap;
+  }
+
+  if (entity.HasComponent<GridLayoutComponent>()) {
+    auto &g = entity.GetComponent<GridLayoutComponent>();
+    out << YAML::Key << "GridLayoutComponent";
+    out << YAML::BeginMap; // GridLayoutComponent
+    out << YAML::Key << "CellSize" << YAML::Value << g.CellSize;
+    out << YAML::Key << "Spacing" << YAML::Value << g.Spacing;
+    out << YAML::Key << "Padding" << YAML::Value << g.Padding;
+    out << YAML::Key << "Constraint" << YAML::Value << (int)g.Constraint;
+    out << YAML::Key << "ConstraintCount" << YAML::Value << g.ConstraintCount;
+    out << YAML::Key << "StartAxis" << YAML::Value << (int)g.StartAxis;
+    out << YAML::Key << "Alignment" << YAML::Value << (int)g.Alignment;
+    out << YAML::Key << "Mask" << YAML::Value << g.Mask;
+    out << YAML::Key << "ScrollHorizontal" << YAML::Value << g.ScrollHorizontal;
+    out << YAML::Key << "ScrollVertical" << YAML::Value << g.ScrollVertical;
+    out << YAML::Key << "ScrollSensitivity" << YAML::Value << g.ScrollSensitivity;
+    out << YAML::Key << "HorizontalScrollbar" << YAML::Value << (int)g.HorizontalScrollbar;
+    out << YAML::Key << "VerticalScrollbar" << YAML::Value << (int)g.VerticalScrollbar;
+    out << YAML::Key << "ScrollbarWidth" << YAML::Value << g.ScrollbarWidth;
+    out << YAML::Key << "ScrollbarColor" << YAML::Value << g.ScrollbarColor;
+    out << YAML::Key << "ScrollbarTrackColor" << YAML::Value << g.ScrollbarTrackColor;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << g.PrefabDirty;
+    if (s_ClearEditFlags) g.EditDirty = false;
+    out << YAML::EndMap; // GridLayoutComponent
   }
 
   if (entity.HasComponent<PanelComponent>()) {
@@ -713,6 +775,9 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
             case DataType::Entity:
             CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
             case DataType::Texture2D:
+            case DataType::AudioClip:
+            case DataType::AnimationClip:
+            case DataType::AnimatorController:
             case DataType::Prefab:
             case DataType::ScriptComponent:
               out << YAML::Value << field.GetValue<uint64_t>();
@@ -859,6 +924,9 @@ void SceneSerializer::DeserializeEntityScriptVector(
     case DataType::Entity:
     CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
     case DataType::Texture2D:
+    case DataType::AudioClip:
+    case DataType::AnimationClip:
+    case DataType::AnimatorController:
     case DataType::Prefab:
     case DataType::ScriptComponent: {
       uint64_t value = element.as<uint64_t>();
@@ -1010,6 +1078,54 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     cg.BlocksRaycasts = canvasGroupComponent["BlocksRaycasts"].as<bool>(true);
     cg.IgnoreParentGroups = canvasGroupComponent["IgnoreParentGroups"].as<bool>(false);
     cg.PrefabDirty = canvasGroupComponent["PrefabDirty"].as<bool>(false);
+  }
+
+  if (auto node = entity["AudioSourceComponent"]) {
+    auto &a = deserializedEntity.GetOrAddComponent<AudioSourceComponent>();
+    const AudioSourceComponent d;
+    a.Clip = node["Clip"].as<AssetHandle>(AssetHandle(0));
+    a.Bus = node["Bus"].as<std::string>(d.Bus);
+    a.Volume = std::max(node["Volume"].as<float>(d.Volume), 0.0f);
+    a.Pitch = std::clamp(node["Pitch"].as<float>(d.Pitch), 0.01f, 8.0f);
+    a.Loop = node["Loop"].as<bool>(d.Loop);
+    a.PlayOnStart = node["PlayOnStart"].as<bool>(d.PlayOnStart);
+    a.Spatial = node["Spatial"].as<bool>(d.Spatial);
+    a.MinDistance = std::max(node["MinDistance"].as<float>(d.MinDistance), 0.01f);
+    a.MaxDistance = std::max(node["MaxDistance"].as<float>(d.MaxDistance), a.MinDistance);
+    a.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["AnimatorComponent"]) {
+    auto &a = deserializedEntity.GetOrAddComponent<AnimatorComponent>();
+    a.Controller = node["Controller"].as<AssetHandle>(AssetHandle(0));
+    a.Speed = node["Speed"].as<float>(1.0f);
+    a.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["AudioListenerComponent"]) {
+    auto &l = deserializedEntity.GetOrAddComponent<AudioListenerComponent>();
+    l.Active = node["Active"].as<bool>(true);
+    l.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+
+  if (auto node = entity["GridLayoutComponent"]) {
+    auto &g = deserializedEntity.GetOrAddComponent<GridLayoutComponent>();
+    const GridLayoutComponent d;
+    g.CellSize = node["CellSize"].as<glm::vec2>(d.CellSize);
+    g.Spacing = node["Spacing"].as<glm::vec2>(d.Spacing);
+    g.Padding = node["Padding"].as<glm::vec4>(d.Padding);
+    g.Constraint = (GridConstraint)std::clamp(node["Constraint"].as<int>(0), 0, 2);
+    g.ConstraintCount = std::max(node["ConstraintCount"].as<int>(d.ConstraintCount), 1);
+    g.StartAxis = (GridStartAxis)std::clamp(node["StartAxis"].as<int>(0), 0, 1);
+    g.Alignment = (GridAlignment)std::clamp(node["Alignment"].as<int>(0), 0, 2);
+    g.Mask = node["Mask"].as<bool>(d.Mask);
+    g.ScrollHorizontal = node["ScrollHorizontal"].as<bool>(d.ScrollHorizontal);
+    g.ScrollVertical = node["ScrollVertical"].as<bool>(d.ScrollVertical);
+    g.ScrollSensitivity = node["ScrollSensitivity"].as<float>(d.ScrollSensitivity);
+    g.HorizontalScrollbar = (ScrollbarVisibility)std::clamp(node["HorizontalScrollbar"].as<int>(1), 0, 2);
+    g.VerticalScrollbar = (ScrollbarVisibility)std::clamp(node["VerticalScrollbar"].as<int>(1), 0, 2);
+    g.ScrollbarWidth = node["ScrollbarWidth"].as<float>(d.ScrollbarWidth);
+    g.ScrollbarColor = node["ScrollbarColor"].as<glm::vec4>(d.ScrollbarColor);
+    g.ScrollbarTrackColor = node["ScrollbarTrackColor"].as<glm::vec4>(d.ScrollbarTrackColor);
+    g.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
 
   auto panelComponent = entity["PanelComponent"];
@@ -1431,6 +1547,9 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
               case DataType::Entity:
               CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_CASE)
               case DataType::Texture2D:
+              case DataType::AudioClip:
+              case DataType::AnimationClip:
+              case DataType::AnimatorController:
               case DataType::Prefab:
               case DataType::ScriptComponent:
                 sfi.SetValue(field["Value"].as<uint64_t>());

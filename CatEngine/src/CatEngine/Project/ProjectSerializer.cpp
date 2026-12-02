@@ -57,6 +57,20 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "ShadowResolution" << YAML::Value << config.Graphics.ShadowResolution;
   out << YAML::EndMap;
   {
+    out << YAML::Key << "AudioMixer" << YAML::Value << YAML::BeginSeq;
+    for (const AudioBus &b : config.Audio.Buses) {
+      out << YAML::BeginMap;
+      out << YAML::Key << "Name" << YAML::Value << b.Name;
+      out << YAML::Key << "VolumeDb" << YAML::Value << b.VolumeDb;
+      out << YAML::Key << "Pan" << YAML::Value << b.Pan;
+      out << YAML::Key << "Mute" << YAML::Value << b.Mute;
+      out << YAML::Key << "Solo" << YAML::Value << b.Solo;
+      out << YAML::Key << "Output" << YAML::Value << b.Output;
+      out << YAML::EndMap;
+    }
+    out << YAML::EndSeq;
+  }
+  {
     const PhysicsSettings &ps = config.Physics;
     out << YAML::Key << "Physics" << YAML::Value << YAML::BeginMap;
     out << YAML::Key << "Backend2D" << YAML::Value << ps.Backend2D;
@@ -180,6 +194,28 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
       ls.Interaction[0] = "Default";
     if (ls.Render[0].empty())
       ls.Render[0] = "Default";
+  }
+  config.Audio = {};
+  if (auto mixer = projectNode["AudioMixer"]; mixer && mixer.IsSequence()) {
+    config.Audio.Buses.clear();
+    for (const auto &node : mixer) {
+      AudioBus b;
+      b.Name = node["Name"].as<std::string>("");
+      if (b.Name.empty() || config.Audio.Find(b.Name))
+        continue;
+      b.VolumeDb = std::clamp(node["VolumeDb"].as<float>(0.0f), AudioMixerSettings::kMinDb, AudioMixerSettings::kMaxDb);
+      b.Pan = std::clamp(node["Pan"].as<float>(0.0f), -1.0f, 1.0f);
+      b.Mute = node["Mute"].as<bool>(false);
+      b.Solo = node["Solo"].as<bool>(false);
+      b.Output = b.Name == "Master" ? "" : node["Output"].as<std::string>("Master");
+      config.Audio.Buses.push_back(b);
+    }
+    if (!config.Audio.Find("Master")) // (Master always comes first)
+      config.Audio.Buses.insert(config.Audio.Buses.begin(), AudioBus{"Master", 0.0f, 0.0f, false, false, ""});
+    else if (config.Audio.Buses.front().Name != "Master") {
+      auto it = std::find_if(config.Audio.Buses.begin(), config.Audio.Buses.end(), [](const AudioBus &b) { return b.Name == "Master"; });
+      std::rotate(config.Audio.Buses.begin(), it, it + 1);
+    }
   }
   if (auto physics = projectNode["Physics"]) {
     PhysicsSettings &ps = config.Physics;

@@ -352,6 +352,10 @@ void DrawDebugComponents(Entity entity, const Ref<Scene> &context) {
       else if (k == "Text") DebugText(entity);
       else if (k == "Canvas") DebugGeneric<CanvasComponent>(entity);
       else if (k == "CanvasGroup") DebugGeneric<CanvasGroupComponent>(entity);
+      else if (k == "GridLayout") DebugGeneric<GridLayoutComponent>(entity);
+      else if (k == "AudioSource") DebugGeneric<AudioSourceComponent>(entity);
+      else if (k == "AudioListener") DebugGeneric<AudioListenerComponent>(entity);
+      else if (k == "Animator") DebugGeneric<AnimatorComponent>(entity);
       else if (k == "Panel") DebugGeneric<PanelComponent>(entity);
       else if (k == "Slider") DebugGeneric<SliderComponent>(entity);
       else if (k == "Dropdown") DebugGeneric<DropdownComponent>(entity);

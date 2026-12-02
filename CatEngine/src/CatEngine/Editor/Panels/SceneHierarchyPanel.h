@@ -33,6 +33,8 @@ public:
   void SelectRange(Entity to);                // Shift+click, in the order rows are shown
   void SetSelection(const std::vector<UUID> &ids, UUID primary);
   void SelectOnly(Entity entity);
+  std::vector<Entity> ActionTargets(Entity entity) const;   // the selection, if `entity` is in it
+  bool IsAncestorOf(Entity ancestor, Entity entity) const;
 
   // The create items (Empty, 2D, UI, Camera), shared with the editor's GameObject menu.
   void DrawCreateMenuItems(UUID parent);

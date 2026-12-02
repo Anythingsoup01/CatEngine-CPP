@@ -33,6 +33,19 @@ CE_ADD_INTERNAL_CALL(Object_HasComponent, bool, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_HasScript, bool, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_GetScript, void *, uint64_t, const char *);
 CE_ADD_INTERNAL_CALL(Object_FindObjectByName, uint64_t, const char *);
+CE_ADD_INTERNAL_CALL(Application_Quit, void);
+CE_ADD_INTERNAL_CALL(Application_IsEditor, bool);
+CE_ADD_INTERNAL_CALL(Application_IsPlaying, bool);
+CE_ADD_INTERNAL_CALL(Application_GetScreenSize, void, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(Application_SetFullscreen, void, bool);
+CE_ADD_INTERNAL_CALL(Application_IsFullscreen, bool);
+CE_ADD_INTERNAL_CALL(Application_SetTitle, void, const char *);
+CE_ADD_INTERNAL_CALL(Application_GetTime, float);
+CE_ADD_INTERNAL_CALL(Application_GetFrameCount, int64_t);
+CE_ADD_INTERNAL_CALL(Application_GetProductName, const char *);
+CE_ADD_INTERNAL_CALL(Application_OpenURL, void, const char *);
+CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate, void, int32_t);
+CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate, int32_t);
 CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByName, bool, const char *);
 CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByIndex, bool, int32_t);
 CE_ADD_INTERNAL_CALL(SceneManager_ReloadScene, bool);
@@ -147,6 +160,43 @@ CE_ADD_INTERNAL_CALL(MeshCollider3D_GetRestitution, void, uint64_t, float *);
 CE_ADD_INTERNAL_CALL(MeshCollider3D_SetRestitution, void, uint64_t, float *);
 
 
+
+// Audio Internal Calls
+CE_ADD_INTERNAL_CALL(AudioSource_GetClip, uint64_t, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_SetClip, void, uint64_t, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_GetTime, float, uint64_t)
+CE_ADD_INTERNAL_CALL(Audio_PlayClip, void, uint64_t, const char *, float)
+CE_ADD_INTERNAL_CALL(AudioClip_GetDuration, float, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioListener_GetActive, void, uint64_t, bool *)
+CE_ADD_INTERNAL_CALL(AudioListener_SetActive, void, uint64_t, bool *)
+CE_ADD_INTERNAL_CALL(AnimationClip_GetDuration, float, uint64_t)
+CE_ADD_INTERNAL_CALL(AnimationClip_IsLooping, bool, uint64_t)
+CE_ADD_INTERNAL_CALL(Animator_SetFloat, void, uint64_t, const char *, float)
+CE_ADD_INTERNAL_CALL(Animator_SetTrigger, void, uint64_t, const char *, bool)
+CE_ADD_INTERNAL_CALL(Animator_GetFloat, float, uint64_t, const char *)
+CE_ADD_INTERNAL_CALL(Animator_Play, void, uint64_t, const char *, float)
+CE_ADD_INTERNAL_CALL(Animator_IsInState, bool, uint64_t, const char *)
+CE_ADD_INTERNAL_CALL(Animator_GetStateName, const char *, uint64_t)
+CE_ADD_INTERNAL_CALL(Animator_GetStateTime, float, uint64_t)
+CE_ADD_INTERNAL_CALL(Animator_IsInTransition, bool, uint64_t)
+CE_ADD_INTERNAL_CALL(Animator_GetSpeed, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(Animator_SetSpeed, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(Animator_GetController, uint64_t, uint64_t)
+CE_ADD_INTERNAL_CALL(Animator_SetController, void, uint64_t, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_Play, void, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_Pause, void, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_Stop, void, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_IsPlaying, bool, uint64_t)
+CE_ADD_INTERNAL_CALL(AudioSource_PlayOneShot, void, uint64_t, float)
+CE_ADD_INTERNAL_CALL(AudioSource_GetVolume, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(AudioSource_SetVolume, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(AudioSource_GetPitch, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(AudioSource_SetPitch, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(AudioSource_GetLoop, void, uint64_t, bool *)
+CE_ADD_INTERNAL_CALL(AudioSource_SetLoop, void, uint64_t, bool *)
+CE_ADD_INTERNAL_CALL(Audio_SetBusVolume, void, const char *, float)
+CE_ADD_INTERNAL_CALL(Audio_GetBusVolume, float, const char *)
+CE_ADD_INTERNAL_CALL(Audio_SetBusMute, void, const char *, bool)
 
 // BoxCollider2D Internal Calls
 CE_ADD_INTERNAL_CALL(BoxCollider2D_GetOffset, void, uint64_t, CatEngine::Vector2*)

@@ -5,6 +5,9 @@
 #include "CatEngine/AssetManager/TextureSet.h"
 
 #include "AtlasEditorPanel.h"
+#include "AnimationPanel.h"
+#include "AnimatorPanel.h"
+#include "CatEngine/Animation/AnimatorController.h"
 #include "CatEngine/Core/System.h"
 #include "CatEngine/Editor/EditorExtensions.h"
 #include "CatEngine/Renderer/Material.h"
@@ -338,6 +341,10 @@ void AssetBrowserPanel::DrawBreadcrumbs() {
 
 void AssetBrowserPanel::DrawContents() {
   CE_PROFILE_FUNCTION();
+  // This frame's items, in drawing order (for Shift+click ranges and the bulk actions).
+  m_LastItemOrder.swap(m_ItemOrder);
+  m_ItemOrder.clear();
+  m_Items.clear();
   ImGui::Dummy(ImVec2(0.0f, 2.0f));
   ImGui::Indent(6.0f);
   DrawBreadcrumbs();
@@ -553,6 +560,16 @@ void AssetBrowserPanel::DrawBackgroundContextMenu() {
       ImGui::EndMenu();
     }
 
+    if (ImGui::BeginMenu("Create Animation")) {
+      if (ImGui::MenuItem("Animation Clip"))
+        if (AssetHandle clip = CreateNewAnimationClip(m_CurrentDirectory, "NewAnimation"))
+          AnimationPanel::Open(clip);
+      if (ImGui::MenuItem("Animator Controller"))
+        if (AssetHandle controller = CreateNewAnimatorController(m_CurrentDirectory, "NewAnimator"))
+          AnimatorPanel::Open(controller);
+      ImGui::EndMenu();
+    }
+
     if (ImGui::MenuItem("Create Material")) {
       if (AssetHandle material = CreateNewMaterial(m_CurrentDirectory, "NewMaterial")) {
         // Edited in the Inspector: select it there.
@@ -764,9 +781,12 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
   Ref<TextureAtlas> atlas;
   if (asset->GetType() == AssetType::Texture2D) {
     icon = (const Ref<Texture2D> &)asset;
+    if (!icon || !icon->IsLoaded())
+      icon = IconManager::GetIcon("ImageFormatIcon"); // (its image couldn't be read)
   } else if (asset->GetType() == AssetType::TextureAtlas) {
     atlas = std::static_pointer_cast<TextureAtlas>(asset);
-    // The atlas shows its source texture. With no texture assigned it keeps the file icon.
+    // The atlas shows its source texture; with none (yet), the image icon.
+    icon = IconManager::GetIcon("ImageFormatIcon");
     if (Ref<Texture2D> root = AssetManager::GetAsset<Texture2D>(atlas->GetTexture()))
       icon = root;
   }
@@ -799,7 +819,8 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
   bool triggerRename = false;
 
   const std::string pathKey = PathKey(entryPath);
-  const bool selected = m_SelectedPath == pathKey;
+  NoteItem(pathKey, {entryPath, handle, false});
+  const bool selected = IsItemSelected(pathKey);
   const bool listView = ListView();
 
   ImGuiChildFlags flags = listView ? ImGuiChildFlags_AutoResizeY
@@ -847,7 +868,7 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       ImGui::PopStyleColor();
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
-      m_SelectedPath = pathKey;
+      ClickItem(pathKey, ImGui::IsItemClicked(ImGuiMouseButton_Right));
 
     // Badge: the region count only, since there's little room left.
     if (atlas && !listView) {
@@ -864,9 +885,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
     // opens a scene or prefab. A stray double-click never opens an editor.
     if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left))
       PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel")->SetAssetSelectionContext(handle);
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-        (asset->GetType() == AssetType::Scene || asset->GetType() == AssetType::Prefab))
-      Application::Get().OpenSceneFromHandle(handle);
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+      if (asset->GetType() == AssetType::Scene || asset->GetType() == AssetType::Prefab)
+        Application::Get().OpenSceneFromHandle(handle);
+      else if (asset->GetType() == AssetType::AnimationClip)
+        AnimationPanel::Open(handle);
+      else if (asset->GetType() == AssetType::AnimatorController)
+        AnimatorPanel::Open(handle);
+    }
 
     if (ImGui::BeginDragDropSource()) {
       UUID assetHandle = handle;
@@ -877,7 +903,9 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
       ImGui::EndDragDropSource();
     }
 
-    if (ImGui::BeginPopupContextItem("AssetContextMenu")) {
+    if (ImGui::BeginPopupContextItem("AssetContextMenu") && DrawBulkMenu(pathKey)) {
+      ImGui::EndPopup();
+    } else if (ImGui::IsPopupOpen("AssetContextMenu")) {
       if (ImGui::MenuItem("Properties")) {
         Ref<InspectorPanel> inspector =
             PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
@@ -929,6 +957,14 @@ void AssetBrowserPanel::DrawAsset(const AssetHandle &handle, const std::filesyst
           ImGui::SetTooltip("A material using this texture and its maps (made in the Texture Editor)");
       }
 
+      if (asset->GetType() == AssetType::AnimationClip && ImGui::MenuItem("Open in Animation")) {
+        AnimationPanel::Open(handle);
+        ImGui::CloseCurrentPopup();
+      }
+      if (asset->GetType() == AssetType::AnimatorController && ImGui::MenuItem("Open in Animator")) {
+        AnimatorPanel::Open(handle);
+        ImGui::CloseCurrentPopup();
+      }
       if (asset->GetType() == AssetType::TextureAtlas) {
         if (ImGui::MenuItem("Open Region Editor")) {
           AtlasEditorPanel::Open(handle);
@@ -1071,6 +1107,18 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   const bool isSupportedImage =
       !isDirectory && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" ||
                        ext == ".tga" || ext == ".bmp" || ext == ".psd");
+  // What kind of file it is, at a glance: images, scenes, source code (the generic icon for the rest).
+  if (!isDirectory) {
+    Ref<Texture2D> kind;
+    if (isSupportedImage || ext == ".gif" || ext == ".hdr")
+      kind = IconManager::GetIcon("ImageFormatIcon");
+    else if (ext == ".catscene")
+      kind = IconManager::GetIcon("SceneIcon");
+    else if (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".c" || ext == ".cc" || ext == ".glsl" || ext == ".catshader")
+      kind = IconManager::GetIcon("ScriptFileIcon");
+    if (kind)
+      icon = kind;
+  }
 
   static std::string s_RenamingEntryPath;
   static char s_RenameBuffer[256] = {};
@@ -1085,7 +1133,8 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   bool importSource = false; // a font or shader source: import it as a new asset
 
   const std::string pathKey = PathKey(fullPath);
-  const bool selected = m_SelectedPath == pathKey;
+  NoteItem(pathKey, {fullPath, 0, isDirectory});
+  const bool selected = IsItemSelected(pathKey);
   const bool listView = ListView();
 
   // A folder made from a context menu opens in rename mode.
@@ -1111,7 +1160,7 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
         ImGui::PopStyleColor();
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right))
-      m_SelectedPath = pathKey;
+      ClickItem(pathKey, ImGui::IsItemClicked(ImGuiMouseButton_Right));
 
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
       if (isDirectory)
@@ -1132,7 +1181,9 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
       }
     }
 
-    if (ImGui::BeginPopupContextItem("RegularFileContextMenu")) {
+    if (ImGui::BeginPopupContextItem("RegularFileContextMenu") && DrawBulkMenu(pathKey)) {
+      ImGui::EndPopup();
+    } else if (ImGui::IsPopupOpen("RegularFileContextMenu")) {
       if (isDirectory) {
         if (ImGui::MenuItem("Open")) {
           NavigateTo(fullPath);
@@ -1284,6 +1335,150 @@ void AssetBrowserPanel::DrawRegularFile(const bool &isDirectory,
   ImGui::EndChild();
 }
 
+// ---- Multi-selection --------------------------------------------------------------------------
+
+// The asset already made from a source file (0: none yet).
+static AssetHandle ImportedFrom(const std::filesystem::path &source) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  std::error_code ec;
+  const std::filesystem::path relative =
+      std::filesystem::relative(std::filesystem::absolute(source), std::filesystem::absolute(Project::GetAssetDirectory()), ec);
+  for (const auto &[handle, meta] : am->GetAssetRegistry())
+    if (meta.SourceFilePath == relative)
+      return handle;
+  return 0;
+}
+
+void AssetBrowserPanel::NoteItem(const std::string &key, Entry entry) {
+  if (m_Items.emplace(key, std::move(entry)).second)
+    m_ItemOrder.push_back(key);
+}
+
+void AssetBrowserPanel::ClickItem(const std::string &key, bool rightClick) {
+  const ImGuiIO &io = ImGui::GetIO();
+  if (rightClick) {
+    // Inside the selection: kept, for its context menu. Outside: that item alone.
+    if (!m_MultiSelected.contains(key)) {
+      m_MultiSelected = {key};
+      m_SelectedPath = key;
+    }
+    return;
+  }
+  if (io.KeyCtrl) {
+    if (m_MultiSelected.empty() && !m_SelectedPath.empty())
+      m_MultiSelected.insert(m_SelectedPath); // (the one already highlighted joins)
+    if (!m_MultiSelected.erase(key))
+      m_MultiSelected.insert(key);
+    m_SelectedPath = key;
+    return;
+  }
+  if (io.KeyShift && !m_SelectedPath.empty()) {
+    // The range from the last clicked, in the order they were drawn.
+    auto from = std::find(m_LastItemOrder.begin(), m_LastItemOrder.end(), m_SelectedPath);
+    auto to = std::find(m_LastItemOrder.begin(), m_LastItemOrder.end(), key);
+    if (from != m_LastItemOrder.end() && to != m_LastItemOrder.end()) {
+      if (from > to)
+        std::swap(from, to);
+      for (auto it = from; it <= to; ++it)
+        m_MultiSelected.insert(*it);
+      return; // (the anchor stays where it was)
+    }
+  }
+  m_MultiSelected = {key};
+  m_SelectedPath = key;
+}
+
+bool AssetBrowserPanel::DrawBulkMenu(const std::string &key) {
+  CE_PROFILE_FUNCTION();
+  if (!IsInMultiSelection(key))
+    return false;
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  std::vector<std::filesystem::path> importable;   // plain files the engine can import
+  std::vector<AssetHandle> textures, assets;
+  std::vector<std::filesystem::path> plainFiles;   // (to delete)
+  for (const std::string &selected : m_MultiSelected) {
+    auto it = m_Items.find(selected);
+    if (it == m_Items.end())
+      continue; // (not shown now: another folder, filtered out)
+    const Entry &entry = it->second;
+    if (entry.Handle) {
+      assets.push_back(entry.Handle);
+      if (am->GetAssetType(entry.Handle) == AssetType::Texture2D)
+        textures.push_back(entry.Handle);
+    } else {
+      plainFiles.push_back(entry.Path);
+      if (!entry.Directory && AssetTypes::IsSourceExtension(AssetTypes::NormalizeExtension(entry.Path.extension().string())) &&
+          !ImportedFrom(entry.Path))
+        importable.push_back(entry.Path);
+    }
+  }
+  const size_t count = assets.size() + plainFiles.size();
+  ImGui::TextDisabled("%zu selected", count);
+  ImGui::Separator();
+  bool done = false;
+
+  if (!importable.empty()) {
+    bool images = true;
+    for (const auto &path : importable)
+      images &= AssetTypes::FindBySourceExtension(AssetTypes::NormalizeExtension(path.extension().string())) ==
+                AssetTypes::Get(AssetType::Texture2D);
+    const std::string label = (images ? "Create Textures (" : "Import (") + std::to_string(importable.size()) + ")";
+    if (ImGui::MenuItem(label.c_str())) {
+      int made = 0;
+      for (const auto &path : importable)
+        made += am->ImportNewAsset(std::filesystem::absolute(path)) != 0;
+      CE_API_INFO("Imported {} of {} files", made, importable.size());
+      done = true;
+    }
+  }
+  if (!textures.empty()) {
+    const std::string n = std::to_string(textures.size());
+    if (ImGui::MenuItem(("Create Atlas for Each (" + n + ")").c_str())) {
+      for (AssetHandle texture : textures) {
+        const auto &meta = am->GetMetaData(texture);
+        CreateNewAtlas(std::filesystem::absolute(Project::GetAssetDirectory() / meta.FilePath).parent_path(),
+                       meta.AssetName + "_Atlas", texture);
+      }
+      done = true;
+    }
+    if (ImGui::MenuItem(("Create Material for Each (" + n + ")").c_str())) {
+      for (AssetHandle texture : textures) {
+        const auto &meta = am->GetMetaData(texture);
+        const auto dir = std::filesystem::absolute(Project::GetAssetDirectory() / meta.FilePath).parent_path();
+        if (AssetHandle made = CreateNewMaterial(dir, meta.AssetName + "_Material"))
+          if (Ref<Material> material = AssetManager::GetAsset<Material>(made)) {
+            TextureSet::ApplyTo(*material, texture, 0);
+            am->MarkDirty(made);
+            am->SaveAsset(made);
+          }
+      }
+      done = true;
+    }
+  }
+  ImGui::Separator();
+  if (ImGui::BeginMenu(("Delete " + std::to_string(count) + " Items").c_str())) {
+    if (ImGui::MenuItem("Delete them (can't be undone)")) {
+      for (AssetHandle handle : assets) {
+        m_ExpandedAtlases.erase(handle);
+        am->DeleteAsset(handle);
+        PrefabManager::Get().RemovePrefab(handle);
+      }
+      std::error_code ec;
+      for (const auto &path : plainFiles)
+        std::filesystem::remove_all(std::filesystem::absolute(path), ec);
+      if (!plainFiles.empty())
+        am->RebuildAssetRegistry();
+      done = true;
+    }
+    ImGui::EndMenu();
+  }
+  if (done) {
+    m_MultiSelected.clear();
+    ImGui::CloseCurrentPopup();
+  }
+  return true;
+}
+
 // A texture's maps, each a tile after it (as an atlas's regions).
 void AssetBrowserPanel::DrawTextureMaps(const AssetHandle &handle) {
   CE_PROFILE_FUNCTION();
@@ -1331,7 +1526,7 @@ void AssetBrowserPanel::DrawAtlasRegions(const AssetHandle &handle) {
         uv1 = ImVec2(uv.Max.x, uv.Min.y);
         aspect = (float)r.Size.x / (float)r.Size.y;
       } else {
-        shown = IconManager::GetIcon("ScriptIcon"); // texture missing: show the file icon
+        shown = IconManager::GetIcon("ImageFormatIcon"); // texture missing: the image icon
       }
 
       const ImVec2 size = aspect >= 1.0f ? ImVec2(m_ThumbnailSize, m_ThumbnailSize / aspect)

@@ -73,6 +73,16 @@ void Window::Init(const WindowProps &props) {
     data.EventCallback(event);
   });
 
+  // Files and folders dropped on the window from a file manager.
+  glfwSetDropCallback(m_Window, [](GLFWwindow *window, int count, const char **paths) {
+    WindowData &data = *(WindowData *)glfwGetWindowUserPointer(window);
+    std::vector<std::filesystem::path> dropped;
+    for (int i = 0; i < count; ++i)
+      dropped.emplace_back(paths[i]);
+    WindowDropEvent event(std::move(dropped));
+    data.EventCallback(event);
+  });
+
   // Resize Callback
   glfwSetWindowSizeCallback(
       m_Window, [](GLFWwindow *window, int width, int height) {
@@ -191,5 +201,30 @@ void Window::SetVSync(bool enabled) {
 }
 
 bool Window::IsFocused() const { return m_Window && glfwGetWindowAttrib(m_Window, GLFW_FOCUSED) == GLFW_TRUE; }
+
+void Window::SetTitle(const std::string &title) {
+  if (!m_Window || title == m_Data.Title)
+    return;
+  m_Data.Title = title;
+  glfwSetWindowTitle(m_Window, title.c_str());
+}
+
+bool Window::IsFullscreen() const { return m_Window && glfwGetWindowMonitor(m_Window) != nullptr; }
+
+void Window::SetFullscreen(bool fullscreen) {
+  if (!m_Window || fullscreen == IsFullscreen())
+    return;
+  if (fullscreen) {
+    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+    if (!mode)
+      return;
+    glfwGetWindowPos(m_Window, &m_WindowedRect[0], &m_WindowedRect[1]);
+    glfwGetWindowSize(m_Window, &m_WindowedRect[2], &m_WindowedRect[3]);
+    glfwSetWindowMonitor(m_Window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+  } else {
+    glfwSetWindowMonitor(m_Window, nullptr, m_WindowedRect[0], m_WindowedRect[1], m_WindowedRect[2], m_WindowedRect[3], 0);
+  }
+}
 
 } // namespace CatEngine

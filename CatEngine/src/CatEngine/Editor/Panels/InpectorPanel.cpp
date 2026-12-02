@@ -54,7 +54,7 @@ static bool DrawTextureHandleField(const char *label, AssetHandle &handle) {
   ImGui::BeginGroup();
   ImGuiDraw::PropertyLabel(label);
 
-  const bool hasClear = texture != 0;
+  const bool hasClear = handle != 0; // (one is set: it can be cleared)
   const float clearW = hasClear ? (ImGui::GetFrameHeight() + 4.0f) : 0.0f;
   const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - clearW);
 
@@ -126,6 +126,7 @@ void AddComponentWithDependencies(Entity e) {
   CE_PROFILE_FUNCTION();
   if constexpr (std::is_same_v<T, CanvasComponent> ||
                 std::is_same_v<T, CanvasGroupComponent> ||
+                std::is_same_v<T, GridLayoutComponent> ||
                 std::is_same_v<T, PanelComponent>) {
     EnsureRectTransform(e, /*stretch*/ true);
   } else if constexpr (std::is_same_v<T, ButtonVisualComponent>) {
@@ -1217,7 +1218,8 @@ void InspectorPanel::DrawTextureAtlasAsset(const Ref<Asset> &asset, const AssetH
       AtlasSerializer::Serialize(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath, atlas);
     }
 
-    if (s_AtlasMetaDataBuffer.RootTexture != texture->GetAssetHandle()) {
+    // (`texture` is the current one: null for an atlas without a texture yet, so not it.)
+    if (s_AtlasMetaDataBuffer.RootTexture != atlas->GetTexture()) {
       atlas->SetTexture(s_AtlasMetaDataBuffer.RootTexture);
       AtlasSerializer::Serialize(assetRoot / s_AtlasMetaDataBuffer.SourceFilePath, atlas);
     }
@@ -1585,9 +1587,13 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
     component(std::type_identity<CapsuleCollider3DComponent>{}, "Capsule Collider 3D", "3D");
     component(std::type_identity<MeshCollider3DComponent>{}, "Mesh Collider 3D", "3D");
   }
+  component(std::type_identity<AudioSourceComponent>{}, "Audio Source", "Audio");
+  component(std::type_identity<AudioListenerComponent>{}, "Audio Listener", "Audio");
+  component(std::type_identity<AnimatorComponent>{}, "Animator", "Animation");
   if (!hasWorld2D) {
     component(std::type_identity<CanvasComponent>{}, "Canvas", "UI");
     component(std::type_identity<CanvasGroupComponent>{}, "Canvas Group", "UI");
+    component(std::type_identity<GridLayoutComponent>{}, "Grid Layout", "UI");
     component(std::type_identity<PanelComponent>{}, "Panel", "UI");
     component(std::type_identity<TextComponent>{}, "Text", "UI");
     component(std::type_identity<SliderComponent>{}, "Slider", "UI");

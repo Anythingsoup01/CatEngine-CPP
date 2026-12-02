@@ -366,6 +366,13 @@ bool EditorAssetManager::SaveAsset(AssetHandle handle) {
   return true;
 }
 
+bool EditorAssetManager::HasUnsavedChanges() const {
+  for (const auto &[handle, asset] : m_LoadedAssets)
+    if (IsDirty(handle))
+      return true;
+  return false;
+}
+
 int EditorAssetManager::SaveDirty() {
   CE_PROFILE_FUNCTION();
   std::vector<AssetHandle> dirty;

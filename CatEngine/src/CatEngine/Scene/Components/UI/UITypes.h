@@ -89,6 +89,9 @@ struct UIDrawItem {
   bool BlocksRaycasts = true;
   UUID TintSource = 0;         // selectable whose tint applies to this node's graphics
   UUID Canvas = 0;             // the canvas this node is laid out in (see Scene::UICanvasSpace)
+  bool Clipped = false;        // inside a masking Grid Layout: only the part within Clip shows / is hit
+  UIScreenRect Clip{};
+  uint32_t SubtreeCount = 0;   // items after this one that are its descendants
 };
 
 // What a UI draw pass covers: the editor's view of every canvas, the game's screen-space

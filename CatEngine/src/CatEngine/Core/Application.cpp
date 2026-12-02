@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Application.h"
+#include "CatEngine/Audio/AudioEngine.h"
 #include "CatEngine/Core/LoadingScreen.h"
 
 #include "CatEngine/Renderer/RenderAPI.h"
@@ -12,6 +13,8 @@
 #include "TimeStep.h"
 
 #include <cerrno>
+#include <chrono>
+#include <thread>
 #include <cstring>
 
 #if defined(_WIN32)
@@ -41,6 +44,7 @@ Application::Application(const ApplicationSpecification &spec)
   m_Window.SetEventCallback(BIND_EVENT_FN(Application::OnEvent));
 
   Renderer::Init();
+  AudioEngine::Init(); // (no device: sound is just off)
 
   m_ImGuiLayer = new ImGuiLayer();
   PushOverlay(m_ImGuiLayer);
@@ -53,6 +57,7 @@ Application::~Application() {
   m_LayerStack.Clear();
 
   Renderer::Shutdown();
+  AudioEngine::Shutdown();
 
   ScriptEngine::GetMutable().Shutdown();
   Physics::Get().Stop();
@@ -73,6 +78,7 @@ void Application::Run() {
     m_LastFrameTime = time;
 
     Input::UpdateCursor(); // (the lock's mode, and this frame's mouse movement)
+    AudioEngine::Update(); // (mixer changes; finished one-shots)
     if (!m_Minimized) {
       for (Layer *layer : m_LayerStack)
         layer->OnUpdate(deltaTime);
@@ -86,6 +92,13 @@ void Application::Run() {
     m_Window.OnUpdate();
 
     ExecuteMainThreadQueue();
+    ++m_FrameCount;
+    // A frame rate the game asked for: the rest of the frame's time slept away.
+    if (m_TargetFrameRate > 0) {
+      const float frameEnd = time + 1.0f / (float)m_TargetFrameRate;
+      while (Time::GetTime() < frameEnd - 0.002f)
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
   }
 }
 

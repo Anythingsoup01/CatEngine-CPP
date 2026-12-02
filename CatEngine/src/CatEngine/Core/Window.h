@@ -34,11 +34,16 @@ public:
   bool IsVSync() const { return m_Data.VSync; }
   // Whether it has the keyboard / mouse focus (the user is in this window).
   bool IsFocused() const;
+  void SetTitle(const std::string &title); // (unchanged titles aren't sent again)
+  // The primary monitor at its own resolution, or back to the window it was.
+  void SetFullscreen(bool fullscreen);
+  bool IsFullscreen() const;
 
   GLFWwindow *Get() { return m_Window; }
 
 private:
   GLFWwindow *m_Window;
+  int m_WindowedRect[4] = {100, 100, 1280, 720}; // where it was before going fullscreen
   Scope<GraphicsContext> m_Context;
 
   struct WindowData {

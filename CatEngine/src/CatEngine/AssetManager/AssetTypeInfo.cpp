@@ -5,6 +5,9 @@
 #include "Assets/TextureAtlas/AtlasSerializer.h"
 #include "Importers/AtlasImporter.h"
 #include "Importers/FontImporter.h"
+#include "CatEngine/Audio/AudioClip.h"
+#include "CatEngine/Animation/AnimatorController.h"
+#include "CatEngine/Project/Project.h"
 #include "Importers/MaterialImporter.h"
 #include "Importers/MeshImporter.h"
 #include "Importers/PrefabImporter.h"
@@ -277,6 +280,61 @@ void AssetTypes::RegisterBuiltins() {
       m.TextureMagFilter = StringToTextureParameter(n["MagFilter"].as<std::string>());
       m.TextureWrap = StringToTextureWrapParameter(n["WrapOption"].as<std::string>());
       m.TextureFormat = StringToImageFormat(n["ImageFormat"].as<std::string>());
+    };
+    Register(std::move(t));
+  }
+
+  // Audio Information (sound files: the user's, never written)
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::AudioClip;
+    t.Name = "AudioClip";
+    t.AssetExtension = ".cataudioasset";
+    t.SourceExtensions = {".wav", ".mp3", ".flac"};
+    t.EditorOwnsSource = false;
+    t.ConstImport = [](AssetHandle, const Asset::MetaData &m) -> Ref<Asset> {
+      return AudioClip::Load(std::filesystem::absolute(Project::GetAssetDirectory() / m.SourceFilePath));
+    };
+    t.Import = [ci = t.ConstImport](AssetHandle h, Asset::MetaData &m) { return ci(h, m); };
+    Register(std::move(t));
+  }
+
+  // Animation clips (.catanim: made in the Animation panel)
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::AnimationClip;
+    t.Name = "AnimationClip";
+    t.AssetExtension = ".catanimasset";
+    t.SourceExtensions = {".catanim"};
+    t.EditorOwnsSource = true;
+    t.ConstImport = [](AssetHandle, const Asset::MetaData &m) -> Ref<Asset> {
+      Ref<AnimationClip> clip = CreateRef<AnimationClip>();
+      return AnimationSerializer::Deserialize(Project::GetAssetDirectory() / m.SourceFilePath, *clip) ? clip : nullptr;
+    };
+    t.Import = [ci = t.ConstImport](AssetHandle h, Asset::MetaData &m) { return ci(h, m); };
+    t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      return asset && asset->GetType() == AssetType::AnimationClip &&
+             AnimationSerializer::Serialize(absPath, *std::static_pointer_cast<AnimationClip>(asset));
+    };
+    Register(std::move(t));
+  }
+
+  // Animator controllers (.catanimator: made in the Animator panel)
+  {
+    AssetTypeInfo t;
+    t.Type = AssetType::AnimatorController;
+    t.Name = "AnimatorController";
+    t.AssetExtension = ".catanimatorasset";
+    t.SourceExtensions = {".catanimator"};
+    t.EditorOwnsSource = true;
+    t.ConstImport = [](AssetHandle, const Asset::MetaData &m) -> Ref<Asset> {
+      Ref<AnimatorController> controller = CreateRef<AnimatorController>();
+      return AnimatorSerializer::Deserialize(Project::GetAssetDirectory() / m.SourceFilePath, *controller) ? controller : nullptr;
+    };
+    t.Import = [ci = t.ConstImport](AssetHandle h, Asset::MetaData &m) { return ci(h, m); };
+    t.Save = [](const Ref<Asset> &asset, const std::filesystem::path &absPath) {
+      return asset && asset->GetType() == AssetType::AnimatorController &&
+             AnimatorSerializer::Serialize(absPath, *std::static_pointer_cast<AnimatorController>(asset));
     };
     Register(std::move(t));
   }

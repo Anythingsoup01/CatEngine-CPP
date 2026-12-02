@@ -71,6 +71,11 @@ private:
   // Bubbles a ValueChanged / OptionSelected from the control to the first script handling it.
   void Notify(Entity source, UIEventType type, float value, int index);
   bool ProcessDropdownPointer(int b, bool pressedNow, bool releasedNow, bool inside);
+  // Grid Layouts: the wheel scrolls the innermost one under the pointer that can move that way;
+  // a press on a scrollbar drags it (a press on its track jumps there first).
+  bool ScrollWheel(glm::vec2 wheel);
+  bool ProcessScrollbarPointer(int b, bool pressedNow, bool releasedNow, bool inside);
+  void ScrollbarTo(UUID grid, int axis, glm::vec2 pointer);
 
   void Validate();
   void UpdateHover();
@@ -92,6 +97,9 @@ private:
   float m_Time = 0.0f;
 
   UUID m_OpenDropdown = 0;
+  UUID m_ScrollbarGrid = 0; // the scrollbar being dragged
+  int m_ScrollbarAxis = 0;
+  float m_ScrollbarGrab = 0.0f; // pointer to the thumb's leading edge (left / top)
   int m_DropdownHover = -1;
   int m_DropdownPressItem = -2; // option pressed on (-1 = list background), -2 = no press in the list
 };

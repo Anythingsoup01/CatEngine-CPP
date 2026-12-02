@@ -1,6 +1,9 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "DrawComponents.h"
+#include "CatEngine/Audio/AudioEngine.h"
+#include "CatEngine/Animation/AnimatorController.h"
+#include "AnimatorPanel.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Editor/EditorExtensions.h"
 #include "CatEngine/Renderer/Mesh.h"
@@ -469,6 +472,10 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
   static const std::vector<ComponentDrawer> s_Drawers = {
       {"Canvas", DrawCanvasComponent, HasComponentOf<CanvasComponent>},
       {"CanvasGroup", DrawCanvasGroupComponent, HasComponentOf<CanvasGroupComponent>},
+      {"GridLayout", DrawGridLayoutComponent, HasComponentOf<GridLayoutComponent>},
+      {"AudioSource", DrawAudioSourceComponent, HasComponentOf<AudioSourceComponent>},
+      {"AudioListener", DrawAudioListenerComponent, HasComponentOf<AudioListenerComponent>},
+      {"Animator", DrawAnimatorComponent, HasComponentOf<AnimatorComponent>},
       {"Panel", DrawPanelComponent, HasComponentOf<PanelComponent>},
       {"Text", DrawTextComponent, HasComponentOf<TextComponent>},
       {"Slider", DrawSliderComponent, HasComponentOf<SliderComponent>},
@@ -809,6 +816,273 @@ bool DrawCanvasGroupComponent(Entity selection) {
   }
 
   return FinishComponent(selection, component, edited, header, "Canvas Group");
+}
+
+bool DrawGridLayoutComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<GridLayoutComponent>())
+    return false;
+
+  auto &component = selection.GetComponent<GridLayoutComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "GridLayout", component, edited);
+
+  if (header.Open) {
+    ImGui::Spacing();
+    if (ImGuiDraw::Vec2("Cell Size", component.CellSize, 1.0f, 1.0f, 8192.0f)) {
+      component.CellSize = glm::max(component.CellSize, glm::vec2(1.0f));
+      edited = true;
+    }
+    if (ImGuiDraw::Vec2("Spacing", component.Spacing, 0.5f, 0.0f, 4096.0f)) {
+      component.Spacing = glm::max(component.Spacing, glm::vec2(0.0f));
+      edited = true;
+    }
+    if (ImGuiDraw::Vec4("Padding (L T R B)", component.Padding, 0.5f, 0.0f, 4096.0f)) {
+      component.Padding = glm::max(component.Padding, glm::vec4(0.0f));
+      edited = true;
+    }
+    static std::vector<const char *> constraints = {"Flexible", "Fixed Columns", "Fixed Rows"};
+    int constraint = (int)component.Constraint;
+    if (DrawEnumCombo("Constraint", constraint, constraints)) {
+      component.Constraint = (GridConstraint)constraint;
+      edited = true;
+    }
+    if (component.Constraint != GridConstraint::Flexible &&
+        ImGuiDraw::Int1(component.Constraint == GridConstraint::FixedColumns ? "Columns" : "Rows", component.ConstraintCount, 1, 1, 1024)) {
+      component.ConstraintCount = std::max(component.ConstraintCount, 1);
+      edited = true;
+    }
+    static std::vector<const char *> axes = {"Horizontal", "Vertical"};
+    int axis = (int)component.StartAxis;
+    if (DrawEnumCombo("Fill Order", axis, axes)) {
+      component.StartAxis = (GridStartAxis)axis;
+      edited = true;
+    }
+    static std::vector<const char *> alignments = {"Left", "Center", "Right"};
+    int alignment = (int)component.Alignment;
+    if (DrawEnumCombo("Alignment", alignment, alignments)) {
+      component.Alignment = (GridAlignment)alignment;
+      edited = true;
+    }
+
+    ImGui::SeparatorText("Mask & Scrolling");
+    if (ImGuiDraw::CheckBox("Mask", component.Mask))
+      edited = true;
+    if (ImGuiDraw::CheckBox("Scroll Vertical", component.ScrollVertical))
+      edited = true;
+    if (ImGuiDraw::CheckBox("Scroll Horizontal", component.ScrollHorizontal))
+      edited = true;
+    if (component.ScrollVertical || component.ScrollHorizontal) {
+      if (ImGuiDraw::Vec1("Scroll Sensitivity", component.ScrollSensitivity, 0.5f, 0.0f, 1000.0f))
+        edited = true;
+      static std::vector<const char *> visibility = {"Hidden", "Auto", "Always"};
+      if (component.ScrollVertical) {
+        int v = (int)component.VerticalScrollbar;
+        if (DrawEnumCombo("Vertical Scrollbar", v, visibility)) {
+          component.VerticalScrollbar = (ScrollbarVisibility)v;
+          edited = true;
+        }
+      }
+      if (component.ScrollHorizontal) {
+        int v = (int)component.HorizontalScrollbar;
+        if (DrawEnumCombo("Horizontal Scrollbar", v, visibility)) {
+          component.HorizontalScrollbar = (ScrollbarVisibility)v;
+          edited = true;
+        }
+      }
+      if (ImGuiDraw::Vec1("Scrollbar Width", component.ScrollbarWidth, 0.25f, 2.0f, 200.0f)) {
+        component.ScrollbarWidth = std::max(component.ScrollbarWidth, 2.0f);
+        edited = true;
+      }
+      if (ImGuiDraw::ColorEdit4("Scrollbar", component.ScrollbarColor))
+        edited = true;
+      if (ImGuiDraw::ColorEdit4("Scrollbar Track", component.ScrollbarTrackColor))
+        edited = true;
+    }
+    if (component.ContentSize != glm::vec2(0.0f))
+      ImGui::TextDisabled("Content %.0f x %.0f in %.0f x %.0f", component.ContentSize.x, component.ContentSize.y,
+                          component.ViewSize.x, component.ViewSize.y);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+
+  return FinishComponent(selection, component, edited, header, "Grid Layout");
+}
+
+// An audio clip: a slot (click to pick, or drop one from the Assets panel) and a play button.
+static bool DrawAudioClipSlot(const char *label, AssetHandle &clip) {
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  bool changed = false;
+  const bool valid = clip != 0 && am->GetAssetType(clip) == AssetType::AudioClip;
+  const std::string name = valid ? am->GetMetaData(clip).AssetName : (clip != 0 ? "Missing" : "None");
+  ImGui::PushID(label);
+  ImGuiDraw::PropertyLabel(label);
+  const float button = ImGui::GetFrameHeight();
+  const float fieldW = glm::max<float>(80.0f, ImGui::GetContentRegionAvail().x - (valid ? button + 4.0f : 0.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::FieldHovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorTheme::FieldActive);
+  if (ImGui::Button((name + "##Slot").c_str(), ImVec2(fieldW, 0.0f)))
+    ImGui::OpenPopup("ClipPicker");
+  ImGui::PopStyleColor(3);
+  if (ImGui::BeginDragDropTarget()) {
+    if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+      uint64_t parsed = 0;
+      const char *raw = static_cast<const char *>(p->Data);
+      std::from_chars(raw, raw + std::strlen(raw), parsed);
+      if (am->GetAssetType(parsed) == AssetType::AudioClip) {
+        clip = parsed;
+        changed = true;
+      }
+    }
+    ImGui::EndDragDropTarget();
+  }
+  if (valid) {
+    ImGui::SameLine(0.0f, 4.0f);
+    const auto path = std::filesystem::absolute(Project::GetAssetDirectory() / am->GetMetaData(clip).SourceFilePath);
+    const bool playing = AudioEngine::IsPreviewing(path);
+    if (ImGui::Button(playing ? "||" : ">", ImVec2(button, 0.0f)))
+      playing ? AudioEngine::StopPreview() : AudioEngine::PlayPreview(path);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip(playing ? "Stop" : "Listen");
+  }
+  if (ImGui::BeginPopup("ClipPicker")) {
+    if (ImGui::Selectable("None", clip == 0)) {
+      clip = 0;
+      changed = true;
+    }
+    std::vector<std::pair<std::string, AssetHandle>> clips;
+    for (const auto &[h, md] : am->GetAssetRegistry())
+      if (md.Type == AssetType::AudioClip)
+        clips.push_back({md.AssetName, h});
+    std::sort(clips.begin(), clips.end());
+    for (const auto &[n, h] : clips) {
+      ImGui::PushID((void *)(uint64_t)h);
+      if (ImGui::Selectable(n.c_str(), clip == h)) {
+        clip = h;
+        changed = true;
+      }
+      ImGui::PopID();
+    }
+    if (clips.empty())
+      ImGui::TextDisabled("No audio in the project: drop a .wav, .mp3 or .flac in.");
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+bool DrawAudioSourceComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<AudioSourceComponent>())
+    return false;
+  auto &component = selection.GetComponent<AudioSourceComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "AudioSource", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= DrawAudioClipSlot("Clip", component.Clip);
+    // The bus: one of the project's mixer buses.
+    std::vector<std::string> buses;
+    for (const AudioBus &b : Project::GetConfig().Audio.Buses)
+      buses.push_back(b.Name);
+    if (std::find(buses.begin(), buses.end(), component.Bus) == buses.end())
+      buses.push_back(component.Bus); // (one that was removed still shows, and plays to Master)
+    if (ImGuiDraw::Combo("Output Bus", component.Bus, buses))
+      edited = true;
+    edited |= ImGuiDraw::Vec1("Volume", component.Volume, 0.01f, 0.0f, 4.0f);
+    edited |= ImGuiDraw::Vec1("Pitch", component.Pitch, 0.01f, 0.01f, 8.0f);
+    edited |= ImGuiDraw::CheckBox("Loop", component.Loop);
+    edited |= ImGuiDraw::CheckBox("Play On Start", component.PlayOnStart);
+    edited |= ImGuiDraw::CheckBox("Spatial (3D)", component.Spatial);
+    if (component.Spatial) {
+      edited |= ImGuiDraw::Vec1("Min Distance", component.MinDistance, 0.1f, 0.01f, 10000.0f);
+      edited |= ImGuiDraw::Vec1("Max Distance", component.MaxDistance, 0.1f, 0.01f, 10000.0f);
+      component.MaxDistance = std::max(component.MaxDistance, component.MinDistance);
+    }
+    component.Volume = std::max(component.Volume, 0.0f);
+    component.Pitch = std::clamp(component.Pitch, 0.01f, 8.0f);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Audio Source");
+}
+
+bool DrawAudioListenerComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<AudioListenerComponent>())
+    return false;
+  auto &component = selection.GetComponent<AudioListenerComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "AudioListener", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::CheckBox("Active", component.Active);
+    ImGui::TextDisabled("The game hears from here (without one: the primary camera).");
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Audio Listener");
+}
+
+bool DrawAnimatorComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<AnimatorComponent>())
+    return false;
+  auto &component = selection.GetComponent<AnimatorComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Animator", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    auto am = Project::GetActive()->GetEditorAssetManager();
+    const AssetHandle h = component.Controller;
+    const bool valid = h != 0 && am->GetAssetType(h) == AssetType::AnimatorController;
+    ImGuiDraw::PropertyLabel("Controller");
+    const float openW = valid ? ImGui::CalcTextSize("Open").x + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f : 0.0f;
+    ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Field);
+    if (ImGui::Button(((valid ? am->GetMetaData(h).AssetName : (h ? "Missing" : "None")) + "##Controller").c_str(),
+                      ImVec2(std::max(80.0f, ImGui::GetContentRegionAvail().x - openW), 0.0f)))
+      ImGui::OpenPopup("ControllerPicker");
+    ImGui::PopStyleColor();
+    if (ImGui::BeginDragDropTarget()) {
+      if (const ImGuiPayload *p = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM")) {
+        uint64_t parsed = 0;
+        const char *raw = static_cast<const char *>(p->Data);
+        std::from_chars(raw, raw + std::strlen(raw), parsed);
+        if (am->GetAssetType(parsed) == AssetType::AnimatorController) {
+          component.Controller = parsed;
+          edited = true;
+        }
+      }
+      ImGui::EndDragDropTarget();
+    }
+    if (valid) {
+      ImGui::SameLine(0.0f, 4.0f);
+      if (ImGui::Button("Open"))
+        AnimatorPanel::Open(h);
+    }
+    if (ImGui::BeginPopup("ControllerPicker")) {
+      if (ImGui::Selectable("None", h == 0)) {
+        component.Controller = 0;
+        edited = true;
+      }
+      for (const auto &[handle, md] : am->GetAssetRegistry())
+        if (md.Type == AssetType::AnimatorController && ImGui::Selectable((md.AssetName + "##" + std::to_string(handle)).c_str(), handle == h)) {
+          component.Controller = handle;
+          edited = true;
+        }
+      ImGui::EndPopup();
+    }
+    edited |= ImGuiDraw::Vec1("Speed", component.Speed, 0.01f, 0.0f, 10.0f);
+    if (selection.GetScene()->IsRunning())
+      if (const AnimatorPlayback *p = selection.GetScene()->GetAnimatorPlayback(selection); p && valid)
+        if (auto c = AssetManager::GetAsset<AnimatorController>(h); c && p->State >= 0 && p->State < (int)c->States.size())
+          ImGui::TextDisabled("Playing: %s%s", c->States[p->State].Name.c_str(),
+                              p->Next >= 0 && p->Next < (int)c->States.size() ? (" -> " + c->States[p->Next].Name).c_str() : "");
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Animator");
 }
 
 bool DrawPanelComponent(Entity selection) {
@@ -2367,6 +2641,9 @@ void DrawRuntimeScriptVector(const ScriptField &field, const int &index,
       ImGuiDraw::DataField("[" + std::to_string(index) + "]", label);
       break;
     }
+    case DataType::AudioClip:
+    case DataType::AnimationClip:
+    case DataType::AnimatorController:
     case DataType::Prefab: {
       uint64_t assetID = *reinterpret_cast<uint64_t *>(elementPtr);
       std::string label = "";
@@ -2570,6 +2847,9 @@ bool DrawRuntimeScriptComponents(const ScriptField &field,
       ImGuiDraw::DataField(field.Name, labelName);
       break;
     }
+    case DataType::AudioClip:
+    case DataType::AnimationClip:
+    case DataType::AnimatorController:
     case DataType::Prefab: {
       uint64_t data = scriptInstance->GetFieldData<uint64_t>(field.Name);
       std::string labelName = Project::GetActive()
@@ -2779,6 +3059,9 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
       }
       break;
     }
+    case DataType::AudioClip:
+    case DataType::AnimationClip:
+    case DataType::AnimatorController:
     case DataType::Prefab: {
       uint64_t *assetIDPtr = reinterpret_cast<uint64_t *>(elementPtr);
       uint64_t assetID = *assetIDPtr;
@@ -2816,7 +3099,7 @@ bool DrawEditTimeScriptVector(const ScriptField &field, const int &index,
 
           const Asset::MetaData &metaData = assetManager->GetMetaData(value);
 
-          if (metaData.Type == AssetType::Prefab) {
+          if (metaData.Type == AssetTypeOfField(field.ElementType)) {
             *assetIDPtr = value;
             interaction = true;
           }
@@ -3227,6 +3510,9 @@ static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &fiel
       return interacted;
       break;
     }
+    case DataType::AudioClip:
+    case DataType::AnimationClip:
+    case DataType::AnimatorController:
     case DataType::Prefab: {
       uint64_t assetID = hasInstance
         ? fieldMap[fieldID].GetValue<uint64_t>()
@@ -3267,7 +3553,7 @@ static bool DrawEditTimeScriptField(const UUID &fieldID, const ScriptField &fiel
 
           const Asset::MetaData &metaData = assetManager->GetMetaData(value);
 
-          if (metaData.Type == AssetType::Prefab) {
+          if (metaData.Type == AssetTypeOfField(field.Type)) {
             getOrCreateInstance().SetValue(value);
             interacted = true;
           }

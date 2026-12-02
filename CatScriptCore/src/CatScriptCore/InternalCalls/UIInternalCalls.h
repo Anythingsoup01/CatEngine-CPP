@@ -44,6 +44,20 @@ CE_ADD_INTERNAL_CALL(Canvas_SetScreenMatchMode, void, uint64_t, int32_t *);
 CE_ADD_INTERNAL_CALL(Canvas_GetMatchWidthOrHeight, void, uint64_t, float *);
 CE_ADD_INTERNAL_CALL(Canvas_SetMatchWidthOrHeight, void, uint64_t, float *);
 
+// GridLayout
+CE_ADD_INTERNAL_CALL(GridLayout_GetScroll, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_SetScroll, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_GetNormalizedScroll, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_SetNormalizedScroll, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_GetCellSize, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_SetCellSize, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_GetSpacing, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_SetSpacing, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_GetMask, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(GridLayout_SetMask, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(GridLayout_GetContentSize, void, uint64_t, CatEngine::Vector2 *);
+CE_ADD_INTERNAL_CALL(GridLayout_GetViewSize, void, uint64_t, CatEngine::Vector2 *);
+
 // CanvasGroup
 CE_ADD_INTERNAL_CALL(CanvasGroup_GetAlpha, void, uint64_t, float *);
 CE_ADD_INTERNAL_CALL(CanvasGroup_SetAlpha, void, uint64_t, float *);

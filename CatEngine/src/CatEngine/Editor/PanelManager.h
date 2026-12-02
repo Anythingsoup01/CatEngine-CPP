@@ -9,6 +9,7 @@ struct PanelData {
   std::string ID = "";
   Ref<EditorPanel> Panel = nullptr;
   bool IsOpen = false;
+  bool WasOpen = false; // (last frame: to tell the panel when it closes)
 };
 
 class PanelManager {

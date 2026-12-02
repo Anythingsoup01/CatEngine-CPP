@@ -27,6 +27,7 @@ bool IsCleanup(UIEventType t) {
 bool Has(const std::vector<UUID> &v, UUID id) { CE_PROFILE_FUNCTION(); return std::find(v.begin(), v.end(), id) != v.end(); }
 
 void EventSystem::Reset() {
+  m_ScrollbarGrid = 0;
   CE_PROFILE_FUNCTION();
   m_Frame = {};
   m_Pointer = {0.0f, 0.0f};
@@ -367,6 +368,103 @@ bool EventSystem::ProcessDropdownPointer(int b, bool pressedNow, bool releasedNo
   return m_DropdownPressItem != -2; // holding a press that started in the list
 }
 
+// ---------------------------------------------------------------- grid scrolling
+
+// The Grid Layouts the pointer is over (inside their rect and any mask), topmost first.
+static std::vector<UUID> GridsUnderPointer(Scene *scene, const std::function<glm::vec2(UUID)> &pointerFor) {
+  std::vector<UUID> out;
+  const auto &list = scene->GetUIDrawList();
+  for (auto it = list.rbegin(); it != list.rend(); ++it) {
+    Entity e = scene->GetEntityByUUID(it->Entity);
+    const UICanvasSpace *space = scene->GetCanvasSpace(it->Entity);
+    const UIScreenRect *r = scene->GetUIRect(it->Entity);
+    if (!e || !r || !space || !(space->World || space->VisibleInGame) || !e.HasComponent<GridLayoutComponent>() || !it->Interactable)
+      continue;
+    const glm::vec2 p = pointerFor(it->Entity);
+    if (r->Contains(p) && Scene::InsideClip(*it, p))
+      out.push_back(it->Entity);
+  }
+  return out;
+}
+
+bool EventSystem::ScrollWheel(glm::vec2 wheel) {
+  CE_PROFILE_FUNCTION();
+  for (UUID id : GridsUnderPointer(m_Context, [&](UUID e) { return PointerFor(e); })) {
+    auto &g = m_Context->GetEntityByUUID(id).GetComponent<GridLayoutComponent>();
+    const glm::vec2 max = g.MaxScroll();
+    glm::vec2 step = wheel;
+    if (!g.ScrollVertical && g.ScrollHorizontal && step.x == 0.0f)
+      step = {-step.y, 0.0f}; // a sideways strip: the ordinary wheel scrolls it
+    // Wheel up (positive y) goes toward the top; wheel right (positive x) toward the right.
+    glm::vec2 next = g.Scroll + glm::vec2(step.x, -step.y) * g.ScrollSensitivity;
+    if (!g.ScrollHorizontal) next.x = g.Scroll.x;
+    if (!g.ScrollVertical) next.y = g.Scroll.y;
+    next = glm::clamp(next, glm::vec2(0.0f), max);
+    if (next != g.Scroll) { // (an outer grid gets it when this one is at its end)
+      g.Scroll = next;
+      return true;
+    }
+  }
+  return false;
+}
+
+void EventSystem::ScrollbarTo(UUID id, int axis, glm::vec2 p) {
+  UIScreenRect track, thumb;
+  Entity e = m_Context->GetEntityByUUID(id);
+  if (!e || !e.HasComponent<GridLayoutComponent>() || !m_Context->GetScrollbarRects(id, axis, track, thumb))
+    return;
+  auto &g = e.GetComponent<GridLayoutComponent>();
+  const float length = track.GetSize()[axis], thumbLength = thumb.GetSize()[axis];
+  if (length - thumbLength <= 0.0f)
+    return;
+  const float t = axis == 0 ? (p.x - m_ScrollbarGrab - track.Min.x) / (length - thumbLength)
+                            : (track.Max.y - (p.y + m_ScrollbarGrab)) / (length - thumbLength);
+  g.Scroll[axis] = std::clamp(t, 0.0f, 1.0f) * g.MaxScroll()[axis];
+}
+
+bool EventSystem::ProcessScrollbarPointer(int b, bool pressedNow, bool releasedNow, bool inside) {
+  CE_PROFILE_FUNCTION();
+  if (b != 0)
+    return false;
+  if (m_ScrollbarGrid != 0) { // dragging: it follows the pointer until the button comes up
+    if (releasedNow) {
+      m_ScrollbarGrid = 0;
+      return true;
+    }
+    ScrollbarTo(m_ScrollbarGrid, m_ScrollbarAxis, PointerFor(m_ScrollbarGrid));
+    return true;
+  }
+  if (!pressedNow || !inside)
+    return false;
+  const auto &list = m_Context->GetUIDrawList();
+  for (auto it = list.rbegin(); it != list.rend(); ++it) {
+    Entity e = m_Context->GetEntityByUUID(it->Entity);
+    const UICanvasSpace *space = m_Context->GetCanvasSpace(it->Entity);
+    if (!e || !space || !(space->World || space->VisibleInGame) || !e.HasComponent<GridLayoutComponent>() || !it->Interactable)
+      continue;
+    const glm::vec2 p = PointerFor(it->Entity);
+    if (!Scene::InsideClip(*it, p))
+      continue;
+    for (int axis = 0; axis < 2; ++axis) {
+      UIScreenRect track, thumb;
+      if (!m_Context->GetScrollbarRects(it->Entity, axis, track, thumb) || !track.Contains(p))
+        continue;
+      m_ScrollbarGrid = it->Entity;
+      m_ScrollbarAxis = axis;
+      const float thumbLength = thumb.GetSize()[axis];
+      if (thumb.Contains(p)) // grabbed where it was pressed
+        m_ScrollbarGrab = axis == 0 ? p.x - thumb.Min.x : thumb.Max.y - p.y;
+      else {                 // on the track: the thumb jumps to centre on the pointer
+        m_ScrollbarGrab = thumbLength * 0.5f;
+        ScrollbarTo(it->Entity, axis, p);
+      }
+      m_Btn[0].Ignored = true; // (nothing under it gets the press)
+      return true;
+    }
+  }
+  return false;
+}
+
 void EventSystem::SetSelected(UUID id) {
   CE_PROFILE_FUNCTION();
   if (id != 0) {
@@ -429,8 +527,10 @@ void EventSystem::Update(float dt, glm::vec2 viewOrigin, glm::vec2 layoutSize, c
   for (int b = 0; b < 3; ++b)
     ProcessButton(b, f.Buttons[b], inside, m_Pointer);
 
-  if (f.Scroll != glm::vec2(0.0f))
+  if (f.Scroll != glm::vec2(0.0f) && inside) {
     Send(UIEventType::Scroll, FindHandler(m_RawHit, Bit(UIEventType::Scroll)), 0, f.Scroll);
+    ScrollWheel(f.Scroll);
+  }
 
   ProcessNavigation(f);
 }
@@ -490,6 +590,8 @@ void EventSystem::ProcessButton(int b, bool down, bool inside, const glm::vec2 &
   if (pressedNow || releasedNow || down)
     if (!(pressedNow && !inside) && ProcessDropdownPointer(b, pressedNow, releasedNow, inside))
       return;
+  if (ProcessScrollbarPointer(b, pressedNow, releasedNow, inside))
+    return;
 
   if (pressedNow) {
     // A press that starts outside the game view is never ours, even if it drags in.

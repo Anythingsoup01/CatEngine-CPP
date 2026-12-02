@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CatEngine/Audio/AudioMixerSettings.h"
+
 #include "CatEngine/Physics/PhysicsSettings.h"
 #include "CatEngine/Project/LayerSettings.h"
 
@@ -59,6 +61,8 @@ struct ProjectConfig {
   PhysicsSettings Physics;
   // Interaction layers (names, the collision matrix) and render layers (Settings > Layers).
   LayerSettings Layers;
+  // The audio mixer: its buses (Window > Audio Mixer).
+  AudioMixerSettings Audio;
 };
 
 class Project {

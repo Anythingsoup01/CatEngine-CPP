@@ -151,6 +151,16 @@ private:
   // While playing: where a script's cursor lock holds the cursor (the game view's centre), and
   // the editor's way out of it (Escape; a click on the game view takes it again).
   void UpdateCursorLock();
+  // Window > Layout: the built-in presets and the user's saved layouts.
+  bool OnFilesDropped(WindowDropEvent &e); // files / folders dropped from outside: imported
+  void UI_LayoutMenu();
+  void UI_SaveLayoutPopup();
+  void OpenOnlyPanels(const std::vector<std::string> &open);
+  void ApplyPresetLayout(const std::string &preset);
+  void ApplySavedLayout(const std::string &name);
+  void BuildPresetLayout(ImGuiID dockspace, const std::string &preset);
+  std::string m_PendingPreset;
+  bool m_LayoutNamePopup = false;
   // Playing: a copy of a scene to run, starting it, and changing to another (SceneManager).
   Ref<Scene> MakeRuntimeScene(AssetHandle scene);
   void StartRuntimeScene(const Ref<Scene> &runtime, AssetHandle handle);

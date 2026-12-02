@@ -247,6 +247,7 @@ private:
     VmaAllocation Allocation = VK_NULL_HANDLE;
     VkExtent2D Extent{};
     bool Done = false;
+    int Taken = 0; // (CE_CAPTURE_COUNT: frames saved so far)
   } m_Capture;
   uint64_t m_PresentedFrames = 0;
   void CaptureWindowImage(VulkanImage &image);

@@ -1,11 +1,18 @@
 #pragma once
 
+#include <optional>
+#include <string>
+
 #include "CatEngine/Layer/Layer.h"
 
 namespace CatEngine {
 
 class ImGuiLayer : public Layer {
 public:
+  // ImGui settings (a saved layout's) to load as the next frame starts.
+  static void QueueIniLoad(std::string ini) { s_PendingIni = std::move(ini); }
+
+
   ImGuiLayer();
   ~ImGuiLayer() = default;
 
@@ -44,6 +51,7 @@ public:
   static constexpr float kEditorFontSize = 16.0f; // pixels
 
 private:
+  static inline std::optional<std::string> s_PendingIni;
   bool m_BlockKeyboardEvents = true;
   bool m_BlockMouseEvents = true;
   float m_Time = 0.0;

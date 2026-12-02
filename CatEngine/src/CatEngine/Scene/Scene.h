@@ -1,5 +1,9 @@
 #pragma once
 
+#include <unordered_set>
+
+#include "CatEngine/Animation/AnimatorController.h"
+
 #include "UI/EventSystem.h"
 
 #include "Components/UI/UITypes.h"
@@ -38,6 +42,7 @@ public:
   Entity CreateText(UUID parent = 0);
   Entity CreateSlider(UUID parent = 0);
   Entity CreateDropdown(UUID parent = 0);
+  Entity CreateGridLayout(UUID parent = 0); // a scrolling, masked grid on a dark panel
 
   void DeleteEntity(Entity entity);
 
@@ -135,6 +140,7 @@ public:
   entt::registry &GetReg() { return m_Registry; }
 
   bool IsRunning() { return m_IsRunning; }
+  glm::uvec2 GetViewportSize() const { return {m_ViewportWidth, m_ViewportHeight}; }
 
   void ReparentEntity(Entity e, Entity newParent);
   void MoveEntityBefore(Entity e, Entity targetEntity);
@@ -146,6 +152,20 @@ public:
 
   Entity FindOwningCanvas(Entity entity);
   bool IsUnderCanvas(Entity entity);
+  // In a UI prefab being edited: under its root, a UI element that has no canvas of its own. It
+  // lays out on a stand-in canvas that's never an entity, so it isn't saved or spawned with it.
+  bool IsOnPrefabCanvas(Entity entity);
+
+  // ---- Audio (while running): an entity's Audio Source ----
+  void PlayAudio(Entity entity);
+  void PauseAudio(Entity entity);
+  void StopAudio(Entity entity);
+  bool IsAudioPlaying(Entity entity);
+  float GetAudioTime(Entity entity); // seconds into its clip
+
+  // ---- Animators (while running) ----
+  AnimatorPlayback *GetAnimatorPlayback(Entity entity); // null when it has none
+  static constexpr uint64_t kPrefabCanvasID = 1; // that canvas, in UIDrawItem::Canvas
 
   std::vector<UUID> &GetRootEntities() { return m_RootEntities; }
 
@@ -193,7 +213,19 @@ private:
   void UpdateUILayout(const glm::vec2 &sizeOverride = {0, 0});
   void UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect, float canvasScale,
                            const UIGroupState &parentGroup, UUID inheritedTint,
-                           std::vector<UIDrawItem> &out);
+                           std::vector<UIDrawItem> &out, const UIScreenRect *clip = nullptr,
+                           const UIScreenRect *cellRect = nullptr);
+  // A Grid Layout's children: placed in cells, scrolled; returns their rects in `cells`.
+  void LayoutGrid(Entity grid, const UIScreenRect &rect, float canvasScale, std::vector<std::pair<Entity, UIScreenRect>> &cells);
+  void DrawScrollbars(const UIDrawItem &gridItem, UIDrawPass pass);
+public:
+  // A Grid Layout's scrollbar (axis 0 horizontal, 1 vertical), in canvas pixels: false if it isn't shown.
+  bool GetScrollbarRects(UUID grid, int axis, UIScreenRect &track, UIScreenRect &thumb) const;
+  // Whether `point` (canvas pixels) is inside the item's mask, if any.
+  static bool InsideClip(const UIDrawItem &item, const glm::vec2 &point) {
+    return !item.Clipped || item.Clip.Contains(point);
+  }
+private:
 
   void UpdateUITints(float dt);
   const UIDrawItem *FindUIDrawItem(UUID id) const;
@@ -209,6 +241,7 @@ private:
   void DrawUIText(const UIScreenRect &rect, const TextComponent &text, float canvasScale,
                   const glm::vec4 &tint, int entityID, const glm::mat4 &canvasToWorld);
   void DrawOpenDropdown(UIDrawPass pass);
+  const UIScreenRect *m_UIClip = nullptr; // the mask the item being drawn is cut to
   glm::vec2 CameraCanvasLayoutSize(Entity camera, const CanvasComponent &canvas) const;
   glm::mat4 CameraCanvasToWorld(Entity camera, const glm::vec2 &layoutSize, bool virtualCanvas) const;
 
@@ -273,6 +306,22 @@ private:
   bool m_IsPaused = false;
 
   bool m_IsPrefabScene = false;
+
+  // Audio Sources' sounds while running.
+  struct AudioSourceState {
+    uint32_t Sound = 0;
+    AssetHandle Clip = 0;
+    bool Spatial = false;
+    bool PausedByScene = false; // (the game paused, or the object hidden)
+  };
+  std::unordered_map<UUID, AudioSourceState> m_AudioSources;
+  std::unordered_set<UUID> m_AudioStarted; // Play On Start done
+  bool m_AudioPaused = false;
+  std::unordered_map<UUID, AnimatorPlayback> m_Animators;
+  void UpdateAnimators(float dt);
+  void UpdateAudio();
+  void StopAllAudio();
+  AudioSourceState *EnsureAudioSound(Entity entity);
 
   std::vector<std::function<void()>> m_SceneCommandQueue;
   std::mutex m_SceneCommandQueueMutex;

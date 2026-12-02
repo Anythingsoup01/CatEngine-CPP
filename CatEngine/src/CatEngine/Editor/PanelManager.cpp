@@ -64,6 +64,10 @@ void PanelManager::OnImGuiRender() {
 
     if (closedThisFrame)
       Serialize();
+    // However it was closed (its X, or from outside: the menu, a layout), it hears about it once.
+    if (panel.WasOpen && !panel.IsOpen)
+      panel.Panel->OnClosed();
+    panel.WasOpen = panel.IsOpen;
   }
 }
 

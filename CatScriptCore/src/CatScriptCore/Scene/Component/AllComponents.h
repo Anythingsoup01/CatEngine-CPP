@@ -9,6 +9,9 @@
 
 #include "Camera.h"
 
+#include "Animator.h"
+#include "AudioListener.h"
+#include "AudioSource.h"
 #include "BoxCollider2D.h"
 #include "CircleCollider2D.h"
 #include "Rigidbody2D.h"

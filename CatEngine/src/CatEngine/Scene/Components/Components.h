@@ -24,6 +24,9 @@
 #include "UI/ButtonComponent.h"
 #include "UI/CanvasComponent.h"
 #include "UI/CanvasGroupComponent.h"
+#include "UI/GridLayoutComponent.h"
+#include "Audio/AudioComponents.h"
+#include "Animation/AnimatorComponent.h"
 #include "UI/EventListenerComponent.h"
 #include "UI/PanelComponent.h"
 #include "UI/RectTransformComponent.h"
@@ -43,8 +46,8 @@ using AllComponents = ComponentGroup<
     BoxCollider2DComponent, CircleCollider2DComponent, Rigidbody2DComponent,
     Rigidbody3DComponent, BoxCollider3DComponent, SphereCollider3DComponent, CapsuleCollider3DComponent, MeshCollider3DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
-    ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, CanvasComponent, CanvasGroupComponent,
-    EventSystemComponent, SelectableComponent>;
+    ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, CanvasComponent, CanvasGroupComponent, GridLayoutComponent,
+    EventSystemComponent, SelectableComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent>;
 
 template <typename T> const char *ComponentToString() { return "NULL"; }
 

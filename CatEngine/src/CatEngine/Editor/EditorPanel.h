@@ -16,6 +16,8 @@ public:
   virtual void OnImGuiRender(bool &isOpen) = 0;
   virtual void OnEvent(Event &e) {}
   virtual void SetSceneContext(const Ref<Scene> &context) {}
+  // After it closes (its X, the Window menu, a layout change...).
+  virtual void OnClosed() {}
 
   // What the panel shows and how (its open asset, lock, zoom...), kept between sessions in
   // EditorLayout.yaml by the PanelManager. SaveState writes keys into a map that's already open;

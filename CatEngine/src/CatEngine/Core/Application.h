@@ -29,6 +29,7 @@ struct ApplicationSpecification {
   uint32_t WindowWidth = 1280, WindowHeight = 720;
   bool Fullscreen = false;
   bool VSync = false;
+  bool IsEditor = false; // the editor (Play) rather than a game of its own
   std::string WorkingDirectory;
   ApplicationCommandLineArgs CommandlineArgs;
 };
@@ -69,6 +70,21 @@ public:
 
   void Close() { m_Running = false; }
 
+  // ---- For the game (scripts' Application) ----
+  // The game asks to quit: whatever runs it decides how (the editor stops Play; a player closes).
+  void RequestQuit() {
+    if (m_QuitHandler)
+      m_QuitHandler();
+    else
+      Close();
+  }
+  void SetQuitHandler(std::function<void()> handler) { m_QuitHandler = std::move(handler); }
+  bool IsEditor() const { return m_Specification.IsEditor; }
+  // Frames a second at most (0: as fast as it can, or the display's with VSync).
+  void SetTargetFrameRate(int framesPerSecond) { m_TargetFrameRate = std::max(0, framesPerSecond); }
+  int GetTargetFrameRate() const { return m_TargetFrameRate; }
+  uint64_t GetFrameCount() const { return m_FrameCount; }
+
   // Closes the app and starts it again, with `args` as its arguments (the editor: the project
   // file), for settings that only apply at start-up, like the renderer. RequestRestart asks the
   // layers first, so the editor can offer to save unsaved changes (cancelling keeps it running).
@@ -88,6 +104,9 @@ private:
   ApplicationSpecification m_Specification;
 
   bool m_Running = false;
+  std::function<void()> m_QuitHandler;
+  int m_TargetFrameRate = 0;
+  uint64_t m_FrameCount = 0;
   bool m_Minimized = false;
 
   Window m_Window;

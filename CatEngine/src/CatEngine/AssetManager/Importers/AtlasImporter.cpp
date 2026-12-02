@@ -27,6 +27,11 @@ Ref<TextureAtlas> AtlasImporter::ConstImportAtlas(AssetHandle handle, const Asse
     return nullptr;
   }
 
+  // An atlas made from a texture before the texture was written into its file (it was only in
+  // the asset's metadata, so it came up as "no texture"): taken from there.
+  if (atlas->GetTexture() == 0 && metaData.RootTexture != 0)
+    atlas->SetTextureQuiet(metaData.RootTexture);
+
   for (const std::string &problem : atlas->Validate())
     CE_API_WARN("Atlas '{0}': {1}", metaData.AssetName, problem);
 

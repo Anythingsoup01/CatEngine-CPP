@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Capybara/Core/ReflectionTypes.h>
+#include "CatEngine/AssetManager/Asset.h"
 
 #include <glm/glm.hpp>
 
@@ -17,6 +18,10 @@ class ScriptInstance;
   X(RectTransform, RectTransformComponent)                                                         \
   X(Canvas, CanvasComponent)                                                                       \
   X(CanvasGroup, CanvasGroupComponent)                                                             \
+  X(GridLayout, GridLayoutComponent)                                                               \
+  X(AudioSource, AudioSourceComponent)                                                             \
+  X(AudioListener, AudioListenerComponent)                                                         \
+  X(Animator, AnimatorComponent)                                                                   \
   X(Panel, PanelComponent)                                                                         \
   X(Text, TextComponent)                                                                           \
   X(Slider, SliderComponent)                                                                       \
@@ -51,6 +56,9 @@ enum class DataType {
 
   Texture2D,
   Prefab,
+  AudioClip,          // asset fields: the asset's handle
+  AnimationClip,
+  AnimatorController,
 
   ScriptComponent,
 
@@ -59,6 +67,18 @@ enum class DataType {
   // Engine components (see CE_SCRIPT_COMPONENT_TYPES)
   CE_SCRIPT_COMPONENT_TYPES(CE_SCRIPT_COMPONENT_ENUM)
 };
+
+// Asset fields that hold a handle: the asset type a dropped asset must be.
+inline AssetType AssetTypeOfField(DataType type) {
+  switch (type) {
+  case DataType::Texture2D: return AssetType::Texture2D;
+  case DataType::Prefab: return AssetType::Prefab;
+  case DataType::AudioClip: return AssetType::AudioClip;
+  case DataType::AnimationClip: return AssetType::AnimationClip;
+  case DataType::AnimatorController: return AssetType::AnimatorController;
+  default: return AssetType::None;
+  }
+}
 
 // True for the engine-component field types: an entity ID that must have that component.
 inline bool IsComponentDataType(DataType type) {
@@ -104,6 +124,12 @@ static std::string DataTypeToString(const DataType &type) {
     return "Texture";
   case DataType::Prefab:
     return "Prefab";
+  case DataType::AudioClip:
+    return "AudioClip";
+  case DataType::AnimationClip:
+    return "AnimationClip";
+  case DataType::AnimatorController:
+    return "AnimatorController";
   case DataType::String:
     return "String";
 #define CE_SCRIPT_COMPONENT_TO_STRING(Name, Component)                                             \
@@ -150,6 +176,12 @@ static DataType StringToDataType(const std::string &typeStr) {
     return DataType::Texture2D;
   if (typeStr == "Prefab")
     return DataType::Prefab;
+  if (typeStr == "AudioClip")
+    return DataType::AudioClip;
+  if (typeStr == "AnimationClip")
+    return DataType::AnimationClip;
+  if (typeStr == "AnimatorController")
+    return DataType::AnimatorController;
   if (typeStr == "String")
     return DataType::String;
 #define CE_SCRIPT_COMPONENT_FROM_STRING(Name, Component)                                           \

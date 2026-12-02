@@ -52,6 +52,8 @@ public:
   const std::filesystem::path &GetFilePath(AssetHandle handle) const;
   const std::filesystem::path &GetSourceFilePath(AssetHandle handle) const;
   const AssetRegistry &GetAssetRegistry() const { return m_AssetRegistry; }
+  // Any asset (a scene, a material...) has changes not yet saved.
+  bool HasUnsavedChanges() const;
 
   // Versions
   uint32_t GetVersion(AssetHandle handle) const;  // 0 if not loaded

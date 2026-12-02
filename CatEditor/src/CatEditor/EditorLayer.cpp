@@ -2,6 +2,10 @@
 
 #include "CatEngine/Scripting/ScriptRequirements.h"
 #include "CatEngine/Scene/SceneManager.h"
+#include "CatEngine/Editor/EditorLayouts.h"
+#include "CatEngine/AssetManager/AssetTypeInfo.h"
+#include <misc/cpp/imgui_stdlib.h>
+#include "CatEngine/ImGui/ImGuiLayer.h"
 #include "CatEngine/Build/GameBuilder.h"
 #include "CatEngine/FileDialog/FileDialog.h"
 #include <Capybara/Core/Capybara.h>
@@ -29,6 +33,9 @@
 #include "CatEngine/Editor/Panels/InpectorPanel.h"
 #include "CatEngine/Editor/Panels/SceneHierarchyPanel.h"
 #include "CatEngine/Editor/Panels/AtlasEditorPanel.h"
+#include "CatEngine/Editor/Panels/AudioMixerPanel.h"
+#include "CatEngine/Editor/Panels/AnimationPanel.h"
+#include "CatEngine/Editor/Panels/AnimatorPanel.h"
 #include "CatEngine/Editor/Panels/SettingsPanel.h"
 #include "CatEngine/Editor/EditorPreferences.h"
 #include "CatEngine/Editor/EditorExtensions.h"
@@ -80,6 +87,9 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<ConsolePanel>("ConsolePanel", true);
   m_PanelManager->AddPanel<AtlasEditorPanel>("AtlasEditorPanel", false);
   m_PanelManager->AddPanel<SettingsPanel>("SettingsPanel", false);
+  m_PanelManager->AddPanel<AudioMixerPanel>("AudioMixerPanel", false);
+  m_PanelManager->AddPanel<AnimationPanel>("AnimationPanel", false);
+  m_PanelManager->AddPanel<AnimatorPanel>("AnimatorPanel", false);
   // The enabled modules (Modules.ini) add their panels and hooks, before the saved layout below
   // restores them.
   ModuleManager::LoadEnabled();
@@ -172,6 +182,14 @@ void EditorLayer::OnUpdate(Time deltaTime) {
         break;
       }
     }
+    // The window's title: the project and scene, '*' where there are unsaved changes.
+    {
+      auto am = Project::GetActive()->GetEditorAssetManager();
+      std::string title = "CatEditor - " + Project::GetConfig().Name + (am->HasUnsavedChanges() ? "*" : "");
+      if (m_CurrentSceneHandle)
+        title += " - " + am->GetMetaData(m_CurrentSceneHandle).AssetName + (am->IsDirty(m_CurrentSceneHandle) ? "*" : "");
+      Application::Get().GetWindow().SetTitle(title);
+    }
     // A scene change a script asked for this frame, now that its update is over.
     if (m_SceneState == SceneState::Play || m_SceneState == SceneState::Pause)
       SceneManager::ProcessPending();
@@ -236,6 +254,11 @@ void EditorLayer::OnImGuiDraw() {
           if (auto *node = (ImGuiDockNode *)g.DockContext.Nodes.Data[n].val_p; node && node->SelectedTabId)
             m_SavedSelectedTabs[node->ID] = node->SelectedTabId;
       }
+      // A preset layout picked (Window > Layout): the dockspace built again, before it's drawn.
+      if (!m_PendingPreset.empty()) {
+        BuildPresetLayout(dockspace_id, m_PendingPreset);
+        m_PendingPreset.clear();
+      }
       ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), dockspace_flags);
     }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
@@ -263,6 +286,7 @@ void EditorLayer::OnImGuiDraw() {
 
     // After the PopStyleVar so the modal gets normal window padding.
     DrawUnsavedChangesPopup();
+    UI_SaveLayoutPopup();
     UI_HelpPopups();
   }
   ImGui::End();
@@ -1620,6 +1644,8 @@ void EditorLayer::UI_MenuBar() {
       if (ImGui::MenuItem(name.c_str(), nullptr, panel.IsOpen))
         m_PanelManager->SetPanelOpen(panel.ID, !panel.IsOpen);
     }
+    ImGui::Separator();
+    UI_LayoutMenu();
     ImGui::EndMenu();
   }
 
@@ -3051,6 +3077,13 @@ void EditorLayer::OnScenePlay() {
   StartRuntimeScene(runtime, played);
   // Scripts change scene through the SceneManager: made at the end of a frame (ProcessPending).
   SceneManager::SetLoader([this](AssetHandle scene) { ChangeRuntimeScene(scene); });
+  // A script's Application::Quit stops Play (next frame: not in the middle of its own update).
+  Application::Get().SetQuitHandler([this] {
+    Application::Get().SubmitToMainThread([this] {
+      if (m_SceneState == SceneState::Play || m_SceneState == SceneState::Pause)
+        OnSceneStop();
+    });
+  });
 }
 
 // The game as a folder of its own (GameBuilder), into the folder picked (remembered for next
@@ -3217,6 +3250,8 @@ void EditorLayer::OnSceneStop() {
   SceneManager::SetLoader(nullptr);
   SceneManager::CancelPending();
   SceneManager::SetActiveScene(m_CurrentSceneHandle);
+  Application::Get().SetQuitHandler(nullptr);
+  Application::Get().SetTargetFrameRate(0); // (a game's limit ends with it)
 
   m_SceneState = SceneState::Edit;
   m_RuntimeScene->OnRuntimeStop();
@@ -3346,6 +3381,7 @@ void EditorLayer::OnEvent(Event &e) {
   // Other shortcuts and viewport clicks all act on the open project/scene.
   if (!m_ProjectActive || e.Handled)
     return;
+  dispatcher.Dispatch<WindowDropEvent>(BIND_EVENT_FN(EditorLayer::OnFilesDropped));
   dispatcher.Dispatch<KeyPressedEvent>(
       BIND_EVENT_FN(EditorLayer::OnKeyPressed));
   dispatcher.Dispatch<MouseButtonPressedEvent>(
@@ -4108,6 +4144,274 @@ void EditorLayer::UpdateCursorLock() {
     m_CursorLockEscaped = false;
   const bool windowFocused = Application::Get().GetWindow().IsFocused();
   Input::SuspendCursorLock(m_CursorLockEscaped || !windowFocused || !inGame(g.NavWindow));
+}
+
+// ---- Dropped files ----------------------------------------------------------------------------
+
+// Files or folders dropped on the editor from outside: imported into the folder the Assets panel
+// is showing. A file the engine can import is copied in and made an asset; a folder is copied
+// whole (a model's textures and buffers stay beside it) if anything in it can be imported, and
+// everything importable in it is. Anything else is left out.
+bool EditorLayer::OnFilesDropped(WindowDropEvent &e) {
+  CE_PROFILE_FUNCTION();
+  auto am = Project::GetActive()->GetEditorAssetManager();
+  auto browser = m_PanelManager->GetPanel<AssetBrowserPanel>("AssetBrowserPanel");
+  const std::filesystem::path target = std::filesystem::absolute(browser ? browser->GetCurrentDirectory() : Project::GetAssetDirectory());
+  const std::filesystem::path assets = std::filesystem::absolute(Project::GetAssetDirectory());
+  auto importable = [](const std::filesystem::path &p) {
+    return AssetTypes::IsSourceExtension(AssetTypes::NormalizeExtension(p.extension().string()));
+  };
+  // A name not taken in `dir` ("Name", "Name_1"...).
+  auto freeName = [](const std::filesystem::path &dir, const std::filesystem::path &name) {
+    std::filesystem::path out = dir / name;
+    for (int i = 1; std::filesystem::exists(out); ++i)
+      out = dir / (name.stem().string() + "_" + std::to_string(i) + name.extension().string());
+    return out;
+  };
+
+  int imported = 0, skipped = 0;
+  std::vector<std::filesystem::path> toImport;
+  std::error_code ec;
+  for (const std::filesystem::path &dropped : e.GetPaths()) {
+    // Already inside the project: nothing to copy (it's imported where it is).
+    const bool inside = std::filesystem::relative(dropped, assets, ec).string().rfind("..", 0) != 0 && !ec;
+    if (std::filesystem::is_directory(dropped, ec)) {
+      std::vector<std::filesystem::path> found;
+      for (auto it = std::filesystem::recursive_directory_iterator(dropped, ec); it != std::filesystem::recursive_directory_iterator(); ++it)
+        if (it->is_regular_file() && importable(it->path()))
+          found.push_back(it->path());
+      if (found.empty()) {
+        ++skipped;
+        continue; // (nothing in it the engine can use)
+      }
+      if (inside) {
+        toImport.insert(toImport.end(), found.begin(), found.end());
+        continue;
+      }
+      const std::filesystem::path copy = freeName(target, dropped.filename());
+      std::filesystem::copy(dropped, copy, std::filesystem::copy_options::recursive, ec);
+      if (ec) {
+        CE_API_ERROR("Couldn't copy {} into the project: {}", dropped.string(), ec.message());
+        continue;
+      }
+      for (const auto &file : found)
+        toImport.push_back(copy / std::filesystem::relative(file, dropped));
+    } else if (importable(dropped)) {
+      if (inside) {
+        toImport.push_back(dropped);
+        continue;
+      }
+      const std::filesystem::path copy = freeName(target, dropped.filename());
+      if (std::filesystem::copy_file(dropped, copy, ec))
+        toImport.push_back(copy);
+      else
+        CE_API_ERROR("Couldn't copy {} into the project: {}", dropped.string(), ec.message());
+    } else {
+      ++skipped;
+    }
+  }
+  for (const auto &file : toImport) {
+    bool already = false;
+    const auto relative = std::filesystem::relative(file, assets, ec);
+    for (const auto &[handle, meta] : am->GetAssetRegistry())
+      already |= meta.SourceFilePath == relative;
+    if (!already && am->ImportNewAsset(file))
+      ++imported;
+  }
+  const std::string message = "Imported " + std::to_string(imported) + " asset(s)" +
+                              (skipped ? " (" + std::to_string(skipped) + " dropped item(s) had nothing importable)" : "");
+  CE_API_INFO("{}", message);
+  if (auto console = m_PanelManager->GetPanel<ConsolePanel>("ConsolePanel"))
+    console->WriteLog(message);
+  return true;
+}
+
+// ---- Layouts --------------------------------------------------------------------------------
+
+namespace {
+// The built-in layouts, in the menu's order.
+const char *const kPresets[] = {"Default", "Tall", "Wide", "Scripting", "Minimal"};
+} // namespace
+
+void EditorLayer::UI_LayoutMenu() {
+  CE_PROFILE_FUNCTION();
+  if (!ImGui::BeginMenu("Layout"))
+    return;
+  for (const char *preset : kPresets)
+    if (ImGui::MenuItem(preset))
+      ApplyPresetLayout(preset);
+  const std::vector<std::string> saved = EditorLayouts::List();
+  if (!saved.empty()) {
+    ImGui::SeparatorText("Saved");
+    for (const std::string &name : saved)
+      if (ImGui::MenuItem(name.c_str()))
+        ApplySavedLayout(name);
+  }
+  ImGui::Separator();
+  if (ImGui::MenuItem("Save Layout As..."))
+    m_LayoutNamePopup = true;
+  if (ImGui::BeginMenu("Delete Layout", !saved.empty())) {
+    for (const std::string &name : saved)
+      if (ImGui::MenuItem(name.c_str()))
+        EditorLayouts::Delete(name);
+    ImGui::EndMenu();
+  }
+  ImGui::EndMenu();
+}
+
+// The name for "Save Layout As...", asked for in a small popup.
+void EditorLayer::UI_SaveLayoutPopup() {
+  CE_PROFILE_FUNCTION();
+  static std::string s_Name;
+  if (m_LayoutNamePopup) {
+    ImGui::OpenPopup("Save Layout");
+    s_Name.clear();
+    m_LayoutNamePopup = false;
+  }
+  if (!ImGui::BeginPopupModal("Save Layout", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    return;
+  ImGui::TextUnformatted("Where every panel is, and which are open:");
+  if (ImGui::IsWindowAppearing())
+    ImGui::SetKeyboardFocusHere();
+  const bool enter = ImGui::InputTextWithHint("##LayoutName", "Layout name", &s_Name, ImGuiInputTextFlags_EnterReturnsTrue);
+  const std::vector<std::string> existing = EditorLayouts::List();
+  if (std::find(existing.begin(), existing.end(), s_Name) != existing.end())
+    ImGui::TextDisabled("(replaces the saved layout of that name)");
+  ImGui::BeginDisabled(s_Name.empty());
+  if (ImGui::Button("Save", ImVec2(100.0f, 0.0f)) || (enter && !s_Name.empty())) {
+    EditorLayouts::Layout layout;
+    layout.Name = s_Name;
+    layout.Ini = ImGui::SaveIniSettingsToMemory();
+    for (const PanelData &panel : m_PanelManager->GetPanelData())
+      if (panel.IsOpen)
+        layout.OpenPanels.push_back(panel.ID);
+    if (m_SceneViewportPanel.IsActive())
+      layout.OpenPanels.push_back("Viewport");
+    if (m_SceneCameraPanel.IsActive())
+      layout.OpenPanels.push_back("Main Camera (preview)");
+    if (!EditorLayouts::Save(layout))
+      CE_API_ERROR("Couldn't save the layout '{}' in {}", layout.Name, EditorLayouts::Directory().string());
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+
+// Which panels a layout shows: those in `open` (others closed). Extra inspectors are left alone.
+void EditorLayer::OpenOnlyPanels(const std::vector<std::string> &open) {
+  auto has = [&](const std::string &id) { return std::find(open.begin(), open.end(), id) != open.end(); };
+  for (const PanelData &panel : m_PanelManager->GetPanelData())
+    if (panel.ID.rfind("InspectorPanel#", 0) != 0)
+      m_PanelManager->SetPanelOpen(panel.ID, has(panel.ID));
+  m_SceneViewportPanel.SetActive(has("Viewport"));
+  m_SceneCameraPanel.SetActive(has("Main Camera (preview)") && !m_LoadedPrefab);
+}
+
+void EditorLayer::ApplyPresetLayout(const std::string &preset) {
+  CE_PROFILE_FUNCTION();
+  std::vector<std::string> open = {"SceneHierarchyPanel", "InspectorPanel", "AssetBrowserPanel", "ConsolePanel", "Viewport",
+                                   "Main Camera (preview)"};
+  if (preset == "Scripting")
+    open.push_back("SourcesPanel");
+  else if (preset == "Minimal")
+    open = {"InspectorPanel", "Viewport", "Main Camera (preview)"};
+  OpenOnlyPanels(open);
+  m_PendingPreset = preset; // (built as the dockspace is next drawn)
+}
+
+void EditorLayer::ApplySavedLayout(const std::string &name) {
+  CE_PROFILE_FUNCTION();
+  EditorLayouts::Layout layout;
+  if (!EditorLayouts::Load(name, layout))
+    return;
+  OpenOnlyPanels(layout.OpenPanels);
+  ImGuiLayer::QueueIniLoad(layout.Ini);
+}
+
+// A preset: where each panel docks, built from nothing (the dockspace's old layout goes).
+// Every one keeps the toolbar's strip along the top.
+void EditorLayer::BuildPresetLayout(ImGuiID dockspace, const std::string &preset) {
+  CE_PROFILE_FUNCTION();
+  const ImVec2 size = ImGui::GetContentRegionAvail();
+  ImGui::DockBuilderRemoveNode(dockspace);
+  ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
+  ImGui::DockBuilderSetNodeSize(dockspace, size);
+
+  ImGuiID rest = dockspace;
+  const ImGuiID toolbar = ImGui::DockBuilderSplitNode(rest, ImGuiDir_Up, 34.0f / std::max(size.y, 100.0f), nullptr, &rest);
+  ImGui::DockBuilderDockWindow("##toolbar", toolbar);
+  auto split = [](ImGuiID &node, ImGuiDir dir, float ratio) { return ImGui::DockBuilderSplitNode(node, dir, ratio, nullptr, &node); };
+
+  if (preset == "Tall") {
+    // Hierarchy over the Assets on the left, the Inspector right, the views over the Console.
+    const ImGuiID left = split(rest, ImGuiDir_Left, 0.22f);
+    ImGuiID leftTop = left;
+    const ImGuiID leftBottom = split(leftTop, ImGuiDir_Down, 0.5f);
+    const ImGuiID right = split(rest, ImGuiDir_Right, 0.26f);
+    const ImGuiID bottom = split(rest, ImGuiDir_Down, 0.25f);
+    ImGui::DockBuilderDockWindow("Hierarchy", leftTop);
+    ImGui::DockBuilderDockWindow("Assets", leftBottom);
+    ImGui::DockBuilderDockWindow("Inspector", right);
+    ImGui::DockBuilderDockWindow("Console", bottom);
+    ImGui::DockBuilderDockWindow("Viewport", rest);
+    ImGui::DockBuilderDockWindow("Main Camera (preview)", rest);
+    ImGui::DockBuilderDockWindow("Sources", rest);
+  } else if (preset == "Wide") {
+    // The views as big as they go: the Assets and Console tabbed in a low strip.
+    const ImGuiID left = split(rest, ImGuiDir_Left, 0.17f);
+    const ImGuiID right = split(rest, ImGuiDir_Right, 0.22f);
+    const ImGuiID bottom = split(rest, ImGuiDir_Down, 0.22f);
+    ImGui::DockBuilderDockWindow("Hierarchy", left);
+    ImGui::DockBuilderDockWindow("Inspector", right);
+    ImGui::DockBuilderDockWindow("Assets", bottom);
+    ImGui::DockBuilderDockWindow("Console", bottom);
+    ImGui::DockBuilderDockWindow("Viewport", rest);
+    ImGui::DockBuilderDockWindow("Main Camera (preview)", rest);
+    ImGui::DockBuilderDockWindow("Sources", rest);
+  } else if (preset == "Scripting") {
+    // The code in the middle, the scene beside it, the Console under it.
+    const ImGuiID left = split(rest, ImGuiDir_Left, 0.18f);
+    ImGuiID leftTop = left;
+    const ImGuiID leftBottom = split(leftTop, ImGuiDir_Down, 0.45f);
+    const ImGuiID right = split(rest, ImGuiDir_Right, 0.30f);
+    ImGuiID rightTop = right;
+    const ImGuiID rightBottom = split(rightTop, ImGuiDir_Down, 0.5f);
+    const ImGuiID bottom = split(rest, ImGuiDir_Down, 0.25f);
+    ImGui::DockBuilderDockWindow("Hierarchy", leftTop);
+    ImGui::DockBuilderDockWindow("Assets", leftBottom);
+    ImGui::DockBuilderDockWindow("Viewport", rightTop);
+    ImGui::DockBuilderDockWindow("Main Camera (preview)", rightTop);
+    ImGui::DockBuilderDockWindow("Inspector", rightBottom);
+    ImGui::DockBuilderDockWindow("Console", bottom);
+    ImGui::DockBuilderDockWindow("Sources", rest);
+  } else if (preset == "Minimal") {
+    // The views and the Inspector, nothing else.
+    const ImGuiID right = split(rest, ImGuiDir_Right, 0.25f);
+    ImGui::DockBuilderDockWindow("Inspector", right);
+    ImGui::DockBuilderDockWindow("Viewport", rest);
+    ImGui::DockBuilderDockWindow("Main Camera (preview)", rest);
+    ImGui::DockBuilderDockWindow("Sources", rest);
+  } else { // Default
+    // Hierarchy left, Inspector right, the Assets and Console under the scene view and the game.
+    const ImGuiID left = split(rest, ImGuiDir_Left, 0.16f);
+    const ImGuiID right = split(rest, ImGuiDir_Right, 0.2f);
+    const ImGuiID bottom = split(rest, ImGuiDir_Down, 0.3f);
+    ImGuiID bottomLeft = bottom;
+    const ImGuiID bottomRight = split(bottomLeft, ImGuiDir_Right, 0.42f);
+    ImGuiID views = rest;
+    const ImGuiID game = split(views, ImGuiDir_Right, 0.5f);
+    ImGui::DockBuilderDockWindow("Hierarchy", left);
+    ImGui::DockBuilderDockWindow("Inspector", right);
+    ImGui::DockBuilderDockWindow("Assets", bottomLeft);
+    ImGui::DockBuilderDockWindow("Console", bottomRight);
+    ImGui::DockBuilderDockWindow("Viewport", views);
+    ImGui::DockBuilderDockWindow("Sources", views);
+    ImGui::DockBuilderDockWindow("Main Camera (preview)", game);
+  }
+  ImGui::DockBuilderFinish(dockspace);
 }
 
 void EditorLayer::UpdateDragPreview(AssetHandle prefab) {

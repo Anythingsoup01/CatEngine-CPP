@@ -30,6 +30,10 @@
 
 #include "CatScriptCore/Scene/Commands.h"
 #include "CatScriptCore/Scene/SceneManager.h"
+#include "CatScriptCore/Core/Application.h"
+#include "CatScriptCore/Core/Audio.h"
+#include "CatScriptCore/Asset/AudioClip.h"
+#include "CatScriptCore/Asset/AnimationAssets.h"
 #include "CatScriptCore/Scene/Editor/Console.h"
 
 #include "CatScriptCore/Input/Input.h"

@@ -62,6 +62,11 @@ public:
   // ---- Texture ----
   AssetHandle GetTexture() const { return m_Texture; }
   void SetTexture(AssetHandle texture); // also refreshes the cached size
+  // The same, without marking the atlas modified (loading it, making a new one).
+  void SetTextureQuiet(AssetHandle texture) {
+    m_Texture = texture;
+    SyncTextureSize();
+  }
   // Re-reads the texture's pixel size. Call after the texture is reimported or finishes loading.
   bool SyncTextureSize();
   void SetTextureSize(glm::ivec2 size); // for tests and tools that know it already

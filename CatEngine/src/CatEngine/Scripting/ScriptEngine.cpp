@@ -50,6 +50,9 @@ static std::unordered_map<std::string, DataType> s_DataTypeLookup = {
 
     {"Texture", DataType::Texture2D},
     {"Prefab", DataType::Prefab},
+    {"AudioClip", DataType::AudioClip},
+    {"AnimationClip", DataType::AnimationClip},
+    {"AnimatorController", DataType::AnimatorController},
 
     {"string", DataType::String},
     {"std::string", DataType::String},

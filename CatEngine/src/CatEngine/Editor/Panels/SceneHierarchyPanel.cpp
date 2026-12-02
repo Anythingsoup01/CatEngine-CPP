@@ -150,7 +150,9 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
   ImGui::PushStyleColor(ImGuiCol_HeaderActive,
                         EditorTheme::HeaderActive);
 
-  if (ImGui::TreeNodeEx(projName.c_str(), flags)) {
+  // Unsaved changes: '*' after the name (shown, not part of the ID, so the node stays open).
+  const bool projectDirty = assetManager->HasUnsavedChanges();
+  if (ImGui::TreeNodeEx("##Project", flags, "%s%s", projName.c_str(), projectDirty ? " *" : "")) {
     ImGui::PopStyleColor(3);
 
     // Collect scene handles to close after iteration finishes
@@ -181,8 +183,8 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
 
       ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{6.0f, 3.0f});
       std::string label = metaData.AssetName + "##OpenedScene";
-      if (ImGui::TreeNodeEx(label.c_str(), openSceneFlags, "%s",
-                            metaData.AssetName.c_str())) {
+      if (ImGui::TreeNodeEx(label.c_str(), openSceneFlags, "%s%s", metaData.AssetName.c_str(),
+                            assetManager->IsDirty(handle) ? " *" : "")) {
         ImGui::TreePop();
       }
       ImGui::PopStyleVar();
@@ -236,7 +238,9 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
                                     : ImVec4(0.25f, 0.29f, 0.36f, 1.0f));
 
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{6.0f, 4.0f});
-    bool sceneOpen = ImGui::TreeNodeEx(sceneName.c_str(), flags);
+    const bool sceneDirty = assetManager->IsDirty(m_Context->GetAssetHandle());
+    bool sceneOpen = ImGui::TreeNodeEx((sceneMetaData.AssetName + "##ActiveScene").c_str(), flags, "%s%s", sceneName.c_str(),
+                                       sceneDirty ? " *" : "");
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
 
@@ -270,11 +274,9 @@ void SceneHierarchyPanel::OnImGuiRender(bool &isOpen) {
           if (const ImGuiPayload *payload =
                   ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
             UUID droppedEntityID = *(UUID *)payload->Data;
-            Entity droppedEntity = m_Context->GetEntityByUUID(droppedEntityID);
-
-            if (droppedEntity) {
-              m_Context->ReparentEntity(droppedEntity, {});
-            }
+            // To the root: the whole selection if the dragged one is part of it.
+            for (Entity dropped : ActionTargets(m_Context->GetEntityByUUID(droppedEntityID)))
+              m_Context->ReparentEntity(dropped, {});
           }
           ImGui::EndDragDropTarget();
         }
@@ -419,22 +421,31 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
   if (ImGui::BeginDragDropTarget()) {
     if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload("SCENE_HIERARCHY_ITEM")) {
       UUID droppedEntityID = *static_cast<const UUID *>(payload->Data);
-      Entity droppedEntity = m_Context->GetEntityByUUID(droppedEntityID);
+      // The whole selection moves if the dragged one is part of it (not the target itself, nor
+      // anything above the target: an object can't go inside its own child).
+      std::vector<Entity> dropped;
+      for (Entity e : ActionTargets(m_Context->GetEntityByUUID(droppedEntityID)))
+        if (e != entity && !IsAncestorOf(e, entity))
+          dropped.push_back(e);
 
-      if (droppedEntity && droppedEntity != entity) {
+      if (!dropped.empty()) {
         ImVec2 mousePos = ImGui::GetMousePos();
         ImVec2 itemRectMin = ImGui::GetItemRectMin();
         ImVec2 itemRectMax = ImGui::GetItemRectMax();
         float itemHeight = itemRectMax.y - itemRectMin.y;
         float relativeY = mousePos.y - itemRectMin.y;
 
-        // Top 35% = Before, Bottom 35% = After, Middle 30% = Reparent
+        // Top 35% = Before, Bottom 35% = After, Middle 30% = Reparent (in selection order: each
+        // after the one before it, so they keep their order).
         if (relativeY < itemHeight * 0.35f) {
-          m_Context->MoveEntityBefore(droppedEntity, entity);
+          for (Entity e : dropped)
+            m_Context->MoveEntityBefore(e, entity);
         } else if (relativeY > itemHeight * 0.65f) {
-          m_Context->MoveEntityAfter(droppedEntity, entity);
+          for (auto it = dropped.rbegin(); it != dropped.rend(); ++it)
+            m_Context->MoveEntityAfter(*it, entity);
         } else {
-          m_Context->ReparentEntity(droppedEntity, entity);
+          for (Entity e : dropped)
+            m_Context->ReparentEntity(e, entity);
         }
       }
     }
@@ -472,7 +483,9 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
       : IconManager::GetIcon("AssetVisibility-Invisible");
 
     if (ImGuiDraw::IconButton("##ASSET_VISIBILITY_BUTTON", (ImTextureID)((uint64_t)(icon->GetImGuiTextureID())), iconSize)) {
-      m_Context->SetEntityActive(entity, !stateComponent.SelfActive);
+      const bool active = !stateComponent.SelfActive; // (every selected one to the same state)
+      for (Entity e : ActionTargets(entity))
+        m_Context->SetEntityActive(e, active);
     }
   }
 
@@ -489,11 +502,16 @@ void SceneHierarchyPanel::DrawEntityNode(Entity entity, bool isPrefabRoot) {
       : IconManager::GetIcon("AssetLock-Unlocked");
 
     if (ImGuiDraw::IconButton("##ASSET_LOCK_BUTTON", (ImTextureID)((uint64_t)(icon->GetImGuiTextureID())), iconSize)) {
-      // Same path as the inspector's toggle, so children follow and the change is recorded.
-      m_Context->SetEntityLocked(entity, !stateComponent.SelfLocked);
-      stateComponent.EditDirty = true;
-      if (PrefabManager::TracksOverrides(entity))
-        stateComponent.PrefabDirty = true;
+      // Same path as the inspector's toggle, so children follow and the change is recorded
+      // (every selected one to the same state).
+      const bool locked = !stateComponent.SelfLocked;
+      for (Entity e : ActionTargets(entity)) {
+        m_Context->SetEntityLocked(e, locked);
+        auto &state = e.GetComponent<ObjectStateComponent>();
+        state.EditDirty = true;
+        if (PrefabManager::TracksOverrides(e))
+          state.PrefabDirty = true;
+      }
       m_Context->MarkDirty();
     }
   }
@@ -584,24 +602,40 @@ void SceneHierarchyPanel::DrawContextMenu(Entity hoveredEntity) {
   ImGui::Separator();
 
   if (hoveredEntity) {
-    if (ImGui::MenuItem("Delete")) {
-      m_Context->DeleteEntity(hoveredEntity);
-      if (parent) {
-        auto parentEntity = m_Context->GetEntityByUUID(parent);
-        auto &rc = parentEntity.GetComponent<RelationshipComponent>();
-        for (auto it = rc.Children.begin(); it != rc.Children.end(); it++) {
-          if (*it == hoveredEntity.GetUUID()) {
-            rc.Children.erase(it);
-            break;
-          }
-        }
-      }
+    if (ImGui::MenuItem(ActionTargets(hoveredEntity).size() > 1 ? "Delete Selected" : "Delete")) {
+      // The whole selection if it's part of it. (Unlinked from its parent by the deletion
+      // itself; doing it here too left it outside the hierarchy for a frame.)
+      for (Entity e : ActionTargets(hoveredEntity))
+        m_Context->DeleteEntity(e);
       SelectOnly({});
       Ref<InspectorPanel> inspector = PanelManager::Get().GetPanel<InspectorPanel>("InspectorPanel");
       inspector->UpdateEntitySelection();
     }
   }
   ImGui::EndPopup();
+}
+
+// What an action on `entity` applies to: the whole selection (its roots: a selected child goes
+// with its selected parent) when `entity` is part of a multi-selection, else just `entity`.
+std::vector<Entity> SceneHierarchyPanel::ActionTargets(Entity entity) const {
+  if (!entity)
+    return {};
+  if (!IsSelected(entity.GetUUID()) || m_Selection.size() < 2)
+    return {entity};
+  std::vector<Entity> targets;
+  for (UUID id : GetSelectionRoots())
+    if (Entity e = m_Context->GetEntityByUUID(id))
+      targets.push_back(e);
+  return targets.empty() ? std::vector<Entity>{entity} : targets;
+}
+
+// `ancestor` is somewhere above `entity`.
+bool SceneHierarchyPanel::IsAncestorOf(Entity ancestor, Entity entity) const {
+  for (Entity e = m_Context->GetEntityByUUID(entity.GetComponent<RelationshipComponent>().Parent); e;
+       e = m_Context->GetEntityByUUID(e.GetComponent<RelationshipComponent>().Parent))
+    if (e == ancestor)
+      return true;
+  return false;
 }
 
 // ---- Creating objects (shared by this panel's context menu and the editor's GameObject menu) ----
@@ -717,6 +751,7 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
     if (ImGui::MenuItem("Button"))     FinishCreate(m_Context->CreateButton(parent), 0);
     if (ImGui::MenuItem("Slider"))     FinishCreate(m_Context->CreateSlider(parent), 0);
     if (ImGui::MenuItem("Dropdown"))   FinishCreate(m_Context->CreateDropdown(parent), 0);
+    if (ImGui::MenuItem("Grid Layout")) FinishCreate(m_Context->CreateGridLayout(parent), 0);
     ImGui::EndMenu();
   }
 

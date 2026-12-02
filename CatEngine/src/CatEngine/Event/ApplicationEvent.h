@@ -2,6 +2,9 @@
 
 #include "Event.h"
 
+#include <filesystem>
+#include <vector>
+
 namespace CatEngine {
 	// Window Close Event
 	class WindowCloseEvent : public Event {
@@ -9,6 +12,23 @@ namespace CatEngine {
 		WindowCloseEvent() {}
 		EVENT_CLASS_TYPE(WindowClose)
 		EVENT_CLASS_CATEGORY(ApplicationEventCategory)
+	};
+	// Files or folders dropped onto the window from outside (a file manager).
+	class WindowDropEvent : public Event {
+	public:
+		explicit WindowDropEvent(std::vector<std::filesystem::path> paths) : m_Paths(std::move(paths)) {}
+
+		const std::vector<std::filesystem::path> &GetPaths() const { return m_Paths; }
+
+		std::string ToString() const override {
+			std::stringstream ss;
+			ss << "Window Drop Event: " << m_Paths.size() << " path(s)";
+			return ss.str();
+		}
+		EVENT_CLASS_TYPE(WindowDrop)
+		EVENT_CLASS_CATEGORY(ApplicationEventCategory)
+	private:
+		std::vector<std::filesystem::path> m_Paths;
 	};
 	// Window Resize Event
 	class WindowResizeEvent : public Event {

@@ -1,5 +1,8 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Scene.h"
+#include "CatEngine/Audio/AudioClip.h"
+#include "CatEngine/Audio/AudioEngine.h"
+#include "CatEngine/Animation/AnimatorController.h"
 
 #include "Components/Components.h" // IWYU pragma: keep
 
@@ -153,7 +156,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     SliderComponent,
     DropdownComponent,
     CanvasComponent,
-    CanvasGroupComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
     SelectableComponent,
     EventSystemComponent
     >(destEntityWrapper, srcEntityWrapper, false);
@@ -303,6 +306,10 @@ void Scene::OnPauseStop() { CE_PROFILE_FUNCTION(); m_IsPaused = false; }
 void Scene::OnRuntimeStart() {
   CE_PROFILE_FUNCTION();
   m_IsRunning = true;
+  m_AudioSources.clear();
+  m_AudioStarted.clear();
+  m_AudioPaused = false;
+  m_Animators.clear();
   OnPhysicsStart();
   OnScriptStart();
 }
@@ -332,9 +339,11 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
     }
 
     ScriptEngine::GetMutable().OnUpdate(time.deltaTime());
+    UpdateAnimators(frameTime);
   }
 
   UpdateTransforms();
+  UpdateAudio();
 
   glm::vec2 viewSizeT = viewSize;
   if (viewSize.x <= 0.0f || viewSize.y <= 0.0f)
@@ -402,6 +411,172 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
   RenderCommand::SetViewport(0, 0, (uint32_t)viewSizeT.x, (uint32_t)viewSizeT.y);
 }
 
+// ---------------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------------
+
+static bool EntityActive(Entity e) {
+  return !e.HasComponent<ObjectStateComponent>() || e.GetComponent<ObjectStateComponent>().Active;
+}
+
+Scene::AudioSourceState *Scene::EnsureAudioSound(Entity e) {
+  if (!e || !e.HasComponent<AudioSourceComponent>())
+    return nullptr;
+  const auto &src = e.GetComponent<AudioSourceComponent>();
+  AudioSourceState &state = m_AudioSources[e.GetUUID()];
+  if (state.Sound != 0 && state.Clip == src.Clip && state.Spatial == src.Spatial)
+    return &state;
+  if (state.Sound != 0) // (the clip changed: a new sound)
+    AudioEngine::DestroySound(state.Sound);
+  state = {};
+  state.Clip = src.Clip;
+  state.Spatial = src.Spatial;
+  if (src.Clip == 0 || !AssetManager::IsAssetHandleValid(src.Clip) || AssetManager::GetAssetType(src.Clip) != AssetType::AudioClip)
+    return &state;
+  if (Ref<AudioClip> clip = AssetManager::GetAsset<AudioClip>(src.Clip))
+    state.Sound = AudioEngine::CreateSound(clip->GetPath(), src.Bus, src.Spatial);
+  return &state;
+}
+
+void Scene::UpdateAudio() {
+  CE_PROFILE_FUNCTION();
+  // Where the game hears from: the first active listener, or the primary camera.
+  Entity listener;
+  for (auto id : m_Registry.view<AudioListenerComponent>()) {
+    Entity e{id, this};
+    if (e.GetComponent<AudioListenerComponent>().Active && EntityActive(e)) {
+      listener = e;
+      break;
+    }
+  }
+  if (!listener)
+    listener = GetPrimaryCameraEntity();
+  if (listener) {
+    const glm::mat4 w = listener.GetWorldTransform();
+    AudioEngine::SetListener(glm::vec3(w[3]), -glm::normalize(glm::vec3(w[2])), glm::normalize(glm::vec3(w[1])));
+  }
+
+  const bool paused = m_IsPaused;
+  for (auto id : m_Registry.view<AudioSourceComponent>()) {
+    Entity e{id, this};
+    const UUID uuid = e.GetUUID();
+    const auto &src = e.GetComponent<AudioSourceComponent>();
+    const bool active = EntityActive(e);
+    // Play On Start: the first frame it's active.
+    if (active && m_AudioStarted.insert(uuid).second && src.PlayOnStart)
+      if (AudioSourceState *state = EnsureAudioSound(e))
+        AudioEngine::Play(state->Sound);
+    auto it = m_AudioSources.find(uuid);
+    if (it == m_AudioSources.end())
+      continue;
+    AudioSourceState *state = EnsureAudioSound(e); // (a changed clip)
+    const uint32_t sound = state->Sound;
+    AudioEngine::SetVolume(sound, src.Volume);
+    AudioEngine::SetPitch(sound, src.Pitch);
+    AudioEngine::SetLooping(sound, src.Loop);
+    AudioEngine::SetBus(sound, src.Bus);
+    if (src.Spatial) {
+      AudioEngine::SetPosition(sound, glm::vec3(e.GetWorldTransform()[3]));
+      AudioEngine::SetRange(sound, src.MinDistance, src.MaxDistance);
+    }
+    // The game paused or the object hidden: paused with it, and back after.
+    const bool hold = paused || !active;
+    if (hold && !state->PausedByScene && AudioEngine::IsPlaying(sound)) {
+      AudioEngine::Pause(sound);
+      state->PausedByScene = true;
+    } else if (!hold && state->PausedByScene) {
+      AudioEngine::Play(sound);
+      state->PausedByScene = false;
+    }
+  }
+  // Sounds of objects that are gone (or lost their source).
+  for (auto it = m_AudioSources.begin(); it != m_AudioSources.end();) {
+    Entity e = GetEntityByUUID(it->first);
+    if (e && e.HasComponent<AudioSourceComponent>()) {
+      ++it;
+      continue;
+    }
+    AudioEngine::DestroySound(it->second.Sound);
+    it = m_AudioSources.erase(it);
+  }
+  m_AudioPaused = paused;
+}
+
+void Scene::UpdateAnimators(float dt) {
+  CE_PROFILE_FUNCTION();
+  for (auto id : m_Registry.view<AnimatorComponent>()) {
+    Entity e{id, this};
+    if (!EntityActive(e))
+      continue;
+    const auto &animator = e.GetComponent<AnimatorComponent>();
+    const AssetHandle h = animator.Controller;
+    if (h == 0 || !AssetManager::IsAssetHandleValid(h) || AssetManager::GetAssetType(h) != AssetType::AnimatorController)
+      continue;
+    Ref<AnimatorController> controller = AssetManager::GetAsset<AnimatorController>(h);
+    if (!controller)
+      continue;
+    auto [it, fresh] = m_Animators.try_emplace(e.GetUUID());
+    if (fresh || it->second.State < 0)
+      it->second.Reset(*controller);
+    it->second.Advance(*controller, dt * animator.Speed);
+    it->second.Apply(*controller, e);
+  }
+  std::erase_if(m_Animators, [&](const auto &entry) { return !GetEntityByUUID(entry.first); });
+}
+
+AnimatorPlayback *Scene::GetAnimatorPlayback(Entity e) {
+  if (!e)
+    return nullptr;
+  auto it = m_Animators.find(e.GetUUID());
+  if (it != m_Animators.end())
+    return &it->second;
+  // (a script setting a parameter before the first update: playback starts with it)
+  if (!m_IsRunning || !e.HasComponent<AnimatorComponent>())
+    return nullptr;
+  return &m_Animators[e.GetUUID()];
+}
+
+void Scene::StopAllAudio() {
+  for (auto &[id, state] : m_AudioSources)
+    AudioEngine::DestroySound(state.Sound);
+  m_AudioSources.clear();
+  m_AudioStarted.clear();
+  AudioEngine::ResetBusOverrides();
+}
+
+void Scene::PlayAudio(Entity e) {
+  if (!m_IsRunning)
+    return;
+  if (AudioSourceState *state = EnsureAudioSound(e)) {
+    state->PausedByScene = false;
+    AudioEngine::Play(state->Sound);
+  }
+  if (e)
+    m_AudioStarted.insert(e.GetUUID());
+}
+
+void Scene::PauseAudio(Entity e) {
+  if (auto it = e ? m_AudioSources.find(e.GetUUID()) : m_AudioSources.end(); it != m_AudioSources.end())
+    AudioEngine::Pause(it->second.Sound);
+}
+
+void Scene::StopAudio(Entity e) {
+  if (auto it = e ? m_AudioSources.find(e.GetUUID()) : m_AudioSources.end(); it != m_AudioSources.end()) {
+    AudioEngine::Stop(it->second.Sound);
+    it->second.PausedByScene = false;
+  }
+}
+
+float Scene::GetAudioTime(Entity e) {
+  auto it = e ? m_AudioSources.find(e.GetUUID()) : m_AudioSources.end();
+  return it != m_AudioSources.end() ? AudioEngine::GetCursor(it->second.Sound) : 0.0f;
+}
+
+bool Scene::IsAudioPlaying(Entity e) {
+  auto it = e ? m_AudioSources.find(e.GetUUID()) : m_AudioSources.end();
+  return it != m_AudioSources.end() && AudioEngine::IsPlaying(it->second.Sound);
+}
+
 void Scene::OnViewportResize(uint32_t width, uint32_t height) {
   CE_PROFILE_FUNCTION();
   if (m_ViewportWidth == width && m_ViewportHeight == height)
@@ -424,6 +599,7 @@ void Scene::ShutdownRuntime() {
   }
   m_IsRunning = false;
   ScriptEngine::GetMutable().OnRuntimeStop();
+  StopAllAudio();
 
   Physics::Get().Stop();
 
@@ -448,6 +624,7 @@ void Scene::OnRuntimeStop() {
   m_IsRunning = false;
   OnPhysicsStop();
   ScriptEngine::GetMutable().OnRuntimeStop();
+  StopAllAudio();
 
   if (m_EventSystemActive)
     EventSystem::Get().Reset();
@@ -744,6 +921,24 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
       if (Entity child = GetEntityByUUID(childUUID))
         UpdateUINodeRecursive(child, rootRect, space.Scale, rootGroup, 0, items);
   }
+  // A UI prefab being edited or previewed: a root UI element with no canvas of its own lays out
+  // on a stand-in canvas, so it shows. The canvas is only this: never an entity, never saved.
+  if (m_IsPrefabScene)
+    for (UUID rootID : m_RootEntities) {
+      Entity root = GetEntityByUUID(rootID);
+      if (!root || !root.HasComponent<RectTransformComponent>() || root.HasComponent<CanvasComponent>())
+        continue;
+      UICanvasSpace space;
+      space.Canvas = UUID(kPrefabCanvasID);
+      space.LayoutSize = viewportSize;
+      space.Scale = CanvasComponent{}.ComputeScaleFactor(viewportSize);
+      space.CanvasToWorld = CameraCanvasToWorld(Entity{}, viewportSize, true);
+      m_CanvasSpaces[space.Canvas] = space;
+      buckets.push_back({0, {}});
+      m_LayoutCanvas = space.Canvas;
+      UpdateUINodeRecursive(root, UIScreenRect{glm::vec2(0.0f), space.LayoutSize}, space.Scale, UIGroupState{}, 0,
+                            buckets.back().Items);
+    }
   m_LayoutCanvas = 0;
 
   std::stable_sort(buckets.begin(), buckets.end(),
@@ -755,9 +950,12 @@ void Scene::UpdateUILayout(const glm::vec2 &sizeOverride) {
     m_UIDrawIndex[m_UIDrawList[i].Entity] = i;
 }
 
+static bool PassIncludes(UIDrawPass pass, const UICanvasSpace &space); // (below)
+
 void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect, float canvasScale,
                                   const UIGroupState &parentGroup, UUID inheritedTint,
-                                  std::vector<UIDrawItem> &out) {
+                                  std::vector<UIDrawItem> &out, const UIScreenRect *clip,
+                                  const UIScreenRect *cellRect) {
   CE_PROFILE_FUNCTION();
   if (!entity)
     return;
@@ -777,20 +975,179 @@ void Scene::UpdateUINodeRecursive(Entity entity, const UIScreenRect &parentRect,
   }
 
   UIScreenRect currentRect = parentRect;
+  size_t index = SIZE_MAX;
   if (entity.HasComponent<RectTransformComponent>()) {
-    currentRect = ComputeNodeRect(entity.GetComponent<RectTransformComponent>(), parentRect, canvasScale);
+    // In a Grid Layout, its cell; otherwise from its anchors.
+    currentRect = cellRect ? *cellRect : ComputeNodeRect(entity.GetComponent<RectTransformComponent>(), parentRect, canvasScale);
     m_UIRects[entity.GetUUID()] = currentRect;
     // Pre-order: parents draw before children.
-    out.push_back({entity.GetUUID(), canvasScale, group.Alpha, group.Interactable,
-                   group.BlocksRaycasts, selfTint, m_LayoutCanvas});
+    UIDrawItem item{entity.GetUUID(), canvasScale, group.Alpha, group.Interactable,
+                    group.BlocksRaycasts, selfTint, m_LayoutCanvas};
+    if (clip) {
+      item.Clipped = true;
+      item.Clip = *clip;
+    }
+    index = out.size();
+    out.push_back(item);
   }
 
   if (!entity.HasComponent<RelationshipComponent>())
     return;
 
-  for (UUID childUUID : entity.GetComponent<RelationshipComponent>().Children)
-    if (Entity child = GetEntityByUUID(childUUID))
-      UpdateUINodeRecursive(child, currentRect, canvasScale, group, childTint, out);
+  // A masking grid cuts its children (and theirs) to its rect, within any outer mask.
+  UIScreenRect childClipRect;
+  const UIScreenRect *childClip = clip;
+  const bool grid = entity.HasComponent<GridLayoutComponent>() && entity.HasComponent<RectTransformComponent>();
+  if (grid && entity.GetComponent<GridLayoutComponent>().Mask) {
+    childClipRect = currentRect;
+    if (clip) {
+      childClipRect.Min = glm::max(childClipRect.Min, clip->Min);
+      childClipRect.Max = glm::max(glm::min(childClipRect.Max, clip->Max), childClipRect.Min);
+    }
+    childClip = &childClipRect;
+  }
+
+  // (A copy: a script reacting to layout can't be running here, but the list is re-read below.)
+  const std::vector<UUID> children = entity.GetComponent<RelationshipComponent>().Children;
+  if (grid) {
+    std::vector<std::pair<Entity, UIScreenRect>> cells;
+    LayoutGrid(entity, currentRect, canvasScale, cells);
+    for (auto &[child, cell] : cells)
+      UpdateUINodeRecursive(child, currentRect, canvasScale, group, childTint, out, childClip, &cell);
+    // Children without a Rect Transform aren't cells.
+    for (UUID childUUID : children)
+      if (Entity child = GetEntityByUUID(childUUID); child && !child.HasComponent<RectTransformComponent>())
+        UpdateUINodeRecursive(child, currentRect, canvasScale, group, childTint, out, childClip);
+  } else {
+    for (UUID childUUID : children)
+      if (Entity child = GetEntityByUUID(childUUID))
+        UpdateUINodeRecursive(child, currentRect, canvasScale, group, childTint, out, childClip);
+  }
+  if (index != SIZE_MAX)
+    out[index].SubtreeCount = (uint32_t)(out.size() - index - 1);
+}
+
+void Scene::LayoutGrid(Entity entity, const UIScreenRect &rect, float s, std::vector<std::pair<Entity, UIScreenRect>> &cells) {
+  CE_PROFILE_FUNCTION();
+  auto &g = entity.GetComponent<GridLayoutComponent>();
+  std::vector<Entity> children;
+  for (UUID childUUID : entity.GetComponent<RelationshipComponent>().Children) {
+    Entity child = GetEntityByUUID(childUUID);
+    if (!child || !child.HasComponent<RectTransformComponent>())
+      continue;
+    if (child.HasComponent<ObjectStateComponent>() && !child.GetComponent<ObjectStateComponent>().Active)
+      continue; // (a hidden child leaves no gap)
+    children.push_back(child);
+  }
+
+  const glm::vec2 cell = glm::max(g.CellSize * s, glm::vec2(1.0f));
+  const glm::vec2 spacing = glm::max(g.Spacing * s, glm::vec2(0.0f));
+  const glm::vec4 pad = glm::max(g.Padding * s, glm::vec4(0.0f)); // left, top, right, bottom
+  const glm::vec2 view = glm::max(rect.GetSize(), glm::vec2(0.0f));
+  const glm::vec2 avail = view - glm::vec2(pad.x + pad.z, pad.y + pad.w);
+  const int n = (int)children.size();
+
+  int cols = 0, rows = 0;
+  bool rowMajor = g.StartAxis == GridStartAxis::Horizontal;
+  if (n > 0) {
+    switch (g.Constraint) {
+      case GridConstraint::FixedColumns:
+        cols = std::max(g.ConstraintCount, 1);
+        rows = (n + cols - 1) / cols;
+        break;
+      case GridConstraint::FixedRows:
+        rows = std::max(g.ConstraintCount, 1);
+        cols = (n + rows - 1) / rows;
+        break;
+      default:
+        if (g.ScrollHorizontal && !g.ScrollVertical) { // a sideways strip: rows fill the height
+          rows = std::max(1, (int)std::floor((avail.y + spacing.y) / (cell.y + spacing.y)));
+          cols = (n + rows - 1) / rows;
+        } else {
+          cols = std::max(1, (int)std::floor((avail.x + spacing.x) / (cell.x + spacing.x)));
+          rows = (n + cols - 1) / cols;
+        }
+        break;
+    }
+  }
+  const glm::vec2 content{pad.x + pad.z + cols * cell.x + std::max(cols - 1, 0) * spacing.x,
+                          pad.y + pad.w + rows * cell.y + std::max(rows - 1, 0) * spacing.y};
+  g.ContentSize = content;
+  g.ViewSize = view;
+  g.LayoutScale = s;
+
+  // Scroll: kept within the content, and only along the axes that scroll.
+  const glm::vec2 maxScroll = glm::max(content - view, glm::vec2(0.0f));
+  glm::vec2 scroll = glm::clamp(g.Scroll * s, glm::vec2(0.0f), maxScroll);
+  if (!g.ScrollHorizontal)
+    scroll.x = 0.0f;
+  if (!g.ScrollVertical)
+    scroll.y = 0.0f;
+  g.Scroll = scroll / std::max(s, 0.0001f);
+
+  float alignX = 0.0f;
+  if (content.x < view.x && g.Alignment != GridAlignment::Start)
+    alignX = (view.x - content.x) * (g.Alignment == GridAlignment::Center ? 0.5f : 1.0f);
+
+  for (int i = 0; i < n; ++i) {
+    const int col = rowMajor ? i % cols : i / rows;
+    const int row = rowMajor ? i / cols : i % rows;
+    const float x0 = rect.Min.x + alignX + pad.x + col * (cell.x + spacing.x) - scroll.x;
+    const float top = rect.Max.y - pad.y - row * (cell.y + spacing.y) + scroll.y; // (Y up: rows go down)
+    cells.push_back({children[i], UIScreenRect{{x0, top - cell.y}, {x0 + cell.x, top}}});
+  }
+}
+
+bool Scene::GetScrollbarRects(UUID gridID, int axis, UIScreenRect &track, UIScreenRect &thumb) const {
+  auto found = m_EntityMap.find(gridID);
+  const UIScreenRect *r = GetUIRect(gridID);
+  if (found == m_EntityMap.end() || !r || !m_Registry.all_of<GridLayoutComponent>(found->second))
+    return false;
+  const auto &g = m_Registry.get<GridLayoutComponent>(found->second);
+  if (!g.ShowsBar(axis))
+    return false;
+  const float w = std::max(g.ScrollbarWidth * g.LayoutScale, 2.0f);
+  const bool other = g.ShowsBar(1 - axis); // leave the corner to the other bar
+  if (axis == 1)
+    track = {{r->Max.x - w, r->Min.y + (other ? w : 0.0f)}, {r->Max.x, r->Max.y}};
+  else
+    track = {{r->Min.x, r->Min.y}, {r->Max.x - (other ? w : 0.0f), r->Min.y + w}};
+  const float length = track.GetSize()[axis];
+  const float content = std::max(g.ContentSize[axis], 1.0f), view = g.ViewSize[axis];
+  const float thumbLength = std::clamp(length * view / content, std::min(w * 2.0f, length), length);
+  const float maxScroll = std::max(content - view, 0.0f);
+  const float t = maxScroll > 0.0f ? std::clamp(g.Scroll[axis] * g.LayoutScale / maxScroll, 0.0f, 1.0f) : 0.0f;
+  thumb = track;
+  if (axis == 1) { // scrolled 0 = the top
+    thumb.Max.y = track.Max.y - t * (length - thumbLength);
+    thumb.Min.y = thumb.Max.y - thumbLength;
+  } else {
+    thumb.Min.x = track.Min.x + t * (length - thumbLength);
+    thumb.Max.x = thumb.Min.x + thumbLength;
+  }
+  return true;
+}
+
+void Scene::DrawScrollbars(const UIDrawItem &item, UIDrawPass pass) {
+  CE_PROFILE_FUNCTION();
+  Entity e = GetEntityByUUID(item.Entity);
+  const UICanvasSpace *space = GetCanvasSpace(item.Entity);
+  if (!e || !space || !e.HasComponent<GridLayoutComponent>() || !PassIncludes(pass, *space))
+    return;
+  const auto &g = e.GetComponent<GridLayoutComponent>();
+  const glm::mat4 toWorld = pass == UIDrawPass::GameScreen ? glm::mat4(1.0f) : space->CanvasToWorld;
+  glm::vec4 tint = UITintFor(item);
+  if (pass == UIDrawPass::Editor && !space->World && !space->VisibleInGame)
+    tint.a *= 0.35f;
+  m_UIClip = item.Clipped ? &item.Clip : nullptr; // (the grid's own outer mask)
+  for (int axis = 0; axis < 2; ++axis) {
+    UIScreenRect track, thumb;
+    if (!GetScrollbarRects(item.Entity, axis, track, thumb))
+      continue;
+    DrawUIQuad(track, g.ScrollbarTrackColor * tint, SpriteFrame{}, (int)e.GetEntityID(), toWorld);
+    DrawUIQuad(thumb, g.ScrollbarColor * tint, SpriteFrame{}, (int)e.GetEntityID(), toWorld);
+  }
+  m_UIClip = nullptr;
 }
 
 const UIDrawItem *Scene::FindUIDrawItem(UUID id) const {
@@ -825,7 +1182,7 @@ Entity Scene::PickUI(const glm::vec3 &rayOrigin, const glm::vec3 &rayDir) {
     if (!slot->second || !r)
       continue;
     const glm::vec2 p = *slot->second;
-    if (p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y)
+    if (p.x < r->Min.x || p.x > r->Max.x || p.y < r->Min.y || p.y > r->Max.y || !InsideClip(*it, p))
       continue;
     Entity e = GetEntityByUUID(it->Entity);
     if (e && (e.HasComponent<PanelComponent>() || e.HasComponent<ButtonVisualComponent>() ||
@@ -934,7 +1291,17 @@ static bool PassIncludes(UIDrawPass pass, const UICanvasSpace &space) {
 
 void Scene::DrawUIList(UIDrawPass pass) {
   CE_PROFILE_FUNCTION();
-  for (const UIDrawItem &item : m_UIDrawList) {
+  // Grids whose scrollbars are still to draw: after their last child, so the bars sit on top.
+  std::vector<std::pair<size_t, size_t>> bars; // (draw before this index, grid item)
+  auto flushBars = [&](size_t upTo) {
+    while (!bars.empty() && bars.back().first <= upTo) {
+      DrawScrollbars(m_UIDrawList[bars.back().second], pass);
+      bars.pop_back();
+    }
+  };
+  for (size_t index = 0; index < m_UIDrawList.size(); ++index) {
+    flushBars(index);
+    const UIDrawItem &item = m_UIDrawList[index];
     Entity e = GetEntityByUUID(item.Entity);
     const UIScreenRect *rect = GetUIRect(item.Entity);
     const UICanvasSpace *space = GetCanvasSpace(item.Entity);
@@ -946,6 +1313,14 @@ void Scene::DrawUIList(UIDrawPass pass) {
     glm::vec4 tint = UITintFor(item);
     if (pass == UIDrawPass::Editor && !space->World && !space->VisibleInGame)
       tint.a *= 0.35f; // on a camera that isn't rendering: shown, but masked
+    m_UIClip = item.Clipped ? &item.Clip : nullptr;
+    if (item.Clipped && !(item.Clip.IsValid() && rect->Max.x > item.Clip.Min.x && rect->Min.x < item.Clip.Max.x &&
+                          rect->Max.y > item.Clip.Min.y && rect->Min.y < item.Clip.Max.y)) {
+      m_UIClip = nullptr; // scrolled out of its mask entirely
+      if (e.HasComponent<GridLayoutComponent>())
+        bars.push_back({index + 1 + item.SubtreeCount, index});
+      continue;
+    }
 
     if (e.HasComponent<PanelComponent>()) {
       const auto &p = e.GetComponent<PanelComponent>();
@@ -957,7 +1332,11 @@ void Scene::DrawUIList(UIDrawPass pass) {
     }
     if (e.HasComponent<TextComponent>()) // after the backgrounds, so a label sits on its panel/button
       DrawUIText(*rect, e.GetComponent<TextComponent>(), item.Scale, tint, id, toWorld);
+    m_UIClip = nullptr;
+    if (e.HasComponent<GridLayoutComponent>())
+      bars.push_back({index + 1 + item.SubtreeCount, index});
   }
+  flushBars(SIZE_MAX);
 
   DrawOpenDropdown(pass); // last: an open list covers everything
 }
@@ -986,6 +1365,7 @@ void Scene::DrawOpenDropdown(UIDrawPass pass) {
   const auto &d = e.GetComponent<DropdownComponent>();
   const int id = (int)e.GetEntityID();
   const float alpha = item->Alpha;
+  m_UIClip = nullptr; // an open list isn't cut by its grid's mask
   auto withAlpha = [&](glm::vec4 c) { c.a *= alpha; return c; };
 
   DrawUIQuad(list, withAlpha(d.ListColor), SpriteFrame{}, id, toWorld);
@@ -1206,17 +1586,29 @@ bool Scene::ViewToCanvas(UUID uiEntity, const glm::vec2 &viewPixel, glm::vec2 &o
 
 void Scene::DrawUIQuad(const UIScreenRect &rect, const glm::vec4 &color, const SpriteFrame &frame, int entityID, const glm::mat4 &canvasToWorld) {
   CE_PROFILE_FUNCTION();
-  const glm::vec2 size = rect.Max - rect.Min;
+  glm::vec2 lo = rect.Min, hi = rect.Max;
+  SpriteFrame clipped = frame;
+  if (m_UIClip) { // cut to the mask, and the image's UVs with it
+    const glm::vec2 full = rect.Max - rect.Min;
+    if (full.x <= 0.0f || full.y <= 0.0f)
+      return;
+    lo = glm::max(lo, m_UIClip->Min);
+    hi = glm::min(hi, m_UIClip->Max);
+    const glm::vec2 uv = frame.UVMax - frame.UVMin;
+    clipped.UVMin = frame.UVMin + uv * (lo - rect.Min) / full;
+    clipped.UVMax = frame.UVMin + uv * (hi - rect.Min) / full;
+  }
+  const glm::vec2 size = hi - lo;
   if (size.x <= 0.0f || size.y <= 0.0f)
     return;
 
-  const glm::vec2 center = (rect.Min + rect.Max) * 0.5f;
+  const glm::vec2 center = (lo + hi) * 0.5f;
   const glm::mat4 transform =
       canvasToWorld *
       glm::translate(glm::mat4(1.0f), glm::vec3(center, 0.0f)) *
       glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
 
-  Renderer2D::DrawQuad(transform, frame, color, 1.0f, entityID);
+  Renderer2D::DrawQuad(transform, clipped, color, 1.0f, entityID);
 }
 
 // The text's font, or the engine default when it has none (or the handle no longer resolves).
@@ -1258,12 +1650,26 @@ void Scene::DrawUIText(const UIScreenRect &rect, const TextComponent &text, floa
   const Ref<Texture2D> &atlas = font->GetAtlasTexture();
 
   for (const PositionedGlyph &g : layout.Glyphs) {
-    const glm::vec2 size = g.Max - g.Min;
-    const glm::vec2 center = rect.Min + (g.Min + g.Max) * 0.5f;
+    glm::vec2 lo = rect.Min + g.Min, hi = rect.Min + g.Max;
+    glm::vec2 uvMin = g.UVMin, uvMax = g.UVMax;
+    if (m_UIClip) { // cut to the mask
+      const glm::vec2 full = hi - lo;
+      if (full.x <= 0.0f || full.y <= 0.0f)
+        continue;
+      const glm::vec2 a = glm::max(lo, m_UIClip->Min), b = glm::min(hi, m_UIClip->Max);
+      if (b.x <= a.x || b.y <= a.y)
+        continue;
+      const glm::vec2 uv = g.UVMax - g.UVMin;
+      uvMin = g.UVMin + uv * (a - lo) / full;
+      uvMax = g.UVMin + uv * (b - lo) / full;
+      lo = a, hi = b;
+    }
+    const glm::vec2 size = hi - lo;
+    const glm::vec2 center = (lo + hi) * 0.5f;
     const glm::mat4 transform = canvasToWorld *
                                 glm::translate(glm::mat4(1.0f), glm::vec3(center, 0.0f)) *
                                 glm::scale(glm::mat4(1.0f), glm::vec3(size, 1.0f));
-    Renderer2D::DrawQuad(transform, atlas, g.UVMin, g.UVMax, color, 1.0f, entityID);
+    Renderer2D::DrawQuad(transform, atlas, uvMin, uvMax, color, 1.0f, entityID);
   }
 }
 
@@ -1358,7 +1764,21 @@ Entity Scene::FindOwningCanvas(Entity entity) {
 
 bool Scene::IsUnderCanvas(Entity entity) {
   CE_PROFILE_FUNCTION();
-  return static_cast<bool>(FindOwningCanvas(entity));
+  return static_cast<bool>(FindOwningCanvas(entity)) || IsOnPrefabCanvas(entity);
+}
+
+bool Scene::IsOnPrefabCanvas(Entity entity) {
+  if (!m_IsPrefabScene || !entity || FindOwningCanvas(entity))
+    return false;
+  Entity top = entity;
+  for (size_t steps = 0; steps <= m_EntityMap.size(); ++steps) {
+    const UUID parent = top.HasComponent<RelationshipComponent>() ? top.GetComponent<RelationshipComponent>().Parent : UUID(0);
+    Entity up = parent ? GetEntityByUUID(parent) : Entity{};
+    if (!up)
+      break;
+    top = up;
+  }
+  return top.HasComponent<RectTransformComponent>();
 }
 
 Entity Scene::CreateUIElement(const std::string &name, Entity parent) {
@@ -1366,7 +1786,8 @@ Entity Scene::CreateUIElement(const std::string &name, Entity parent) {
   if (!parent || !IsUnderCanvas(parent))
     parent = FindOrCreateCanvas();
 
-  EnsureEventSystem();
+  if (!m_IsPrefabScene) // (a prefab gets its input from the scene it's placed in)
+    EnsureEventSystem();
 
   Entity element = CreateEntity(name, parent.GetUUID());
 
@@ -1386,7 +1807,8 @@ Entity Scene::CreateCanvas(const std::string &name, UUID parent) {
   rt.ApplyAnchorPreset(UIAnchorPreset::StretchAll);
   rt.Size = {0.0f, 0.0f};
 
-  EnsureEventSystem(); // like Unity: creating UI makes sure input exists
+  if (!m_IsPrefabScene)
+    EnsureEventSystem(); // like Unity: creating UI makes sure input exists
   return canvas;
 }
 
@@ -1402,6 +1824,15 @@ Entity Scene::CreatePanel(UUID parent) {
 
   panel.AddComponent<PanelComponent>();
   return panel;
+}
+
+Entity Scene::CreateGridLayout(UUID parent) {
+  CE_PROFILE_FUNCTION();
+  Entity grid = CreateUIElement("Grid", GetEntityByUUID(parent));
+  grid.GetComponent<RectTransformComponent>().Size = {460.0f, 320.0f};
+  grid.AddComponent<PanelComponent>().Color = {0.12f, 0.12f, 0.14f, 0.9f};
+  grid.AddComponent<GridLayoutComponent>();
+  return grid;
 }
 
 Entity Scene::CreateButton(UUID parent) {
@@ -1916,7 +2347,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     SliderComponent,
     DropdownComponent,
     CanvasComponent,
-    CanvasGroupComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
 
@@ -1955,7 +2386,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         SliderComponent,
         DropdownComponent,
         CanvasComponent,
-        CanvasGroupComponent,
+        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
         SelectableComponent
         >(cloned, srcEntity, false);
 
@@ -2300,7 +2731,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       SliderComponent,
       DropdownComponent,
       CanvasComponent,
-      CanvasGroupComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity);
   } else {
@@ -2331,7 +2762,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       SliderComponent,
       DropdownComponent,
       CanvasComponent,
-      CanvasGroupComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity, forceUpdate);
   }
@@ -2389,6 +2820,10 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<DropdownComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasComponent>();
   removeIfMissingOnPrefab.template operator()<CanvasGroupComponent>();
+  removeIfMissingOnPrefab.template operator()<GridLayoutComponent>();
+  removeIfMissingOnPrefab.template operator()<AudioSourceComponent>();
+  removeIfMissingOnPrefab.template operator()<AudioListenerComponent>();
+  removeIfMissingOnPrefab.template operator()<AnimatorComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
 }
 
@@ -2674,6 +3109,14 @@ void Scene::OnComponentAdded<CanvasComponent>(Entity entity, CanvasComponent &co
 
 template <>
 void Scene::OnComponentAdded<CanvasGroupComponent>(Entity entity, CanvasGroupComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<GridLayoutComponent>(Entity entity, GridLayoutComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<AudioSourceComponent>(Entity entity, AudioSourceComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<AudioListenerComponent>(Entity entity, AudioListenerComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<AnimatorComponent>(Entity entity, AnimatorComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) { CE_PROFILE_FUNCTION(); }

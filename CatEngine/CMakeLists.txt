@@ -96,6 +96,15 @@ src/CatEngine/Project/Project.cpp
 src/CatEngine/Project/ProjectSerializer.cpp
 src/CatEngine/Scene/Scene.cpp
 src/CatEngine/Scene/SceneManager.cpp
+src/CatEngine/AssetManager/Assets/TextureAtlas/AtlasSlicer.cpp
+src/CatEngine/Audio/AudioEngine.cpp
+src/CatEngine/Audio/MiniAudio.cpp
+src/CatEngine/Animation/AnimationClip.cpp
+src/CatEngine/Animation/AnimatorController.cpp
+src/CatEngine/Editor/Panels/AudioMixerPanel.cpp
+src/CatEngine/Editor/Panels/AnimationPanel.cpp
+src/CatEngine/Editor/Panels/AnimatorPanel.cpp
+src/CatEngine/Editor/EditorLayouts.cpp
 src/CatEngine/Build/GameBuilder.cpp
 src/CatEngine/Scene/SceneSerializer.cpp
 src/CatEngine/Scene/SceneSnapshot.cpp
@@ -438,6 +447,7 @@ src
 ../vendor/nlohmann
 ../vendor/VulkanMemoryAllocator
 ../vendor/cgltf
+../vendor/miniaudio
 )
 
 # ImGui whole, and only here: modules call parts of it the engine itself doesn't, and must use

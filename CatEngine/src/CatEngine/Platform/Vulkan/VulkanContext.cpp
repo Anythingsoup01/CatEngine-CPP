@@ -1260,8 +1260,24 @@ void VulkanContext::RenderToWindow(const std::function<void(VkCommandBuffer)> &r
 }
 
 void VulkanContext::CaptureWindowImage(VulkanImage &image) {
+  // CE_CAPTURE_AT: the frame saved (120), or a list of them ("125,165,205"); CE_CAPTURE_COUNT:
+  // how many in a row from each (1). Several are numbered: <path>.<n>.ppm.
   static const char *s_Path = std::getenv("CE_CAPTURE_FRAME");
-  if (!s_Path || m_Capture.Done || m_Capture.Buffer || m_PresentedFrames < 120)
+  static const std::vector<uint64_t> s_At = [] {
+    std::vector<uint64_t> frames;
+    std::stringstream list(std::getenv("CE_CAPTURE_AT") ? std::getenv("CE_CAPTURE_AT") : "120");
+    for (std::string item; std::getline(list, item, ',');)
+      if (!item.empty())
+        frames.push_back(std::stoull(item));
+    return frames.empty() ? std::vector<uint64_t>{120} : frames;
+  }();
+  static const int s_Count = std::getenv("CE_CAPTURE_COUNT") ? std::max(1, std::atoi(std::getenv("CE_CAPTURE_COUNT"))) : 1;
+  if (!s_Path || m_Capture.Done || m_Capture.Buffer)
+    return;
+  bool due = false; // (in one of the runs asked for)
+  for (uint64_t at : s_At)
+    due |= m_PresentedFrames >= at && m_PresentedFrames < at + (uint64_t)s_Count;
+  if (!due)
     return;
   VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
   info.size = (VkDeviceSize)image.Extent.width * image.Extent.height * 4;
@@ -1288,16 +1304,28 @@ void VulkanContext::WriteCapture() {
   vmaGetAllocationInfo(m_Allocator, m_Capture.Allocation, &info);
   const uint8_t *px = (const uint8_t *)info.pMappedData;
   const bool bgra = m_SwapchainFormat == VK_FORMAT_B8G8R8A8_UNORM || m_SwapchainFormat == VK_FORMAT_B8G8R8A8_SRGB;
-  std::ofstream out(std::getenv("CE_CAPTURE_FRAME"), std::ios::binary);
+  static const int s_Count = std::getenv("CE_CAPTURE_COUNT") ? std::max(1, std::atoi(std::getenv("CE_CAPTURE_COUNT"))) : 1;
+  static const size_t s_Runs = [] {
+    size_t runs = 1;
+    for (const char *at = std::getenv("CE_CAPTURE_AT"); at && *at; ++at)
+      runs += *at == ',';
+    return runs;
+  }();
+  std::string path = std::getenv("CE_CAPTURE_FRAME");
+  if (s_Count > 1 || s_Runs > 1)
+    path += "." + std::to_string(m_Capture.Taken) + ".ppm";
+  std::ofstream out(path, std::ios::binary);
   out << "P6\n" << m_Capture.Extent.width << " " << m_Capture.Extent.height << "\n255\n";
   for (size_t i = 0, n = (size_t)m_Capture.Extent.width * m_Capture.Extent.height; i < n; ++i, px += 4) {
     const char rgb[3] = {(char)(bgra ? px[2] : px[0]), (char)px[1], (char)(bgra ? px[0] : px[2])};
     out.write(rgb, 3);
   }
-  CE_API_INFO("Captured the window to {}", std::getenv("CE_CAPTURE_FRAME"));
+  CE_API_INFO("Captured the window to {}", path);
   vmaDestroyBuffer(m_Allocator, m_Capture.Buffer, m_Capture.Allocation);
+  const int taken = m_Capture.Taken + 1;
   m_Capture = {};
-  m_Capture.Done = true;
+  m_Capture.Taken = taken;
+  m_Capture.Done = taken >= s_Count * (int)s_Runs;
 }
 
 void VulkanContext::PresentNow(const glm::vec4 &clearColor, const std::function<void(VkCommandBuffer)> &record) {

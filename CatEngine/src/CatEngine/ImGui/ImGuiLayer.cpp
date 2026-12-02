@@ -101,6 +101,12 @@ void ImGuiLayer::Begin() {
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
   else
     io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+  // A saved layout asked for: loaded between frames, the only time ImGui takes it (its docking
+  // is rebuilt from it as the frame starts).
+  if (s_PendingIni) {
+    ImGui::LoadIniSettingsFromMemory(s_PendingIni->c_str(), s_PendingIni->size());
+    s_PendingIni.reset();
+  }
   ImGui_ImplGlfw_NewFrame();
   ImGuiBackend::NewFrame();
   ImGui::NewFrame();

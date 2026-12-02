@@ -60,6 +60,10 @@ void IconManager::Init() {
   AddIcon("Resources/Icons/AssetLock-Locked.png");
   AddIcon("Resources/Icons/AssetVisibility-Visible.png");
   AddIcon("Resources/Icons/AssetVisibility-Invisible.png");
+  // The Asset Browser: image files, and source files.
+  for (const char *icon : {"Resources/Icons/ImageFormatIcon.png", "Resources/Icons/ScriptFileIcon.png"})
+    if (std::filesystem::exists(icon))
+      AddIcon(icon);
   // Scene view: a camera's billboard.
   if (std::filesystem::exists("Resources/Icons/CameraIcon.png"))
     AddIcon("Resources/Icons/CameraIcon.png");

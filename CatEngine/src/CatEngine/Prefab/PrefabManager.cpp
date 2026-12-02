@@ -9,6 +9,12 @@
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "CatEngine/Scene/SceneSnapshot.h"
+
+#include <yaml-cpp/yaml.h>
+
+#include <map>
+#include <sstream>
 
 namespace CatEngine {
 
@@ -67,6 +73,10 @@ using PrefabComponents = ComponentGroup<
     RectTransformComponent,
     CanvasComponent,
     CanvasGroupComponent,
+    GridLayoutComponent,
+    AudioSourceComponent,
+    AudioListenerComponent,
+    AnimatorComponent,
     PanelComponent,
     TextComponent,
     SliderComponent,
@@ -310,61 +320,110 @@ void PrefabManager::ApplyOverridesToPrefab(const AssetHandle &prefabID, Entity r
   }
 }
 
+// What differs between an instance entity and its prefab: worked out by comparing the two (each
+// serialized as the scene file has it), not from edit flags. Edits that set no flag (dragging in
+// the viewport, renaming, adding or removing a component, a script's field) were applied by
+// "Apply All" but never listed.
 void PrefabManager::GetDirtyComponents(Entity entity, std::unordered_map<UUID, std::vector<std::string>> *changeMap) {
   CE_PROFILE_FUNCTION();
   if (!entity)
     return;
 
   std::vector<std::string> outDirty;
+  const Entity source = FindPrefabCounterpart(entity);
+  if (!source) {
+    outDirty.push_back("Added Object");
+  } else {
+    try {
+      const YAML::Node mine = YAML::Load(SceneSnapshot::Capture(entity));
+      const YAML::Node theirs = YAML::Load(SceneSnapshot::Capture(source));
+      const bool isRoot = entity.HasComponent<PrefabLinkComponent>();
+      // Not overrides: who it is and where it hangs (IDs, links), the instance root's own place
+      // and name ("X (Prefab)").
+      auto ignored = [&](const std::string &key) {
+        return key == "Entity" || key == "RelationshipComponent" || key == "PrefabLinkComponent" ||
+               key == "IDComponent" ||
+               (isRoot && (key == "TransformComponent" || key == "RectTransformComponent" || key == "NameComponent"));
+      };
+      // Active and locked as set on it: not as inherited from where it hangs (Active, Locked,
+      // Hierarchy*: those follow the parents).
+      auto ownState = [](const YAML::Node &node) {
+        return node["SelfActive"].as<bool>(true) * 2 + node["SelfLocked"].as<bool>(false);
+      };
+      // A script's field values are only written once they've been read in (drawn, edited); with
+      // none on one side, only whether the script is there can be compared.
+      auto scriptFieldsKnown = [](const YAML::Node &script) { return script["Fields"] && script["Fields"].size() > 0; };
+      // A component as text, without its bookkeeping (edit and prefab flags).
+      auto text = [](const YAML::Node &node) {
+        YAML::Emitter out;
+        out << node;
+        std::stringstream in(out.c_str());
+        std::string kept, line;
+        while (std::getline(in, line))
+          if (line.find("PrefabDirty:") == std::string::npos && line.find("EditDirty:") == std::string::npos &&
+              line.find("PrefabAdded:") == std::string::npos && line.find("RuntimeDirty:") == std::string::npos &&
+              line.find("DeletedComponents") == std::string::npos)
+            kept += line + "\n";
+        return kept;
+      };
+      // "SpriteRendererComponent" -> "Sprite Renderer"
+      auto label = [](std::string key) {
+        if (key.size() > 9 && key.ends_with("Component"))
+          key.resize(key.size() - 9);
+        std::string spaced;
+        for (size_t i = 0; i < key.size(); ++i) {
+          if (i > 0 && std::isupper((unsigned char)key[i]) && std::islower((unsigned char)key[i - 1]))
+            spaced += ' ';
+          spaced += key[i];
+        }
+        return spaced;
+      };
+      auto scripts = [](const YAML::Node &container) {
+        std::map<std::string, YAML::Node> byClass;
+        if (container && container.IsSequence())
+          for (const auto &entry : container)
+            if (auto sc = entry["ScriptComponent"])
+              byClass[sc["ClassName"].as<std::string>("")] = sc;
+        return byClass;
+      };
 
-  AddIfDirty<TransformComponent>(entity, outDirty, "Transform");
-  AddIfDirty<RectTransformComponent>(entity, outDirty, "Rect Transform");
-  AddIfDirty<CanvasComponent>(entity, outDirty, "Canvas");
-  AddIfDirty<CanvasGroupComponent>(entity, outDirty, "Canvas Group");
-  AddIfDirty<PanelComponent>(entity, outDirty, "Panel");
-  AddIfDirty<TextComponent>(entity, outDirty, "Text");
-  AddIfDirty<SliderComponent>(entity, outDirty, "Slider");
-  AddIfDirty<DropdownComponent>(entity, outDirty, "Dropdown");
-  AddIfDirty<ButtonVisualComponent>(entity, outDirty, "Button");
-  AddIfDirty<SelectableComponent>(entity, outDirty, "Selectable");
-  AddIfDirty<EventSystemComponent>(entity, outDirty, "Event Listener");
-  AddIfDirty<SpriteRendererComponent>(entity, outDirty, "Sprite Renderer");
-  AddIfDirty<CircleRendererComponent>(entity, outDirty, "Circle Renderer");
-  AddIfDirty<MeshRendererComponent>(entity, outDirty, "Mesh Renderer");
-  AddIfDirty<DirectionalLightComponent>(entity, outDirty, "Directional Light");
-  AddIfDirty<PointLightComponent>(entity, outDirty, "Point Light");
-  AddIfDirty<SpotLightComponent>(entity, outDirty, "Spot Light");
-  AddIfDirty<CameraComponent>(entity, outDirty, "Camera");
-  AddIfDirty<Rigidbody2DComponent>(entity, outDirty, "Rigidbody 2D");
-  AddIfDirty<BoxCollider2DComponent>(entity, outDirty, "Box Collider 2D");
-  AddIfDirty<CircleCollider2DComponent>(entity, outDirty, "Circle Collider 2D");
-  AddIfDirty<Rigidbody3DComponent>(entity, outDirty, "Rigidbody 3D");
-  AddIfDirty<BoxCollider3DComponent>(entity, outDirty, "Box Collider 3D");
-  AddIfDirty<SphereCollider3DComponent>(entity, outDirty, "Sphere Collider 3D");
-  AddIfDirty<CapsuleCollider3DComponent>(entity, outDirty, "Capsule Collider 3D");
-  AddIfDirty<MeshCollider3DComponent>(entity, outDirty, "Mesh Collider 3D");
-  AddIfDirty<TagComponent>(entity, outDirty, "Tag");
-  AddIfDirty<LayerComponent>(entity, outDirty, "Layer");
-
-  // Scripts report per script, not per container
-  if (entity.HasComponent<ScriptComponentContainer>()) {
-    auto &scc = entity.GetComponent<ScriptComponentContainer>();
-    if (scc.PrefabDirty) {
-      for (auto &sc : scc.Scripts)
-        if (sc.PrefabDirty)
-          outDirty.push_back(sc.ClassName);
+      for (const auto &kv : mine) {
+        const std::string key = kv.first.as<std::string>();
+        if (ignored(key))
+          continue;
+        if (key == "ScriptComponentContainer") {
+          const auto ours = scripts(kv.second), prefabs = scripts(theirs[key]);
+          for (const auto &[name, node] : ours) {
+            auto it = prefabs.find(name);
+            if (it == prefabs.end())
+              outDirty.push_back(name + " (Added)");
+            else if (scriptFieldsKnown(node) && scriptFieldsKnown(it->second) && text(node) != text(it->second))
+              outDirty.push_back(name);
+          }
+          for (const auto &[name, node] : prefabs)
+            if (!ours.contains(name))
+              outDirty.push_back(name + " (Removed)");
+          continue;
+        }
+        if (!theirs[key])
+          outDirty.push_back(label(key) + " (Added)");
+        else if (key == "ObjectStateComponent" ? ownState(kv.second) != ownState(theirs[key]) : text(kv.second) != text(theirs[key]))
+          outDirty.push_back(key == "ObjectStateComponent" ? "Active / Locked" : label(key));
+      }
+      for (const auto &kv : theirs) {
+        const std::string key = kv.first.as<std::string>();
+        if (ignored(key) || mine[key])
+          continue;
+        if (key == "ScriptComponentContainer") {
+          for (const auto &[name, node] : scripts(kv.second))
+            outDirty.push_back(name + " (Removed)");
+          continue;
+        }
+        outDirty.push_back(label(key) + " (Removed)");
+      }
+    } catch (const std::exception &e) {
+      CE_API_WARN("Prefab overrides: couldn't compare '{}': {}", entity.GetName(), e.what());
     }
-  }
-
-  if (entity.HasComponent<ObjectStateComponent>()) {
-    auto &osc = entity.GetComponent<ObjectStateComponent>();
-    if (osc.PrefabDirty)
-      outDirty.push_back("Object State");
-    if (osc.PrefabAdded)
-      outDirty.push_back("New Component");
-
-    for (auto &deletedComponent : osc.DeletedComponents)
-      outDirty.push_back(deletedComponent + " (Deleted)");
   }
 
   changeMap->emplace(entity.GetUUID(), outDirty);

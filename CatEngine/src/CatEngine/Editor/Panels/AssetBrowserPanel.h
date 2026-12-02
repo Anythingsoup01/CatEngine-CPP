@@ -73,6 +73,23 @@ private:
 
   AssetHandle m_SelectionContext = 0;
   std::string m_SelectedPath;      // the highlighted item in the contents (generic path)
+
+  // Several items selected (Ctrl+click toggles, Shift+click takes the range from the last one
+  // clicked); a right-click inside the selection offers what can be done to all of them.
+  struct Entry {
+    std::filesystem::path Path; // the file (an asset's: its asset file)
+    AssetHandle Handle = 0;     // 0: a plain file
+    bool Directory = false;
+  };
+  std::unordered_set<std::string> m_MultiSelected;
+  std::vector<std::string> m_ItemOrder, m_LastItemOrder; // as drawn this frame / the last
+  std::unordered_map<std::string, Entry> m_Items;        // what each key is (this frame's)
+  void NoteItem(const std::string &key, Entry entry);
+  void ClickItem(const std::string &key, bool rightClick);
+  bool IsItemSelected(const std::string &key) const { return m_SelectedPath == key || m_MultiSelected.contains(key); }
+  bool IsInMultiSelection(const std::string &key) const { return m_MultiSelected.size() > 1 && m_MultiSelected.contains(key); }
+  // The context menu for a multi-selection. True if it drew (the single item's isn't).
+  bool DrawBulkMenu(const std::string &key);
   std::string m_RenameRequestPath; // a just-created folder starts in rename mode
   std::string m_SearchFilter;
 
