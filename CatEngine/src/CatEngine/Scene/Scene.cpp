@@ -161,7 +161,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRGrabAnchorComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
     SelectableComponent,
     EventSystemComponent
     >(destEntityWrapper, srcEntityWrapper, false);
@@ -650,6 +650,8 @@ void Scene::ShutdownRuntime() {
 
   if (m_EventSystemActive)
     EventSystem::Get().Reset();
+  if (EventSystem::Get().GetContext() == this)
+    EventSystem::Get().SetContext(nullptr); // (this scene is going: nothing may reach it through it)
 
   m_EventSystemActive = false;
   m_UITints.clear();
@@ -675,6 +677,8 @@ void Scene::OnRuntimeStop() {
 
   if (m_EventSystemActive)
     EventSystem::Get().Reset();
+  if (EventSystem::Get().GetContext() == this)
+    EventSystem::Get().SetContext(nullptr); // (this scene is going: nothing may reach it through it)
 
   m_EventSystemActive = false;
   m_UITints.clear();
@@ -2634,7 +2638,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRGrabAnchorComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
   // Its scripts' field values (the component holds only which scripts: the values are kept by
@@ -2681,7 +2685,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         DropdownComponent,
         InputTextComponent,
         CanvasComponent,
-        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
+        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRGrabAnchorComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
         SelectableComponent
         >(cloned, srcEntity, false);
       if (srcEntity.HasComponent<ScriptComponentContainer>())
@@ -3077,7 +3081,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRGrabAnchorComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity);
   } else {
@@ -3109,7 +3113,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRGrabAnchorComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity, forceUpdate);
   }
@@ -3176,6 +3180,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<AvatarComponent>();
   removeIfMissingOnPrefab.template operator()<XRRigComponent>();
   removeIfMissingOnPrefab.template operator()<XRGrabbableComponent>();
+  removeIfMissingOnPrefab.template operator()<XRGrabAnchorComponent>();
   removeIfMissingOnPrefab.template operator()<XRLocomotionComponent>();
   removeIfMissingOnPrefab.template operator()<XRUIPointerComponent>();
   removeIfMissingOnPrefab.template operator()<XRHandModelComponent>();
@@ -3483,6 +3488,8 @@ template <>
 void Scene::OnComponentAdded<XRRigComponent>(Entity entity, XRRigComponent &component) { CE_PROFILE_FUNCTION(); }
 template <>
 void Scene::OnComponentAdded<XRGrabbableComponent>(Entity entity, XRGrabbableComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRGrabAnchorComponent>(Entity entity, XRGrabAnchorComponent &component) { CE_PROFILE_FUNCTION(); }
 template <>
 void Scene::OnComponentAdded<XRLocomotionComponent>(Entity entity, XRLocomotionComponent &component) { CE_PROFILE_FUNCTION(); }
 template <>

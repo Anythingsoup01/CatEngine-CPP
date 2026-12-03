@@ -81,6 +81,7 @@ using PrefabComponents = ComponentGroup<
     AvatarComponent,
     XRRigComponent,
     XRGrabbableComponent,
+    XRGrabAnchorComponent,
     XRLocomotionComponent,
     XRUIPointerComponent,
     XRHandModelComponent,

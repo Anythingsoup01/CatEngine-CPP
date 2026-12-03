@@ -76,6 +76,9 @@ public:
   bool IsCaretShown() const { return std::fmod(m_Time - m_EditTime, 1.0f) < 0.55f; } // (blinking)
 
   void SetContext(Scene *context) { m_Context = context; }
+  // The scene it's working for (set each frame by the playing scene's update; nullptr once that
+  // scene stops: a pointer to a stopped scene would be to freed memory).
+  Scene *GetContext() const { return m_Context; }
 
   static EventSystem &Get() { static EventSystem s_System; return s_System; }
 
@@ -132,7 +135,7 @@ private:
 
   bool HandlesEvent(Entity e, uint32_t eventBits);
 private:
-  Scene *m_Context;
+  Scene *m_Context = nullptr;
   UIInputFrame m_Frame;
   EventSystemComponent m_Settings; // copy of the active component's settings
   glm::vec2 m_Pointer{0.0f};

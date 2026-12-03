@@ -496,6 +496,7 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"Avatar", DrawAvatarComponent, HasComponentOf<AvatarComponent>},
       {"XRRig", DrawXRRigComponent, HasComponentOf<XRRigComponent>},
       {"XRGrabbable", DrawXRGrabbableComponent, HasComponentOf<XRGrabbableComponent>},
+      {"XRGrabAnchor", DrawXRGrabAnchorComponent, HasComponentOf<XRGrabAnchorComponent>},
       {"XRLocomotion", DrawXRLocomotionComponent, HasComponentOf<XRLocomotionComponent>},
       {"XRUIPointer", DrawXRUIPointerComponent, HasComponentOf<XRUIPointerComponent>},
       {"XRHandModel", DrawXRHandModelComponent, HasComponentOf<XRHandModelComponent>},
@@ -1175,6 +1176,39 @@ bool DrawXRGrabbableComponent(Entity selection) {
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "XR Grabbable");
+}
+
+bool DrawXRGrabAnchorComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRGrabAnchorComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRGrabAnchorComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR Grab Anchor", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Where a hand takes hold of the XR Grabbable this is on (or under): snapped");
+    ImGui::TextDisabled("to the grip, -Z through the fist. A Length makes it a handle along Z.");
+    {
+      int v = (int)component.Strength;
+      if (ImGuiDraw::Combo("Strength", v, {"Strong", "Moderate", "Weak"})) {
+        component.Strength = (XRGripStrength)v;
+        edited = true;
+      }
+    }
+    edited |= ImGuiDraw::Vec1("Length", component.Length, 0.01f, 0.0f, 5.0f);
+    edited |= ImGuiDraw::Vec1("Radius", component.Radius, 0.005f, 0.01f, 1.0f);
+    {
+      int v = component.Hand + 1;
+      if (ImGuiDraw::Combo("Hand", v, {"Either", "Left", "Right"})) {
+        component.Hand = v - 1;
+        edited = true;
+      }
+    }
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR Grab Anchor");
 }
 
 bool DrawXRLocomotionComponent(Entity selection) {

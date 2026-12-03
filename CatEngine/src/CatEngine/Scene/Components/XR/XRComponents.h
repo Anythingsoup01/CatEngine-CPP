@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CatEngine/XR/XRTypes.h"
+
 #include <glm/glm.hpp>
 
 #include <cstdint>
@@ -53,8 +55,24 @@ struct XRRigComponent {
 // Networked: give it a Network Object (Owner authority, Transferable). A player who grabs it takes
 // it from the server and gives it back on letting go (a throw carries on there), so everyone sees
 // it move and it stays where it was left. Something another player holds can't be taken.
+// A place to take hold of the XR Grabbable it's on (on the grabbable's object or under it). A
+// hand reaching for the grabbable takes the nearest anchor in reach and the object snaps into the
+// hand there: the anchor's own axes onto the hand's grip (-Z through the fist, +Y up the back of
+// the thumb, as an OpenXR grip pose). With a Length, the anchor is a handle along its Z axis
+// (centred on it): the hand holds it wherever along it it closed. A second hand on another
+// anchor, or on the same handle a hand's width from the first, holds it two-handed, steering it.
+struct XRGrabAnchorComponent {
+  XRGripStrength Strength = XRGripStrength::Strong;
+  float Length = 0.0f;   // metres along Z (0: a point)
+  float Radius = 0.06f;  // how near the hand must be (to the point, or anywhere along the handle)
+  int32_t Hand = -1;     // only this hand (0 left, 1 right) takes it; -1 either
+
+  bool EditDirty = false;
+  bool PrefabDirty = false;
+};
+
 struct XRGrabbableComponent {
-  float GrabRadius = 0.15f;     // metres from the hand to the object's centre
+  float GrabRadius = 0.15f;     // metres from the hand to the object's centre (with no anchors)
   bool KeepOffset = true;       // held where it was grabbed (off: snapped into the hand)
   float ThrowMultiplier = 1.0f; // on the hand's speed when let go
   bool Haptics = true;
@@ -76,6 +94,11 @@ struct XRGrabbableComponent {
   int32_t HeldBodyType = -1;    // (a physical one's body type before it was picked up)
   glm::vec3 OffsetPosition{0.0f};
   glm::vec4 OffsetRotation{0.0f, 0.0f, 0.0f, 1.0f}; // (a quaternion: x y z w)
+  // Held by anchors: each hand's (by hand, 0 left 1 right; 0 none) and where along it (metres
+  // from its centre, along its Z). SecondHand: the other hand on it too (-1: one hand).
+  uint64_t Anchor[2]{0, 0};
+  float Along[2]{0.0f, 0.0f};
+  int32_t SecondHand = -1;
 };
 
 // Moving around: put it on the XR Rig (it moves the rig).

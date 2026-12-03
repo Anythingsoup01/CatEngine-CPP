@@ -72,6 +72,7 @@ const std::vector<ViewportSizePreset> &SceneViewportPanel::GetSizePresets() {
   CE_PROFILE_FUNCTION();
   static const std::vector<ViewportSizePreset> s_Presets = {
       {"Free Aspect", Kind::Free},
+      {"1:1 Square", Kind::Aspect, 1, 1},
       {"16:9 Landscape", Kind::Aspect, 16, 9},
       {"16:10 Landscape", Kind::Aspect, 16, 10},
       {"21:9 Ultrawide", Kind::Aspect, 21, 9},
@@ -79,8 +80,7 @@ const std::vector<ViewportSizePreset> &SceneViewportPanel::GetSizePresets() {
       {"5:4 Landscape", Kind::Aspect, 5, 4},
       {"9:16 Portrait", Kind::Aspect, 9, 16},
       {"3:4 Portrait", Kind::Aspect, 3, 4},
-      {"3840x2160 (4K UHD)", Kind::Resolution, 3840, 2160},
-      {"2560x1440 (QHD)", Kind::Resolution, 2560, 1440},
+      {"1024x1024 (Square)", Kind::Resolution, 1024, 1024},
       {"1920x1080 (Full HD)", Kind::Resolution, 1920, 1080},
       {"1280x720 (HD)", Kind::Resolution, 1280, 720},
       {"1080x1920 (Full HD Portrait)", Kind::Resolution, 1080, 1920},
@@ -133,6 +133,11 @@ void SceneViewportPanel::DrawSizePresetToolbar() {
         m_SizeMode = (Kind)std::clamp(saved.Mode, 0, 2);
         if (m_SizeMode == Kind::Aspect) m_Ratio = {saved.Width, saved.Height};
         if (m_SizeMode == Kind::Resolution) m_Resolution = {(int)saved.Width, (int)saved.Height};
+      }
+      // A size saved before the cap (4K, QHD) comes back as the square default.
+      if (m_SizeMode == Kind::Resolution && std::max(m_Resolution.x, m_Resolution.y) > kMaxSide) {
+        m_Resolution = {1024, 1024};
+        SaveSizeSettings();
       }
     }
   }
@@ -205,13 +210,13 @@ void SceneViewportPanel::DrawSizePresetToolbar() {
   } else if (m_SizeMode == Kind::Resolution) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(56.0f);
-    edited |= ImGui::DragInt("##ResW", &m_Resolution.x, 1.0f, 16, 8192);
+    edited |= ImGui::DragInt("##ResW", &m_Resolution.x, 1.0f, 16, kMaxSide);
     ImGui::SameLine(0.0f, 4.0f);
     ImGui::TextDisabled("x");
     ImGui::SameLine(0.0f, 4.0f);
     ImGui::SetNextItemWidth(56.0f);
-    edited |= ImGui::DragInt("##ResH", &m_Resolution.y, 1.0f, 16, 8192);
-    m_Resolution = glm::clamp(m_Resolution, glm::ivec2(16), glm::ivec2(8192));
+    edited |= ImGui::DragInt("##ResH", &m_Resolution.y, 1.0f, 16, kMaxSide);
+    m_Resolution = glm::clamp(m_Resolution, glm::ivec2(16), glm::ivec2(kMaxSide));
   }
   if (edited)
     SaveSizeSettings();

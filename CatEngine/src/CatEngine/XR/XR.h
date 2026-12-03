@@ -103,6 +103,9 @@ public:
 
   // ---- Grabbing ----
   static UUID GetHeld(XRHand hand); // the object a hand holds (0: none)
+  // How firmly a held grabbable is held: its anchor's strength (with two hands, the firmer, and
+  // Moderate counts as Strong); Strong if it's held by its centre or not held.
+  static XRGripStrength GetGripStrength(const Entity &grabbable);
 
   // ---- Passthrough (the room behind the game) ----
   static void SetPassthrough(bool on);

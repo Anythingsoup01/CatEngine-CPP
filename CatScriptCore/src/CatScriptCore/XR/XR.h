@@ -32,6 +32,12 @@
 // ---------------------------------------------------------------------------------------------
 
 enum class XRHand : int32_t { Left = 0, Right = 1 };
+// How firmly a hand holds a grabbable by an XR Grab Anchor:
+//   Strong    a made handle: it stays in the hand, put back in it if caught on something
+//   Moderate  a hilt or cross guard: looser one-handed, knocked out of the hand when caught;
+//             with both hands on it, Strong
+//   Weak      a bare blade: loose, and it slips out at half the strain
+enum class XRGripStrength : int32_t { Strong = 0, Moderate = 1, Weak = 2 };
 
 // Buttons; Trigger and Grip count as pressed past a threshold (with a little hysteresis).
 enum class XRButton : int32_t { Primary = 0, Secondary, Menu, ThumbstickClick, Trigger, Grip, Count };
@@ -354,9 +360,39 @@ struct XRGrabbable {
   // Pinned while held: the hand doesn't move it, the script places it (a blade stuck in something,
   // say); a Physical one holds still meanwhile. Letting go unpins it. (API 20)
   Property<bool> pinned() const { return {m_EntityID, XRGrabbable_GetPinned, XRGrabbable_SetPinned}; }
+  // Held in both hands: the second hand on it (only while IsTwoHanded; GetHand is the first). (API 21)
+  bool IsTwoHanded() const { return XRGrabbable_GetSecondHand(m_EntityID) >= 0; }
+  XRHand GetSecondHand() const { return XRGrabbable_GetSecondHand(m_EntityID) == 1 ? XRHand::Right : XRHand::Left; }
+  // The XR Grab Anchor a hand holds it by (0: that hand doesn't, or holds it by its centre). (API 21)
+  uint64_t GetAnchor(XRHand hand) const { return XRGrabbable_GetAnchor(m_EntityID, (int32_t)hand); }
+  // How firmly it's held (see XRGripStrength): Strong when it isn't held. (API 21)
+  XRGripStrength GetGripStrength() const { return (XRGripStrength)XRGrabbable_GetGripStrength(m_EntityID); }
   static constexpr const char *TypeName = "XRGrabbable";
   uint64_t GetEntityID() const { return m_EntityID; }
   template <typename F> void ForEachField(F &&) const {}
+
+private:
+  uint64_t m_EntityID = 0;
+};
+
+// A place to take hold of the XR Grabbable it's on (or under): the object snaps into the hand
+// there, the anchor's -Z through the fist. With a length it's a handle along its Z. (API 21)
+struct XRGrabAnchor {
+  explicit operator bool() const { return m_EntityID != 0; }
+  XRGrabAnchor() = default;
+  XRGrabAnchor(uint64_t entityID) : m_EntityID(entityID) {}
+  Property<int32_t> strength() const { return {m_EntityID, XRGrabAnchor_GetStrength, XRGrabAnchor_SetStrength}; } // XRGripStrength
+  Property<float> length() const { return {m_EntityID, XRGrabAnchor_GetLength, XRGrabAnchor_SetLength}; }         // metres along Z (0: a point)
+  Property<float> radius() const { return {m_EntityID, XRGrabAnchor_GetRadius, XRGrabAnchor_SetRadius}; }         // the reach to it
+  Property<int32_t> hand() const { return {m_EntityID, XRGrabAnchor_GetHand, XRGrabAnchor_SetHand}; }             // -1 either, 0 left, 1 right
+  static constexpr const char *TypeName = "XRGrabAnchor";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  template <typename F> void ForEachField(F &&f) const {
+    f("strength", strength());
+    f("length", length());
+    f("radius", radius());
+    f("hand", hand());
+  }
 
 private:
   uint64_t m_EntityID = 0;

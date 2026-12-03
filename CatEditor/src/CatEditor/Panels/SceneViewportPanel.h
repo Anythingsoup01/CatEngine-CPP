@@ -80,9 +80,12 @@ private:
   std::string m_SettingsKey;
   // Like the Camera component's output shape: a mode plus its own editable values. Presets
   // only fill the values in.
-  ViewportSizePreset::Kind m_SizeMode = ViewportSizePreset::Kind::Free;
-  glm::vec2 m_Ratio{16.0f, 9.0f};       // W:H for Aspect mode
-  glm::ivec2 m_Resolution{1920, 1080};  // pixels for Resolution mode
+  // A preview is a square at a modest size by default (like an eye's view in VR), and it is
+  // never rendered past kMaxSide on a side: a 4K render behind a small panel is all cost.
+  static constexpr int kMaxSide = 2048;
+  ViewportSizePreset::Kind m_SizeMode = ViewportSizePreset::Kind::Resolution;
+  glm::vec2 m_Ratio{1.0f, 1.0f};        // W:H for Aspect mode
+  glm::ivec2 m_Resolution{1024, 1024};  // pixels for Resolution mode
   bool m_PresetRestored = false;
   float m_DisplayScale = 1.0f; // shown size / rendered size
 

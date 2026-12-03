@@ -40,6 +40,7 @@ bool DrawNetworkObjectComponent(Entity selection);
 bool DrawAvatarComponent(Entity selection);
 bool DrawXRRigComponent(Entity selection);
 bool DrawXRGrabbableComponent(Entity selection);
+bool DrawXRGrabAnchorComponent(Entity selection);
 bool DrawXRLocomotionComponent(Entity selection);
 bool DrawXRUIPointerComponent(Entity selection);
 bool DrawXRHandModelComponent(Entity selection);

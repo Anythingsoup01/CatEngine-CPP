@@ -118,6 +118,7 @@ private:
   void DrawColliders3D(Entity e);
   void DrawColliders2D(Entity e, bool always);
   void DrawColliderOverlays();
+  void DrawGrabAnchorOverlays();
   // Cameras (an icon facing the view; the frustum when selected) and lights (where they shine).
   void DrawComponentGizmos();
   glm::vec3 GridPoint(const glm::vec3 &p) const;           // p dropped onto the 2D/3D grid plane

@@ -370,6 +370,17 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     if (s_ClearEditFlags) c.EditDirty = false;
     out << YAML::EndMap;
   }
+  if (entity.HasComponent<XRGrabAnchorComponent>()) {
+    auto &c = entity.GetComponent<XRGrabAnchorComponent>();
+    out << YAML::Key << "XRGrabAnchorComponent" << YAML::BeginMap;
+    out << YAML::Key << "Strength" << YAML::Value << (int32_t)c.Strength;
+    out << YAML::Key << "Length" << YAML::Value << c.Length;
+    out << YAML::Key << "Radius" << YAML::Value << c.Radius;
+    out << YAML::Key << "Hand" << YAML::Value << c.Hand;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
   if (entity.HasComponent<XRLocomotionComponent>()) {
     auto &c = entity.GetComponent<XRLocomotionComponent>();
     out << YAML::Key << "XRLocomotionComponent" << YAML::BeginMap;
@@ -1336,6 +1347,15 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     c.Haptics = node["Haptics"].as<bool>(d.Haptics);
     c.Physical = node["Physical"].as<bool>(d.Physical);
     c.BreakDistance = node["BreakDistance"].as<float>(d.BreakDistance);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRGrabAnchorComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRGrabAnchorComponent>();
+    const XRGrabAnchorComponent d;
+    c.Strength = (XRGripStrength)std::clamp(node["Strength"].as<int32_t>((int32_t)d.Strength), 0, 2);
+    c.Length = node["Length"].as<float>(d.Length);
+    c.Radius = node["Radius"].as<float>(d.Radius);
+    c.Hand = std::clamp(node["Hand"].as<int32_t>(d.Hand), -1, 1);
     c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["XRLocomotionComponent"]) {

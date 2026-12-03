@@ -504,6 +504,7 @@ void EditorLayer::OnOverlayRender() {
   }
 
   DrawColliderOverlays();
+  DrawGrabAnchorOverlays();
   Renderer2D::EndScene();
 }
 void EditorLayer::OnUIOverlay(Entity selectedEntity) {
@@ -2576,6 +2577,66 @@ void EditorLayer::DrawColliderOverlays() {
   each(scene->GetAllComponentsWith<MeshCollider3DComponent>());
   each(scene->GetAllComponentsWith<BoxCollider2DComponent>());
   each(scene->GetAllComponentsWith<CircleCollider2DComponent>());
+}
+
+// XR Grab Anchors drawn: all of the selected grabbable's (or the one above a selected object),
+// coloured by strength: green Strong, yellow Moderate, red Weak. A handle is a line along its Z;
+// its reach a ring at each end (one, at a point); a tick shows the fist's -Z and the back of the
+// hand (+Y), the way the object sits in the hand.
+void EditorLayer::DrawGrabAnchorOverlays() {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> scene = m_CurrentScene ? m_CurrentScene : m_EditorScene;
+  if (!scene)
+    return;
+  auto hierarchy = m_PanelManager->GetPanel<SceneHierarchyPanel>("SceneHierarchyPanel");
+  std::unordered_set<UUID> roots;
+  for (UUID id : hierarchy->GetSelection())
+    for (Entity e = scene->GetEntityByUUID(id); e; e = scene->GetEntityByUUID(e.GetComponent<RelationshipComponent>().Parent))
+      if (e.HasComponent<XRGrabbableComponent>() || e.HasComponent<XRGrabAnchorComponent>()) {
+        // (an anchor's own grabbable, else the anchor itself)
+        Entity root = e;
+        for (Entity up = e; up; up = scene->GetEntityByUUID(up.GetComponent<RelationshipComponent>().Parent))
+          if (up.HasComponent<XRGrabbableComponent>()) {
+            root = up;
+            break;
+          }
+        roots.insert(root.GetUUID());
+        break;
+      }
+  const glm::vec4 colors[3] = {{0.3f, 0.95f, 0.4f, 1.0f}, {1.0f, 0.85f, 0.2f, 1.0f}, {1.0f, 0.3f, 0.25f, 1.0f}};
+  std::function<void(Entity, bool)> draw = [&](Entity e, bool top) {
+    if (!top && e.HasComponent<XRGrabbableComponent>())
+      return; // (another grabbable's anchors are its own)
+    if (e.HasComponent<XRGrabAnchorComponent>()) {
+      const auto &a = e.GetComponent<XRGrabAnchorComponent>();
+      glm::vec3 position, rotation, scale;
+      Math::DecomposeTransform(e.GetWorldTransform(), position, rotation, scale);
+      const glm::quat q(rotation);
+      const glm::vec4 color = colors[std::clamp((int)a.Strength, 0, 2)];
+      const glm::vec3 axis = q * glm::vec3(0, 0, 1), u = q * glm::vec3(1, 0, 0), v = q * glm::vec3(0, 1, 0);
+      const glm::vec3 from = position - axis * (a.Length * 0.5f), to = position + axis * (a.Length * 0.5f);
+      Renderer2D::DrawLine(from, to, color, -1);
+      for (const glm::vec3 &end : {from, to}) {
+        constexpr int kSegments = 24;
+        for (int i = 0; i < kSegments; ++i) {
+          const float a0 = glm::two_pi<float>() * i / kSegments, a1 = glm::two_pi<float>() * (i + 1) / kSegments;
+          Renderer2D::DrawLine(end + (u * std::cos(a0) + v * std::sin(a0)) * a.Radius,
+                               end + (u * std::cos(a1) + v * std::sin(a1)) * a.Radius, color, -1);
+        }
+        if (a.Length <= 0.0f)
+          break;
+      }
+      const float tick = std::max(a.Radius, 0.04f);
+      Renderer2D::DrawLine(position, position - axis * tick * 1.5f, color, -1);           // (through the fist)
+      Renderer2D::DrawLine(position, position + v * tick, glm::vec4(glm::vec3(color), 0.5f), -1); // (the back of the hand)
+    }
+    for (UUID child : e.GetComponent<RelationshipComponent>().Children)
+      if (Entity c = scene->GetEntityByUUID(child))
+        draw(c, false);
+  };
+  for (UUID id : roots)
+    if (Entity root = scene->GetEntityByUUID(id))
+      draw(root, true);
 }
 
 // An object's 2D colliders: `always`, or where Show Collider Bounds is ticked on them.

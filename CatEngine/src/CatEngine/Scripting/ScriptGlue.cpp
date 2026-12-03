@@ -523,6 +523,35 @@ static void XRGrabbable_SetPinned(UUID id, bool *in) {
     g.Pinned = *in && g.HeldBy >= 0; // (only while it's held: letting go unpins it)
   }
 }
+static int32_t XRGrabbable_GetSecondHand(UUID id) {
+  const Entity e = GetEntity(id);
+  return e && e.HasComponent<XRGrabbableComponent>() ? e.GetComponent<XRGrabbableComponent>().SecondHand : -1;
+}
+static uint64_t XRGrabbable_GetAnchor(UUID id, int32_t hand) {
+  const Entity e = GetEntity(id);
+  if (!e || !e.HasComponent<XRGrabbableComponent>() || hand < 0 || hand > 1)
+    return 0;
+  const auto &g = e.GetComponent<XRGrabbableComponent>();
+  return g.HeldBy == hand || g.SecondHand == hand ? g.Anchor[hand] : 0;
+}
+static int32_t XRGrabbable_GetGripStrength(UUID id) { return (int32_t)XR::GetGripStrength(GetEntity(id)); }
+// The XR Grab Anchor's fields.
+#define CE_GRAB_ANCHOR_PROPERTY(Field, Type, Stored, Clamp)                                                                 \
+  static void XRGrabAnchor_Get##Field(UUID id, Type *out) {                                                              \
+    const Entity e = GetEntity(id);                                                                                      \
+    if (e && e.HasComponent<XRGrabAnchorComponent>())                                                                    \
+      *out = (Type)e.GetComponent<XRGrabAnchorComponent>().Field;                                                        \
+  }                                                                                                                      \
+  static void XRGrabAnchor_Set##Field(UUID id, Type *in) {                                                               \
+    const Entity e = GetEntity(id);                                                                                      \
+    if (e && e.HasComponent<XRGrabAnchorComponent>())                                                                    \
+      e.GetComponent<XRGrabAnchorComponent>().Field = (Stored)(Clamp);                                                   \
+  }
+CE_GRAB_ANCHOR_PROPERTY(Strength, int32_t, XRGripStrength, std::clamp(*in, 0, 2))
+CE_GRAB_ANCHOR_PROPERTY(Length, float, float, std::max(*in, 0.0f))
+CE_GRAB_ANCHOR_PROPERTY(Radius, float, float, std::max(*in, 0.001f))
+CE_GRAB_ANCHOR_PROPERTY(Hand, int32_t, int32_t, std::clamp(*in, -1, 1))
+#undef CE_GRAB_ANCHOR_PROPERTY
 static void XRLocomotion_GetMoveSpeed(UUID id, float *out) {
   const Entity e = GetEntity(id);
   if (e && e.HasComponent<XRLocomotionComponent>())
@@ -2087,6 +2116,17 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(XRGrabbable_GetHeldBy);
   CE_ADD_INTERNAL_CALL(XRGrabbable_GetPinned);
   CE_ADD_INTERNAL_CALL(XRGrabbable_SetPinned);
+  CE_ADD_INTERNAL_CALL(XRGrabbable_GetSecondHand);
+  CE_ADD_INTERNAL_CALL(XRGrabbable_GetAnchor);
+  CE_ADD_INTERNAL_CALL(XRGrabbable_GetGripStrength);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_GetStrength);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_SetStrength);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_GetLength);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_SetLength);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_GetRadius);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_SetRadius);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_GetHand);
+  CE_ADD_INTERNAL_CALL(XRGrabAnchor_SetHand);
   CE_ADD_INTERNAL_CALL(XRLocomotion_GetMoveSpeed);
   CE_ADD_INTERNAL_CALL(XRLocomotion_SetMoveSpeed);
   CE_ADD_INTERNAL_CALL(XRAvatar_IsDriving);

@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 20
+ScriptAPI: 21
 BuildPlatformAPI: 4
 
 BuildPlatforms:
@@ -101,6 +101,7 @@ Features:
     - {Id: XR.Simulator, Description: "XR without a headset: keyboard and mouse (or scripts: XRSimulator) stand in for the head, controllers and tracked hands"}
     - {Id: XR.Interaction, Description: "XR components: Grabbable (networked: taken from the server while held), Locomotion (walk, snap/smooth turn, teleport), UI Pointer (lasers and fingertips on world-space UI), Hand Model, Avatar (the player's own full-body avatar)"}
     - {Id: XR.PhysicalGrab, Description: "A Physical XR Grabbable is a real body while held: driven toward the hand by velocity, it collides, bounces off and stops at what it meets, and snaps back past its Break Distance; a script can pin it (a blade stuck in something) (script API 20)"}
+    - {Id: XR.GrabAnchors, Description: "XR Grab Anchors: where a grabbable is taken hold of (points, or handles along which the hand slides to where it closed); it snaps into the hand there. Strong, Moderate and Weak grips (how firmly a physical hold keeps it, and whether it's knocked out of the hand); a second hand on another anchor (or along the same long handle) holds it two-handed; the editor draws a selected grabbable's anchors, coloured by strength (script API 21)"}
     - {Id: XR.HandPoses, Description: "Controller hand poses: the hand model points when the index finger is off the trigger and gives a thumbs-up when the thumb is off the buttons and stick; an avatar's thumb and index fingers follow them, over the network too"}
     - {Id: XR.Passthrough, Description: "Passthrough: Meta's passthrough layer, the runtime's alpha blending, or a chroma key colour for a streamer (ALVR)"}
     - {Id: XR.Anchors, Description: "Places in the room kept between runs (XRAnchors): the headset's spatial anchors where it has them, stage space otherwise"}

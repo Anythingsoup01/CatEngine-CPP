@@ -97,4 +97,13 @@ const char *XRPassthroughModeName(XRPassthroughMode m); // "Off", "Passthrough L
 const char *XRPersistenceName(XRPersistence p);         // "None (seated space)"...
 const char *XRGestureName(XRGesture g);                 // "Thumbs Up"...
 
+// How firmly a hand holds what it has by a grab anchor:
+//   Strong    a made handle (a sword's grip, an axe's haft): it stays in the hand however hard
+//             it's swung or knocked, put back in the hand if it's caught on something.
+//   Moderate  somewhere that can be held but isn't the handle (a hilt, a cross guard): with one
+//             hand it's looser, and it's knocked out of the hand when caught; held with both
+//             hands (the other on any anchor), it counts as Strong.
+//   Weak      not meant to be held (a bare blade): loose, and it slips out at half the strain.
+enum class XRGripStrength : int32_t { Strong = 0, Moderate = 1, Weak = 2 };
+
 } // namespace CatEngine

@@ -271,6 +271,10 @@ void VulkanContext::CreateDevice() {
   vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &query12);
   VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
   v12.timelineSemaphore = have12.timelineSemaphore;
+  // An OpenXR runtime's own shaders on our device (SteamVR's) write the layer and viewport index
+  // from vertex shaders: allowed only with these on.
+  v12.shaderOutputLayer = have12.shaderOutputLayer;
+  v12.shaderOutputViewportIndex = have12.shaderOutputViewportIndex;
   VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
   v13.pNext = &v12;
   v13.dynamicRendering = VK_TRUE;

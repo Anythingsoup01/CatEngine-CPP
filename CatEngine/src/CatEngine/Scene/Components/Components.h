@@ -52,7 +52,7 @@ using AllComponents = ComponentGroup<
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
     ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, InputTextComponent, CanvasComponent, CanvasGroupComponent, GridLayoutComponent,
     EventSystemComponent, SelectableComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
-    XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent>;
+    XRRigComponent, XRGrabbableComponent, XRGrabAnchorComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent>;
 
 template <typename T> const char *ComponentToString() { return "NULL"; }
 
@@ -98,6 +98,7 @@ template <> const char *ComponentToString<NetworkObjectComponent>();
 template <> const char *ComponentToString<AvatarComponent>();
 template <> const char *ComponentToString<XRRigComponent>();
 template <> const char *ComponentToString<XRGrabbableComponent>();
+template <> const char *ComponentToString<XRGrabAnchorComponent>();
 template <> const char *ComponentToString<XRLocomotionComponent>();
 template <> const char *ComponentToString<XRUIPointerComponent>();
 template <> const char *ComponentToString<XRHandModelComponent>();

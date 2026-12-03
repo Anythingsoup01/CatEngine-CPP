@@ -34,4 +34,5 @@
 //      queries); the MeshRenderer component (active, mesh, materials); Avatar::GetTracking;
 //      InputText::password() (shown as *s); XRLocomotion::moveSpeed()
 //  20: XRGrabbable::pinned() (held, placed by the script); the XR Grabbable's Physical hold
-#define CE_SCRIPT_API_VERSION 20
+//  21: XR Grab Anchors (XRGrabAnchor, XRGripStrength); XRGrabbable two-handed, GetAnchor, GetGripStrength
+#define CE_SCRIPT_API_VERSION 21

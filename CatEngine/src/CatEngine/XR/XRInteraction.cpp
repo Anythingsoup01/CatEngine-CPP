@@ -96,6 +96,11 @@ void SetHeldBodyType(Entity e, Rigidbody3DComponent::BodyType type, const glm::v
 void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
   HandState &hand = Get().Hands[g.HeldBy];
   hand.Holding = 0;
+  if (g.SecondHand >= 0 && Get().Hands[g.SecondHand].Holding == e.GetUUID())
+    Get().Hands[g.SecondHand].Holding = 0;
+  g.SecondHand = -1;
+  g.Anchor[0] = g.Anchor[1] = 0;
+  g.Along[0] = g.Along[1] = 0.0f;
   if (g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>()) {
     // (back to the body it was: thrown if it moves on its own, else where it's put next)
     const auto type = (Rigidbody3DComponent::BodyType)g.HeldBodyType;
@@ -115,18 +120,27 @@ void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
 // A physical one, pushed after the hand: moving at what closes the gap by the next physics step,
 // so it's stopped by (and bounces off) what's in the way; put back in the hand past its break
 // distance.
-void FollowPhysically(Scene &scene, Entity e, XRGrabbableComponent &g, const glm::vec3 &target, const glm::quat &targetRotation,
-                      float dt) {
+// How firmly a hand holds by a grip (a physical hold's pull toward the hand), and what being
+// caught past the break distance does: Strong puts it back in the hand; the others lose it (a
+// Weak grip at half the distance). False: it slipped out of the hand.
+float Firmness(XRGripStrength s) { return s == XRGripStrength::Strong ? 1.0f : s == XRGripStrength::Moderate ? 0.6f : 0.3f; }
+
+bool FollowPhysically(Scene &scene, Entity e, XRGrabbableComponent &g, const glm::vec3 &target, const glm::quat &targetRotation,
+                      float dt, XRGripStrength grip) {
   glm::vec3 p;
   glm::quat q;
   WorldPose(e, p, q);
-  if (glm::distance(p, target) > g.BreakDistance) {
+  const float strain = glm::distance(p, target);
+  if (grip != XRGripStrength::Strong && strain > g.BreakDistance * (grip == XRGripStrength::Weak ? 0.5f : 1.0f))
+    return false;
+  if (strain > g.BreakDistance) {
     SetWorldPose(e, target, targetRotation);
     Physics::Get().SetVelocity(e, glm::vec3(0.0f), glm::vec3(0.0f));
-    return;
+    return true;
   }
+  const float firm = Firmness(grip);
   const float step = std::max(dt, scene.GetFixedTimeStep());
-  glm::vec3 linear = (target - p) / step;
+  glm::vec3 linear = (target - p) / step * firm;
   if (const float speed = glm::length(linear); speed > 30.0f)
     linear *= 30.0f / speed;
   glm::quat turn = glm::normalize(targetRotation * glm::inverse(q));
@@ -136,8 +150,194 @@ void FollowPhysically(Scene &scene, Entity e, XRGrabbableComponent &g, const glm
   const glm::vec3 axis(turn.x, turn.y, turn.z);
   glm::vec3 angular(0.0f);
   if (glm::length(axis) > 1e-6f)
-    angular = glm::normalize(axis) * std::min(angle / step, 60.0f);
+    angular = glm::normalize(axis) * std::min(angle / step * firm, 60.0f);
   Physics::Get().SetVelocity(e, linear, angular);
+  return true;
+}
+
+// ---- Grab anchors ----
+
+// The anchors a grabbable is held by: on it and under it (not those of a grabbable further down).
+void CollectAnchors(Entity e, Entity root, std::vector<Entity> &out) {
+  if (e != root && e.HasComponent<XRGrabbableComponent>())
+    return;
+  if (e.HasComponent<XRGrabAnchorComponent>() && Active(e))
+    out.push_back(e);
+  for (UUID child : e.GetComponent<RelationshipComponent>().Children)
+    if (Entity c = e.GetScene()->GetEntityByUUID(child))
+      CollectAnchors(c, root, out);
+}
+
+// An anchor's pose in its grabbable's space (`along` metres along its handle).
+void AnchorInObject(Entity object, Entity anchor, float along, glm::vec3 &position, glm::quat &rotation) {
+  glm::vec3 op, ap;
+  glm::quat oq, aq;
+  WorldPose(object, op, oq);
+  WorldPose(anchor, ap, aq);
+  const glm::quat inverse = glm::inverse(oq);
+  rotation = glm::normalize(inverse * aq);
+  position = inverse * (ap + aq * glm::vec3(0.0f, 0.0f, along) - op);
+}
+
+// The hold that puts an anchor (at `along`) on the hand's grip: the object's pose from the grip.
+void SnapOffset(Entity object, Entity anchor, float along, glm::vec3 &offsetPosition, glm::quat &offsetRotation) {
+  glm::vec3 p;
+  glm::quat q;
+  AnchorInObject(object, anchor, along, p, q);
+  offsetRotation = glm::inverse(q);
+  offsetPosition = -(offsetRotation * p);
+}
+
+// The turn taking unit vector `from` onto unit vector `to`.
+glm::quat RotationBetween(const glm::vec3 &from, const glm::vec3 &to) {
+  const float c = glm::dot(from, to);
+  if (c < -0.9999f) {
+    glm::vec3 axis = glm::cross(glm::vec3(1, 0, 0), from);
+    if (glm::length(axis) < 1e-3f)
+      axis = glm::cross(glm::vec3(0, 1, 0), from);
+    return glm::angleAxis(glm::pi<float>(), glm::normalize(axis));
+  }
+  const glm::vec3 axis = glm::cross(from, to);
+  return glm::normalize(glm::quat(1.0f + c, axis.x, axis.y, axis.z));
+}
+
+struct Reach {
+  Entity Object, Anchor; // (no Anchor: by the object's centre, it has none)
+  float Along = 0.0f;
+  float Distance = 1e9f;
+};
+
+// Where hand `h` at `at` can take hold of a grabbable: its nearest anchor in reach (one free for
+// this hand), or with none, its centre within the Grab Radius. `held`: the anchor the other hand
+// has (a handle can take both hands, a hand's width apart: `heldAlong` is where it holds it).
+constexpr float kHandWidth = 0.1f;
+bool ReachFor(Entity e, const XRGrabbableComponent &g, int h, const glm::vec3 &at, UUID held, float heldAlong, Reach &out) {
+  std::vector<Entity> anchors;
+  CollectAnchors(e, e, anchors);
+  if (anchors.empty()) {
+    glm::vec3 p;
+    glm::quat q;
+    WorldPose(e, p, q);
+    const float d = glm::distance(at, p);
+    if (d > g.GrabRadius)
+      return false;
+    out = Reach{e, {}, 0.0f, d};
+    return true;
+  }
+  bool found = false;
+  for (Entity a : anchors) {
+    const auto &anchor = a.GetComponent<XRGrabAnchorComponent>();
+    if (anchor.Hand >= 0 && anchor.Hand != h)
+      continue;
+    if (a.GetUUID() == held && anchor.Length < kHandWidth * 2.0f)
+      continue;
+    glm::vec3 p;
+    glm::quat q;
+    WorldPose(a, p, q);
+    float along = 0.0f;
+    if (anchor.Length > 0.0f) {
+      const glm::vec3 axis = q * glm::vec3(0, 0, 1);
+      along = std::clamp(glm::dot(at - p, axis), -anchor.Length * 0.5f, anchor.Length * 0.5f);
+      if (a.GetUUID() == held && std::abs(along - heldAlong) < kHandWidth) // (beside the other hand)
+        along = std::clamp(heldAlong + (along < heldAlong ? -kHandWidth : kHandWidth), -anchor.Length * 0.5f, anchor.Length * 0.5f);
+      if (a.GetUUID() == held && std::abs(along - heldAlong) < kHandWidth * 0.99f)
+        continue; // (no room on it beside the other hand)
+      p += axis * along;
+    }
+    const float d = glm::distance(at, p);
+    if (d <= anchor.Radius && d < out.Distance) {
+      out = Reach{e, a, along, d};
+      found = true;
+    }
+  }
+  return found;
+}
+
+XRGripStrength StrengthOf(Scene &scene, UUID anchor) {
+  if (!anchor)
+    return XRGripStrength::Strong; // (held by its centre: as it's made to be)
+  Entity a = scene.GetEntityByUUID(anchor);
+  return a && a.HasComponent<XRGrabAnchorComponent>() ? a.GetComponent<XRGrabAnchorComponent>().Strength : XRGripStrength::Weak;
+}
+}
+
+XRGripStrength XR::GetGripStrength(const Entity &grabbable) {
+  if (!grabbable || !grabbable.HasComponent<XRGrabbableComponent>())
+    return XRGripStrength::Strong;
+  Entity e = grabbable;
+  Scene &scene = *e.GetScene();
+  const auto &g = e.GetComponent<XRGrabbableComponent>();
+  if (g.HeldBy < 0)
+    return XRGripStrength::Strong;
+  XRGripStrength s = StrengthOf(scene, g.Anchor[g.HeldBy]);
+  if (g.SecondHand >= 0) {
+    // Two hands: the firmer of the two holds, and a Moderate grip is enough with both on it.
+    s = std::min(s, StrengthOf(scene, g.Anchor[g.SecondHand]));
+    if (s == XRGripStrength::Moderate)
+      s = XRGripStrength::Strong;
+  }
+  return s;
+}
+
+namespace {
+
+// Takes hold with hand `h` of what it reached: one free in its hand, or as the second hand on one
+// the other hand holds by an anchor.
+void TakeHold(Entity e, XRGrabbableComponent &g, int h, const Reach &r, const XRPose &grip) {
+  HandState &hand = Get().Hands[h];
+  hand.Holding = e.GetUUID();
+  g.Anchor[h] = r.Anchor ? (uint64_t)r.Anchor.GetUUID() : 0;
+  g.Along[h] = r.Along;
+  if (g.Haptics)
+    XR::Vibrate((XRHand)h, 0.5f, 0.05f);
+  if (g.HeldBy >= 0) { // (the second hand)
+    g.SecondHand = h;
+    return;
+  }
+  g.HeldBy = h;
+  // (taken from the server for as long as it's held; one of our own stays ours)
+  if (Networked(e) && !(Network::IsClient() && Network::GetOwner(e.GetUUID()) == Network::GetLocalClientID()))
+    g.Taken = Network::RequestOwnership(e.GetUUID());
+  glm::vec3 me;
+  glm::quat myRotation;
+  WorldPose(e, me, myRotation);
+  glm::quat offset(1, 0, 0, 0);
+  g.OffsetPosition = glm::vec3(0.0f);
+  if (r.Anchor)
+    SnapOffset(e, r.Anchor, r.Along, g.OffsetPosition, offset);
+  else if (g.KeepOffset) {
+    offset = glm::inverse(grip.Rotation) * myRotation;
+    g.OffsetPosition = glm::inverse(grip.Rotation) * (me - grip.Position);
+  }
+  g.OffsetRotation = {offset.x, offset.y, offset.z, offset.w};
+  g.Pinned = false;
+  if (g.Physical && e.HasComponent<Rigidbody3DComponent>()) {
+    g.HeldBodyType = (int32_t)e.GetComponent<Rigidbody3DComponent>().Type;
+    SetHeldBodyType(e, Rigidbody3DComponent::BodyType::Dynamic);
+  }
+}
+
+// The second hand lets go: the first keeps it.
+void LetGoSecond(XRGrabbableComponent &g) {
+  Get().Hands[g.SecondHand].Holding = 0;
+  g.Anchor[g.SecondHand] = 0;
+  g.Along[g.SecondHand] = 0.0f;
+  g.SecondHand = -1;
+}
+
+// The first hand lets go of one held in both: the second hand carries on with it, as the first.
+void HandOver(Scene &scene, Entity e, XRGrabbableComponent &g) {
+  const int first = g.HeldBy, second = g.SecondHand;
+  Get().Hands[first].Holding = 0;
+  g.Anchor[first] = 0;
+  g.Along[first] = 0.0f;
+  g.HeldBy = second;
+  g.SecondHand = -1;
+  glm::quat offset(1, 0, 0, 0);
+  g.OffsetPosition = glm::vec3(0.0f);
+  if (Entity a = scene.GetEntityByUUID(g.Anchor[second]))
+    SnapOffset(e, a, g.Along[second], g.OffsetPosition, offset);
+  g.OffsetRotation = {offset.x, offset.y, offset.z, offset.w};
 }
 
 void UpdateGrabbables(Scene &scene, float dt) {
@@ -145,77 +345,65 @@ void UpdateGrabbables(Scene &scene, float dt) {
   for (auto id : scene.GetAllComponentsWith<XRGrabbableComponent>())
     if (Entity e{id, &scene}; Active(e))
       all.push_back(e);
+  if (!XR::IsActive()) {
+    for (Entity e : all)
+      if (auto &g = e.GetComponent<XRGrabbableComponent>(); g.HeldBy >= 0)
+        ReleaseGrab(e, g);
+    return;
+  }
+
+  // A free hand squeezing takes hold of the nearest thing in reach: an anchor of something, a
+  // free one's centre (with no anchors), or a second anchor of what the other hand holds.
+  for (int h = 0; h < 2; ++h) {
+    HandState &hand = Get().Hands[h];
+    if (hand.Holding || !XR::WasPressed((XRHand)h, XRButton::Grip))
+      continue;
+    const XRPose grip = XR::ToWorld(hand.Grip);
+    if (!grip.Valid)
+      continue;
+    Reach best;
+    for (Entity e : all) {
+      const auto &g = e.GetComponent<XRGrabbableComponent>();
+      const bool ours = g.HeldBy >= 0;
+      if (ours && (g.SecondHand >= 0 || !g.Anchor[g.HeldBy]))
+        continue; // (two hands on it already; or held by its centre: one hand's)
+      // (Someone else has it.)
+      if (!ours && Networked(e) && Network::GetOwner(e.GetUUID()) != Network::kServer && !IsOwner(e.GetUUID()))
+        continue;
+      Reach r;
+      r.Distance = best.Distance;
+      if (ReachFor(e, g, h, grip.Position, ours ? (UUID)g.Anchor[g.HeldBy] : UUID(0), ours ? g.Along[g.HeldBy] : 0.0f, r) &&
+          (!ours || r.Anchor))
+        best = r;
+    }
+    if (best.Object)
+      TakeHold(best.Object, best.Object.GetComponent<XRGrabbableComponent>(), h, best, grip);
+  }
+
   for (Entity e : all) {
     auto &g = e.GetComponent<XRGrabbableComponent>();
-    if (!XR::IsActive()) {
-      if (g.HeldBy >= 0)
-        ReleaseGrab(e, g);
+    if (g.HeldBy < 0)
       continue;
-    }
-    glm::vec3 me;
-    glm::quat myRotation;
-    WorldPose(e, me, myRotation);
-
-    if (g.HeldBy < 0) {
-      for (int h = 0; h < 2; ++h) {
-        HandState &hand = Get().Hands[h];
-        if (hand.Holding || !XR::WasPressed((XRHand)h, XRButton::Grip))
-          continue;
-        // (Someone else has it.)
-        if (Networked(e) && Network::GetOwner(e.GetUUID()) != Network::kServer && !IsOwner(e.GetUUID()))
-          continue;
-        const XRPose grip = XR::ToWorld(hand.Grip);
-        if (!grip.Valid)
-          continue;
-        const float distance = glm::distance(grip.Position, me);
-        if (distance > g.GrabRadius)
-          continue;
-        // The nearest grabbable to this hand takes it.
-        bool nearest = true;
-        for (Entity other : all) {
-          if (other == e)
-            continue;
-          const auto &og = other.GetComponent<XRGrabbableComponent>();
-          glm::vec3 op;
-          glm::quat oq;
-          WorldPose(other, op, oq);
-          const float d = glm::distance(grip.Position, op);
-          if (og.HeldBy < 0 && d < distance && d <= og.GrabRadius)
-            nearest = false;
-        }
-        if (!nearest)
-          continue;
-        g.HeldBy = h;
-        hand.Holding = e.GetUUID();
-        // (taken from the server for as long as it's held; one of our own stays ours)
-        if (Networked(e) && !(Network::IsClient() && Network::GetOwner(e.GetUUID()) == Network::GetLocalClientID()))
-          g.Taken = Network::RequestOwnership(e.GetUUID());
-        const glm::quat offset = g.KeepOffset ? glm::inverse(grip.Rotation) * myRotation : glm::quat(1, 0, 0, 0);
-        g.OffsetRotation = {offset.x, offset.y, offset.z, offset.w};
-        g.OffsetPosition = g.KeepOffset ? glm::inverse(grip.Rotation) * (me - grip.Position) : glm::vec3(0.0f);
-        g.Pinned = false;
-        if (g.Physical && e.HasComponent<Rigidbody3DComponent>()) {
-          g.HeldBodyType = (int32_t)e.GetComponent<Rigidbody3DComponent>().Type;
-          SetHeldBodyType(e, Rigidbody3DComponent::BodyType::Dynamic);
-        }
-        if (g.Haptics)
-          XR::Vibrate((XRHand)h, 0.5f, 0.05f);
-        break;
-      }
-      continue;
-    }
-
     HandState &hand = Get().Hands[g.HeldBy];
     if (g.Taken && !Network::IsClient())
       g.Taken = false; // (the connection went: nothing to give back)
+    if (g.SecondHand >= 0 && (!XR::IsButtonDown((XRHand)g.SecondHand, XRButton::Grip) ||
+                              Get().Hands[g.SecondHand].Holding != e.GetUUID()))
+      LetGoSecond(g);
     if (!XR::IsButtonDown((XRHand)g.HeldBy, XRButton::Grip) || hand.Holding != e.GetUUID()) {
-      ReleaseGrab(e, g);
+      if (g.SecondHand >= 0 && hand.Holding == e.GetUUID())
+        HandOver(scene, e, g);
+      else
+        ReleaseGrab(e, g);
       continue;
     }
     if (g.Taken && !Network::HasAuthority(e.GetUUID())) {
       // The server gave it to someone else first: let go of it.
       g.Taken = false;
+      if (g.SecondHand >= 0)
+        LetGoSecond(g);
       hand.Holding = 0;
+      g.Anchor[g.HeldBy] = 0;
       g.HeldBy = -1;
       if (g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>())
         SetHeldBodyType(e, (Rigidbody3DComponent::BodyType)g.HeldBodyType);
@@ -233,10 +421,31 @@ void UpdateGrabbables(Scene &scene, float dt) {
     if (!grip.Valid)
       continue;
     const glm::quat offset(g.OffsetRotation.w, g.OffsetRotation.x, g.OffsetRotation.y, g.OffsetRotation.z);
-    const glm::vec3 target = grip.Position + grip.Rotation * g.OffsetPosition;
-    const glm::quat targetRotation = grip.Rotation * offset;
+    glm::vec3 target = grip.Position + grip.Rotation * g.OffsetPosition;
+    glm::quat targetRotation = grip.Rotation * offset;
+    // Two hands: turned so the second hand's anchor comes to that hand, about the first's.
+    if (g.SecondHand >= 0) {
+      const XRPose other = XR::ToWorld(Get().Hands[g.SecondHand].Grip);
+      Entity firstAnchor = scene.GetEntityByUUID(g.Anchor[g.HeldBy]), secondAnchor = scene.GetEntityByUUID(g.Anchor[g.SecondHand]);
+      if (other.Valid && firstAnchor && secondAnchor) {
+        glm::vec3 a, b;
+        glm::quat qa, qb;
+        AnchorInObject(e, firstAnchor, g.Along[g.HeldBy], a, qa);
+        AnchorInObject(e, secondAnchor, g.Along[g.SecondHand], b, qb);
+        const glm::vec3 from = targetRotation * (b - a), to = other.Position - grip.Position;
+        if (glm::length(from) > 1e-3f && glm::length(to) > 1e-3f) {
+          targetRotation = glm::normalize(RotationBetween(glm::normalize(from), glm::normalize(to)) * targetRotation);
+          target = grip.Position - targetRotation * a;
+        }
+      }
+    }
     if (physical) {
-      FollowPhysically(scene, e, g, target, targetRotation, dt);
+      if (!FollowPhysically(scene, e, g, target, targetRotation, dt, XR::GetGripStrength(e))) {
+        // Caught, and the grip wasn't enough: knocked out of the hand.
+        if (g.Haptics)
+          XR::Vibrate((XRHand)g.HeldBy, 0.9f, 0.12f);
+        ReleaseGrab(e, g);
+      }
       continue;
     }
     SetWorldPose(e, target, targetRotation);
@@ -467,6 +676,8 @@ bool UpdateTouch(Scene &scene, XRUIPointerComponent &p) {
     return false;
   }
   EventSystem &events = EventSystem::Get();
+  if (events.GetContext() != &scene)
+    return false; // (its UI isn't this scene's yet: the first frame of play)
   struct Candidate {
     bool Hit = false;
     float Depth = 0.0f; // the fingertip's distance in front of the surface (past it: < 0)
@@ -532,6 +743,8 @@ void UpdateUIPointer(Scene &scene, XRUIPointerComponent &p) {
     return;
 
   EventSystem &events = EventSystem::Get();
+  if (events.GetContext() != &scene)
+    return; // (its UI isn't this scene's yet: the first frame of play)
   const glm::vec3 origin = aim.Position;
   const glm::vec3 direction = aim.Rotation * glm::vec3(0.0f, 0.0f, -1.0f);
   const bool pressed = XR::IsButtonDown(hand, XRButton::Trigger);

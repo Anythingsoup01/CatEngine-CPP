@@ -360,6 +360,7 @@ void DrawDebugComponents(Entity entity, const Ref<Scene> &context) {
       else if (k == "Avatar") DebugGeneric<AvatarComponent>(entity);
       else if (k == "XRRig") DebugGeneric<XRRigComponent>(entity);
       else if (k == "XRGrabbable") DebugGeneric<XRGrabbableComponent>(entity);
+      else if (k == "XRGrabAnchor") DebugGeneric<XRGrabAnchorComponent>(entity);
       else if (k == "XRLocomotion") DebugGeneric<XRLocomotionComponent>(entity);
       else if (k == "XRUIPointer") DebugGeneric<XRUIPointerComponent>(entity);
       else if (k == "XRHandModel") DebugGeneric<XRHandModelComponent>(entity);
