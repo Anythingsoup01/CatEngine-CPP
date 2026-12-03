@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 19
+ScriptAPI: 20
 BuildPlatformAPI: 4
 
 BuildPlatforms:
@@ -96,10 +96,12 @@ Features:
     - {Id: Network.Stats, Description: "A network stats overlay: mode, ping, bandwidth, packet loss and each client's (--net-stats, Network::SetStatsOverlay; a headless server logs it); script API 15"}
 
   XR:
-    - {Id: XR.OpenXR, Description: "Virtual reality built in (OpenXR: SteamVR, Monado, WiVRn, Quest): the XR Rig component runs the headset (Vulkan), finds it by itself and picks it up again when it comes back; script API 18"}
+    - {Id: XR.OpenXR, Description: "Virtual reality built in (OpenXR: SteamVR, Monado, WiVRn, Quest): the XR Rig component runs the headset (Vulkan), finds it by itself (searching on a thread, so the game doesn't stall) and picks it up again when it comes back; script API 18"}
     - {Id: XR.Input, Description: "Controllers (buttons, triggers, grips, thumbsticks, touch, haptics) and tracked hands (joints, finger curls, pinches, gestures); rebindable (Tools > XR Interaction Binds)"}
     - {Id: XR.Simulator, Description: "XR without a headset: keyboard and mouse (or scripts: XRSimulator) stand in for the head, controllers and tracked hands"}
     - {Id: XR.Interaction, Description: "XR components: Grabbable (networked: taken from the server while held), Locomotion (walk, snap/smooth turn, teleport), UI Pointer (lasers and fingertips on world-space UI), Hand Model, Avatar (the player's own full-body avatar)"}
+    - {Id: XR.PhysicalGrab, Description: "A Physical XR Grabbable is a real body while held: driven toward the hand by velocity, it collides, bounces off and stops at what it meets, and snaps back past its Break Distance; a script can pin it (a blade stuck in something) (script API 20)"}
+    - {Id: XR.HandPoses, Description: "Controller hand poses: the hand model points when the index finger is off the trigger and gives a thumbs-up when the thumb is off the buttons and stick; an avatar's thumb and index fingers follow them, over the network too"}
     - {Id: XR.Passthrough, Description: "Passthrough: Meta's passthrough layer, the runtime's alpha blending, or a chroma key colour for a streamer (ALVR)"}
     - {Id: XR.Anchors, Description: "Places in the room kept between runs (XRAnchors): the headset's spatial anchors where it has them, stage space otherwise"}
   Input:

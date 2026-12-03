@@ -25,6 +25,8 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
+#include <chrono>
+#include <future>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -172,6 +174,20 @@ struct SessionData {
 };
 
 SessionData *s_XR = nullptr; // (the instance outlives sessions: it stays while the rig waits for a headset)
+
+// Looking for the runtime and a headset. Starting a runtime (SteamVR's server, say) or asking it
+// for a headset can take seconds, so on a desktop it's done on a thread of its own while the game
+// goes on; nothing else touches the instance meanwhile (there's no session yet). Android's loader
+// needs the app's Java thread, and a Quest always has its headset: done in place there.
+struct SearchResult {
+  bool Instance = false, Headset = false;
+};
+std::future<SearchResult> s_Search;
+#if defined(__ANDROID__)
+constexpr bool kSearchOnAThread = false;
+#else
+constexpr bool kSearchOnAThread = true;
+#endif
 Status s_Status = Status::Idle;
 enum class SessionResult { Created, NoHeadset, Refused };
 
@@ -757,6 +773,9 @@ void DestroySession() {
 }
 
 void DestroyAll() {
+  if (s_Search.valid())
+    s_Search.wait(); // (a search still running finishes first: it uses the instance)
+  s_Search = {};
   if (s_XR) {
     DestroySession();
     if (s_XR->Instance)
@@ -868,10 +887,12 @@ SessionResult CreateSession(const XRRigComponent &rig) {
   State &st = Get();
   VulkanContext &vk = VulkanContext::Get();
 
-  XrSystemGetInfo systemInfo{XR_TYPE_SYSTEM_GET_INFO};
-  systemInfo.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-  if (XR_FAILED(xrGetSystem(s.Instance, &systemInfo, &s.System)))
-    return SessionResult::NoHeadset; // (no headset yet: asked again later)
+  if (s.System == XR_NULL_SYSTEM_ID) { // (the search found none, or none was made)
+    XrSystemGetInfo systemInfo{XR_TYPE_SYSTEM_GET_INFO};
+    systemInfo.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
+    if (XR_FAILED(xrGetSystem(s.Instance, &systemInfo, &s.System)))
+      return SessionResult::NoHeadset; // (no headset yet: asked again later)
+  }
   XrSystemHandTrackingPropertiesEXT handProps{XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT};
   XrSystemPassthroughPropertiesFB passthroughProps{XR_TYPE_SYSTEM_PASSTHROUGH_PROPERTIES_FB};
   XrSystemSpatialEntityPropertiesFB anchorProps{XR_TYPE_SYSTEM_SPATIAL_ENTITY_PROPERTIES_FB};
@@ -1057,7 +1078,27 @@ SessionResult CreateSession(const XRRigComponent &rig) {
 }
 
 } // namespace
-// Looks for the runtime and a headset (called every couple of seconds while there's no session).
+namespace {
+// The runtime (made once) and a headset on it, if there is one now.
+SearchResult Search() {
+  SearchResult found;
+  SessionData &s = *s_XR;
+  found.Instance = s.Instance || CreateInstance();
+  if (!found.Instance)
+    return found;
+  XrSystemGetInfo systemInfo{XR_TYPE_SYSTEM_GET_INFO};
+  systemInfo.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
+  found.Headset = XR_SUCCEEDED(xrGetSystem(s.Instance, &systemInfo, &s.System));
+  if (!found.Headset)
+    s.System = XR_NULL_SYSTEM_ID;
+  return found;
+}
+} // namespace
+
+bool IsSearching() { return s_Search.valid(); }
+
+// Looks for the runtime and a headset (called every couple of seconds while there's no session;
+// while a search runs on its thread, each call sees whether it's done).
 void Connect(const XRRigComponent &rig) {
   if (RenderAPI::Get() != RenderAPI::API::Vulkan) {
     if (s_Status != Status::NoRuntime)
@@ -1067,12 +1108,30 @@ void Connect(const XRRigComponent &rig) {
   }
   if (!s_XR)
     s_XR = new SessionData();
-  if (!s_XR->Instance && !CreateInstance()) {
+  SearchResult found;
+  if (kSearchOnAThread) {
+    if (!s_Search.valid()) {
+      s_Search = std::async(std::launch::async, Search);
+      return;
+    }
+    if (s_Search.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+      return; // (still looking)
+    found = s_Search.get();
+  } else {
+    found = Search();
+  }
+  if (!found.Instance) {
     if (s_Status != Status::NoRuntime)
       CE_CLI_WARN("XR: the OpenXR runtime (SteamVR, Monado, WiVRn...) didn't start, or there's none: playing "
                        "without a headset. (SteamVR: is the headset connected? Settings > XR > Runtime Log "
                        "shows its own log.)");
     s_Status = Status::NoRuntime;
+    return;
+  }
+  if (!found.Headset) {
+    if (s_Status != Status::NoHeadset)
+      CE_CLI_INFO("XR: waiting for a headset on {} (it's picked up when it's on).", Get().RuntimeName);
+    s_Status = Status::NoHeadset;
     return;
   }
   const SessionResult result = CreateSession(rig);

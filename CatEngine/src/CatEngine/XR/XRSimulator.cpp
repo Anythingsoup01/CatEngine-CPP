@@ -19,6 +19,8 @@
 //   arrow keys                           the right thumbstick (turning, teleport up)
 //   1 / 2                                the right controller's primary / secondary button
 //   Tab                                  menu
+//   P / T                                the right index off the trigger (pointing) / thumb off
+//                                        the stick (thumbs up with the grip); Shift: the left's
 //   H                                    tracked hands instead of controllers: the left mouse
 //                                        button pinches (Shift: the left hand), G / F make a fist
 // Scripts (and tests) can drive it too (XRSimulator in the script core): anything they set wins
@@ -84,7 +86,15 @@ void Simulate(const XRRigComponent &rig, bool headsetConnecting) {
     }
     Threshold(hand.Buttons[(int)XRButton::Trigger], hand.Trigger);
     Threshold(hand.Buttons[(int)XRButton::Grip], hand.Squeeze);
-    hand.Touches = {};
+    // Fingers resting on the controller, unless P lifts the index off the trigger (pointing) or
+    // T the thumb off the stick (Shift: the left hand's).
+    if (o.Active) {
+      hand.Touches = o.Touches[h];
+    } else {
+      hand.Touches = {};
+      hand.Touches[(int)XRTouch::Trigger] = !(Input::IsKeyPressed(KeyCode::P) && rightHand != shift);
+      hand.Touches[(int)XRTouch::Thumbstick] = !(Input::IsKeyPressed(KeyCode::T) && rightHand != shift);
+    }
 
     // Simulated tracked hands (H, or a script's): joints from finger curls, as a real hand's. The
     // trigger's button pinches and the grip's makes a fist, so pointing at UI and grabbing work the

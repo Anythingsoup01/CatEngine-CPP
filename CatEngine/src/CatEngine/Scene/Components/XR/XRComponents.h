@@ -58,6 +58,11 @@ struct XRGrabbableComponent {
   bool KeepOffset = true;       // held where it was grabbed (off: snapped into the hand)
   float ThrowMultiplier = 1.0f; // on the hand's speed when let go
   bool Haptics = true;
+  // Physical: held, it's pushed after the hand (its Rigidbody 3D made dynamic while it's held), so
+  // it collides: stopped by walls, knocked aside by other things, bouncing off what it hits. Past
+  // BreakDistance from the hand (caught on something) it's put back in the hand.
+  bool Physical = false;
+  float BreakDistance = 0.6f;
 
   bool EditDirty = false;
   bool PrefabDirty = false;
@@ -65,6 +70,10 @@ struct XRGrabbableComponent {
   // While playing (not saved)
   int32_t HeldBy = -1;          // the hand holding it (0 left, 1 right)
   bool Taken = false;           // (ownership asked of the server)
+  // Pinned by a script: still held, but the hand doesn't move it (the script places it: a blade
+  // stuck in something, say); a physical one holds still (kinematic) meanwhile.
+  bool Pinned = false;
+  int32_t HeldBodyType = -1;    // (a physical one's body type before it was picked up)
   glm::vec3 OffsetPosition{0.0f};
   glm::vec4 OffsetRotation{0.0f, 0.0f, 0.0f, 1.0f}; // (a quaternion: x y z w)
 };
@@ -157,8 +166,12 @@ struct XRAvatarComponent {
   int32_t OwnHeadRenderLayer = 31;          // render layer (1..31) for your own head: the rig's camera skips it
   bool HideRigHands = true;                 // the rig's hands and hand models out of sight
   glm::vec3 HeadOffset{0.0f, -0.1f, 0.09f}; // the head bone from the eyes, in the head's space (+Z behind)
-  glm::vec3 HandOffset{0.0f, 0.0f, 0.05f};  // the hand bone (the wrist) from where the hand holds
-  glm::vec3 HandRotation{0.0f};             // degrees, the right hand's turn (the left mirrors it)
+  // The hand bone (the wrist) from where the hand holds, in the hand's turned space below (+Z
+  // toward the wrist), and the right hand's turn in degrees (the left mirrors it). A controller's
+  // grip runs through the fist, and the avatar's hand is made with its fingers along -Z: turned
+  // -90 about X, the fingers run across the grip and close around it.
+  glm::vec3 HandOffset{0.0f, 0.0f, 0.08f};
+  glm::vec3 HandRotation{-90.0f, 0.0f, 0.0f};
 
   bool EditDirty = false;
   bool PrefabDirty = false;

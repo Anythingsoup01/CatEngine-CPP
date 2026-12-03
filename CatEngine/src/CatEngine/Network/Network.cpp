@@ -578,6 +578,9 @@ void WriteTracking(Writer &w, const AvatarTracking &t) {
   w.U32(PackRotation(t.RightRotation));
   w.U8((uint8_t)std::lround(glm::clamp(t.LeftGrip, 0.0f, 1.0f) * 255.0f));
   w.U8((uint8_t)std::lround(glm::clamp(t.RightGrip, 0.0f, 1.0f) * 255.0f));
+  // (thumb and index: 255 for "as the grip")
+  for (float v : {t.LeftThumb, t.LeftIndex, t.RightThumb, t.RightIndex})
+    w.U8(v < 0.0f ? (uint8_t)255 : (uint8_t)std::lround(glm::clamp(v, 0.0f, 1.0f) * 254.0f));
 }
 
 AvatarTracking ReadTracking(Reader &r) {
@@ -597,6 +600,10 @@ AvatarTracking ReadTracking(Reader &r) {
   t.RightRotation = UnpackRotation(r.U32());
   t.LeftGrip = (float)r.U8() / 255.0f;
   t.RightGrip = (float)r.U8() / 255.0f;
+  for (float *v : {&t.LeftThumb, &t.LeftIndex, &t.RightThumb, &t.RightIndex}) {
+    const uint8_t b = r.U8();
+    *v = b == 255 ? -1.0f : (float)b / 254.0f;
+  }
   return t;
 }
 
@@ -689,6 +696,11 @@ void ClientPlaceAvatars() {
       t.RightRotation = glm::slerp(a.RightRotation, b.RightRotation, f);
       t.LeftGrip = glm::mix(a.LeftGrip, b.LeftGrip, f);
       t.RightGrip = glm::mix(a.RightGrip, b.RightGrip, f);
+      auto finger = [&](float x, float y) { return x < 0.0f || y < 0.0f ? (f < 0.5f ? x : y) : glm::mix(x, y, f); };
+      t.LeftThumb = finger(a.LeftThumb, b.LeftThumb);
+      t.LeftIndex = finger(a.LeftIndex, b.LeftIndex);
+      t.RightThumb = finger(a.RightThumb, b.RightThumb);
+      t.RightIndex = finger(a.RightIndex, b.RightIndex);
     }
     auto &avatar = e.GetComponent<AvatarComponent>();
     avatar.Tracking = t;

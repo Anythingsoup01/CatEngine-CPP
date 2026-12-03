@@ -351,6 +351,9 @@ struct XRGrabbable {
   bool IsHeld() const { return XRGrabbable_GetHeldBy(m_EntityID) >= 0; }
   // The hand holding it (only while IsHeld).
   XRHand GetHand() const { return XRGrabbable_GetHeldBy(m_EntityID) == 1 ? XRHand::Right : XRHand::Left; }
+  // Pinned while held: the hand doesn't move it, the script places it (a blade stuck in something,
+  // say); a Physical one holds still meanwhile. Letting go unpins it. (API 20)
+  Property<bool> pinned() const { return {m_EntityID, XRGrabbable_GetPinned, XRGrabbable_SetPinned}; }
   static constexpr const char *TypeName = "XRGrabbable";
   uint64_t GetEntityID() const { return m_EntityID; }
   template <typename F> void ForEachField(F &&) const {}

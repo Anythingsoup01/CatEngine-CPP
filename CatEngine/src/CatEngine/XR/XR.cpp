@@ -358,9 +358,12 @@ void XR::Update(Scene &scene, float dt) {
   Session::Poll();
   const bool connected = Session::HasSession();
   if (!connected && settings.Simulator != XRSimulatorMode::Always && (s_Run.Retry -= dt) <= 0.0f) {
-    const auto status = Session::GetStatus();
-    s_Run.Retry = status == Session::Status::NoRuntime || status == Session::Status::Refused ? 10.0f : 2.0f;
     Session::Connect(settings);
+    // (a search under way: asked again shortly; else looked for again in a while)
+    const auto status = Session::GetStatus();
+    s_Run.Retry = Session::IsSearching() ? 0.1f
+                  : status == Session::Status::NoRuntime || status == Session::Status::Refused ? 10.0f
+                                                                                               : 2.0f;
   }
 
   bool shouldRender = false;

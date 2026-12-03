@@ -511,6 +511,18 @@ static int32_t XRGrabbable_GetHeldBy(UUID id) {
   const Entity e = GetEntity(id);
   return e && e.HasComponent<XRGrabbableComponent>() ? e.GetComponent<XRGrabbableComponent>().HeldBy : -1;
 }
+static void XRGrabbable_GetPinned(UUID id, bool *out) {
+  const Entity e = GetEntity(id);
+  if (e && e.HasComponent<XRGrabbableComponent>())
+    *out = e.GetComponent<XRGrabbableComponent>().Pinned;
+}
+static void XRGrabbable_SetPinned(UUID id, bool *in) {
+  const Entity e = GetEntity(id);
+  if (e && e.HasComponent<XRGrabbableComponent>()) {
+    auto &g = e.GetComponent<XRGrabbableComponent>();
+    g.Pinned = *in && g.HeldBy >= 0; // (only while it's held: letting go unpins it)
+  }
+}
 static void XRLocomotion_GetMoveSpeed(UUID id, float *out) {
   const Entity e = GetEntity(id);
   if (e && e.HasComponent<XRLocomotionComponent>())
@@ -2073,6 +2085,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(XRSimulator_SetHandTracking);
   CE_ADD_INTERNAL_CALL(XRSimulator_Release);
   CE_ADD_INTERNAL_CALL(XRGrabbable_GetHeldBy);
+  CE_ADD_INTERNAL_CALL(XRGrabbable_GetPinned);
+  CE_ADD_INTERNAL_CALL(XRGrabbable_SetPinned);
   CE_ADD_INTERNAL_CALL(XRLocomotion_GetMoveSpeed);
   CE_ADD_INTERNAL_CALL(XRLocomotion_SetMoveSpeed);
   CE_ADD_INTERNAL_CALL(XRAvatar_IsDriving);

@@ -1166,6 +1166,11 @@ bool DrawXRGrabbableComponent(Entity selection) {
     edited |= ImGuiDraw::CheckBox("Keep Offset", component.KeepOffset);
     edited |= ImGuiDraw::Vec1("Throw Multiplier", component.ThrowMultiplier, 0.05f, 0.0f, 10.0f);
     edited |= ImGuiDraw::CheckBox("Haptics", component.Haptics);
+    edited |= ImGuiDraw::CheckBox("Physical", component.Physical);
+    if (component.Physical) {
+      ImGui::TextDisabled("Pushed after the hand: it collides while held (needs a Rigidbody 3D).");
+      edited |= ImGuiDraw::Vec1("Break Distance", component.BreakDistance, 0.01f, 0.05f, 5.0f);
+    }
     ImGui::Spacing();
     ImGui::TreePop();
   }

@@ -15,6 +15,12 @@
 namespace CatEngine {
 
 namespace {
+// A hand's finger curls (thumb, index, the rest) from its tracking: the thumb and index as given,
+// or as the grip when not.
+glm::vec3 Curls(float grip, float thumb, float index) { return {thumb < 0.0f ? grip : thumb, index < 0.0f ? grip : index, grip}; }
+} // namespace
+
+namespace {
 
 constexpr glm::vec3 kUp{0, 1, 0};
 constexpr glm::vec3 kForward{0, 0, -1};
@@ -219,6 +225,11 @@ bool AvatarRig::Build(Entity avatar, const AvatarComponent &component) {
       if (!e || !isFinger(e))
         continue;
       Finger finger;
+      std::string name = e.GetName().substr(prefix.size());
+      std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return (char)std::tolower(ch); });
+      finger.Kind = name.find("thumb") != std::string::npos   ? FingerKind::Thumb
+                    : name.find("index") != std::string::npos ? FingerKind::Index
+                                                              : FingerKind::Other;
       for (int depth = 0; e && depth < 8; ++depth) {
         finger.Segments.push_back(restOf(e));
         Entity next;
@@ -321,10 +332,10 @@ void AvatarRig::Solve(Entity avatar, const AvatarComponent &c, float dt) {
   // Arms.
   if (Has(AvatarBone::LeftUpperArm))
     SolveArm(scene, -1, chest + chestTurn * (B(AvatarBone::LeftUpperArm).RestPosition - chestB.RestPosition), chestTurn,
-             t.LeftPosition, t.LeftRotation, t.LeftGrip, toWorld, root);
+             t.LeftPosition, t.LeftRotation, Curls(t.LeftGrip, t.LeftThumb, t.LeftIndex), toWorld, root);
   if (Has(AvatarBone::RightUpperArm))
     SolveArm(scene, 1, chest + chestTurn * (B(AvatarBone::RightUpperArm).RestPosition - chestB.RestPosition), chestTurn,
-             t.RightPosition, t.RightRotation, t.RightGrip, toWorld, root);
+             t.RightPosition, t.RightRotation, Curls(t.RightGrip, t.RightThumb, t.RightIndex), toWorld, root);
 
   // Legs.
   if (Has(AvatarBone::LeftUpperLeg))
@@ -336,7 +347,7 @@ void AvatarRig::Solve(Entity avatar, const AvatarComponent &c, float dt) {
 }
 
 void AvatarRig::SolveArm(Scene &scene, int side, const glm::vec3 &shoulder, const glm::quat &chest, const glm::vec3 &target,
-                         const glm::quat &targetRotation, float grip, const glm::mat4 &toWorld, UUID root) {
+                         const glm::quat &targetRotation, const glm::vec3 &curls, const glm::mat4 &toWorld, UUID root) {
   const int i = side < 0 ? 0 : 1;
   const Bone &upper = B(side < 0 ? AvatarBone::LeftUpperArm : AvatarBone::RightUpperArm);
   const Bone &lower = B(side < 0 ? AvatarBone::LeftLowerArm : AvatarBone::RightLowerArm);
@@ -356,18 +367,19 @@ void AvatarRig::SolveArm(Scene &scene, int side, const glm::vec3 &shoulder, cons
           FrameRotation(hand.RestPosition - lower.RestPosition, nRest, reach - elbow, n) * lower.RestRotation);
   const glm::quat handRotation = glm::normalize(targetRotation * m_HandOffset[i] * hand.RestRotation);
   SetPose(scene, hand.ID, root, reach, handRotation);
-  CurlFingers(scene, side, reach, handRotation, grip, toWorld, root);
+  CurlFingers(scene, side, reach, handRotation, curls, toWorld, root);
 }
 
-void AvatarRig::CurlFingers(Scene &scene, int side, const glm::vec3 &handPosition, const glm::quat &handRotation, float grip,
+void AvatarRig::CurlFingers(Scene &scene, int side, const glm::vec3 &handPosition, const glm::quat &handRotation, const glm::vec3 &curls,
                             const glm::mat4 &toWorld, UUID root) {
   const int i = side < 0 ? 0 : 1;
   const Bone &hand = B(side < 0 ? AvatarBone::LeftHand : AvatarBone::RightHand);
   const glm::quat handTurn = handRotation * glm::conjugate(hand.RestRotation); // as made -> now
   const glm::vec3 palm = Mirror(m_PalmDirection, side);
-  const float maxCurl = std::clamp(grip, 0.0f, 1.0f) * m_MaxCurl;
   constexpr int kSteps = 6;
   for (const Finger &finger : m_Fingers[i]) {
+    const float curl = finger.Kind == FingerKind::Thumb ? curls.x : finger.Kind == FingerKind::Index ? curls.y : curls.z;
+    const float maxCurl = std::clamp(curl, 0.0f, 1.0f) * m_MaxCurl;
     glm::quat turn = handTurn;
     glm::vec3 joint = handPosition + handTurn * (finger.Segments[0].RestPosition - hand.RestPosition);
     for (size_t k = 0; k < finger.Segments.size(); ++k) {

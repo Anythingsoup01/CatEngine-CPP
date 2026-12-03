@@ -39,7 +39,9 @@ private:
     glm::vec3 RestPosition{0.0f}; // avatar space, as made
     glm::quat RestRotation{1, 0, 0, 0};
   };
+  enum class FingerKind { Other, Thumb, Index };
   struct Finger {
+    FingerKind Kind = FingerKind::Other; // (from its name: "...Thumb...", "...Index...")
     std::vector<Bone> Segments;      // base to tip
     std::vector<glm::vec3> Lengths;  // each segment's span to the next (the tip's: the one before's), as made
   };
@@ -54,10 +56,11 @@ private:
   bool Has(AvatarBone bone) const { return m_Bones[(size_t)bone].ID != 0; }
   const Bone &B(AvatarBone bone) const { return m_Bones[(size_t)bone]; }
   void SolveArm(Scene &scene, int side, const glm::vec3 &shoulder, const glm::quat &chest, const glm::vec3 &target,
-                const glm::quat &targetRotation, float grip, const glm::mat4 &toWorld, UUID root);
+                const glm::quat &targetRotation, const glm::vec3 &curls, const glm::mat4 &toWorld, UUID root);
   void SolveLeg(Scene &scene, int side, const glm::vec3 &hip, const glm::quat &body, const glm::mat4 &toWorld,
                 const glm::mat4 &toAvatar, const glm::vec3 &hips, UUID root, float dt, const AvatarComponent &c);
-  void CurlFingers(Scene &scene, int side, const glm::vec3 &hand, const glm::quat &handRotation, float grip,
+  // curls: the thumb's, the index's and the other fingers' (0 open .. 1 closed).
+  void CurlFingers(Scene &scene, int side, const glm::vec3 &hand, const glm::quat &handRotation, const glm::vec3 &curls,
                    const glm::mat4 &toWorld, UUID root);
 
   std::array<Bone, (size_t)AvatarBone::Count> m_Bones{};

@@ -25,6 +25,9 @@ struct AvatarTracking {
   glm::vec3 HeadPosition{0.0f}, LeftPosition{0.0f}, RightPosition{0.0f};
   glm::quat HeadRotation{1, 0, 0, 0}, LeftRotation{1, 0, 0, 0}, RightRotation{1, 0, 0, 0};
   float LeftGrip = 0.0f, RightGrip = 0.0f; // 0 open .. 1 closed
+  // The thumb and index finger on their own (a point, a thumbs-up): 0 straight .. 1 closed;
+  // below 0, as the grip.
+  float LeftThumb = -1.0f, RightThumb = -1.0f, LeftIndex = -1.0f, RightIndex = -1.0f;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -37,7 +40,8 @@ struct AvatarTracking {
 // (a mesh part on each, say), named as below. It's made facing -Z, standing on its own origin;
 // whatever pose it's made in is the pose it starts from (a T-pose or arms down both work).
 // Fingers are a hand's children whose names start with FingerPrefix, each going on through its
-// first such child (Finger1 > Finger2 > Finger3).
+// first such child (Finger1 > Finger2 > Finger3). One with "Thumb" or "Index" in its name
+// (FingerThumb1, FingerIndex1) follows that finger on its own: pointing, a thumbs-up.
 //
 // Tracking comes from a script (Avatar.SetTracking: an XR rig's head and hands, say). With a
 // Network Object on it, whoever controls the avatar sends its tracking to everyone else, who pose

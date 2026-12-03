@@ -8,25 +8,34 @@
 namespace CatEngine::XRDetail {
 
 namespace {
-constexpr float kGripInFrontOfPalm = 0.03f; // (metres: what's held sits against the palm)
-// The roll from a grip to the palm joint: the back of the hand is the grip's +X on a right hand,
-// -X on a left.
-glm::quat PalmRoll(int h) { return glm::angleAxis(glm::radians(h == 1 ? -90.0f : 90.0f), glm::vec3(0, 0, 1)); }
+// Where the palm joint is from the grip (palm space, metres): what's held sits against the palm
+// (+Y, the back of the hand, is away from it), across the bases of the fingers (+Z, toward the
+// wrist).
+const glm::vec3 kPalmFromGrip(0.0f, 0.03f, 0.03f);
+// The turn from a grip to the palm joint. OpenXR's grip: -Z runs through the fist (the axis the
+// fingers close around), +X is the right hand's back (the left's palm). The palm joint: -Z along
+// the fingers, +Y the back of the hand. So the fingers run across the grip's axis (toward its
+// -Y) and close around it; the fist's axis runs from the little finger to the index.
+glm::quat PalmTurn(int h) {
+  const float s = h == 1 ? 1.0f : -1.0f;
+  // (the palm's axes, as grip-space columns: X, Y, Z)
+  return glm::quat_cast(glm::mat3(glm::vec3(0, 0, s), glm::vec3(s, 0, 0), glm::vec3(0, 1, 0)));
+}
 } // namespace
 
 XRPose GripFromPalm(const XRPose &palm, int h) {
-  const glm::quat q = palm.Rotation * glm::inverse(PalmRoll(h));
-  return MakeXRPose(palm.Position + palm.Rotation * glm::vec3(0.0f, -kGripInFrontOfPalm, 0.0f), q, palm.Valid);
+  const glm::quat q = palm.Rotation * glm::inverse(PalmTurn(h));
+  return MakeXRPose(palm.Position - palm.Rotation * kPalmFromGrip, q, palm.Valid);
 }
 
 XRPose PalmFromGrip(const XRPose &grip, int h) {
-  const glm::quat q = grip.Rotation * PalmRoll(h);
-  return MakeXRPose(grip.Position + q * glm::vec3(0.0f, kGripInFrontOfPalm, 0.0f), q, grip.Valid);
+  const glm::quat q = grip.Rotation * PalmTurn(h);
+  return MakeXRPose(grip.Position + q * kPalmFromGrip, q, grip.Valid);
 }
 
 // OpenXR's conventions: each joint's -Z along its bone toward the fingertip, +Y the back of the hand.
 void SynthesizeJoints(HandState &hand, int h, const XRPose &palm, const std::array<float, 5> &curls, float pinch,
-                      XRFinger pinchFinger) {
+                      XRFinger pinchFinger, float thumbUp) {
   const glm::vec3 p = palm.Position;
   const glm::quat q = palm.Rotation;
   const float sx = h == 1 ? -1.0f : 1.0f; // (the thumb's side: left on a right hand, palm down)
@@ -54,9 +63,12 @@ void SynthesizeJoints(HandState &hand, int h, const XRPose &palm, const std::arr
         at += dir * lengths[f][k];
     }
   }
-  // The thumb: out and forward from the palm's side, curling across it.
-  const float thumb = std::clamp(curls[0], 0.0f, 1.0f);
-  glm::vec3 at(sx * 0.022f, -0.01f, 0.03f), dir = glm::normalize(glm::vec3(sx * 0.75f, -0.2f, -0.65f));
+  // The thumb: out and forward from the palm's side, curling across it; or lifted, straight out
+  // along the fist's axis (a thumbs-up when the fingers are closed).
+  const float up = std::clamp(thumbUp, 0.0f, 1.0f);
+  const float thumb = std::clamp(curls[0], 0.0f, 1.0f) * (1.0f - up);
+  glm::vec3 at(sx * 0.022f, -0.01f, 0.03f);
+  glm::vec3 dir = glm::normalize(glm::mix(glm::vec3(sx * 0.75f, -0.2f, -0.65f), glm::vec3(sx * 0.9f, 0.3f, -0.15f), up));
   const float thumbLengths[3] = {0.035f, 0.032f, 0.025f}, thumbBends[3] = {glm::radians(20.0f), glm::radians(50.0f), glm::radians(70.0f)};
   for (int k = 0; k < 4; ++k) { // metacarpal, proximal, distal, tip
     if (k < 3)
@@ -189,10 +201,16 @@ void UpdateHands(bool modelsWithControllers) {
       }
     } else if (modelsWithControllers && hand.Grip.Valid &&
                (hand.Source == XRInputSource::Controller || hand.Source == XRInputSource::Simulated)) {
-      // The fingers where the buttons say: index on the trigger, the rest on the grip.
+      // The fingers where the controller feels them. The index rests on the trigger (curled as far
+      // as it's pulled) or, off it, points; the others close with the grip. The thumb rests on the
+      // stick or a face button, or, off them, lifts (with the grip closed: a thumbs-up).
       const bool thumbDown = hand.Touches[(int)XRTouch::Thumbstick] || hand.Touches[(int)XRTouch::Primary] ||
-                             hand.Touches[(int)XRTouch::Secondary] || hand.Buttons[(int)XRButton::Primary];
-      SynthesizeJoints(hand, h, PalmFromGrip(hand.Grip, h), {thumbDown ? 0.7f : 0.15f, hand.Trigger, hand.Squeeze, hand.Squeeze, hand.Squeeze});
+                             hand.Touches[(int)XRTouch::Secondary] || hand.Buttons[(int)XRButton::Primary] ||
+                             hand.Buttons[(int)XRButton::Secondary] || hand.Buttons[(int)XRButton::ThumbstickClick];
+      const bool indexOn = hand.Touches[(int)XRTouch::Trigger] || hand.Trigger > 0.05f;
+      const float index = indexOn ? std::max(hand.Trigger, 0.3f * hand.Squeeze + 0.15f) : 0.0f;
+      SynthesizeJoints(hand, h, PalmFromGrip(hand.Grip, h), {thumbDown ? 0.7f : 0.15f, index, hand.Squeeze, hand.Squeeze, hand.Squeeze},
+                       0.0f, XRFinger::Index, thumbDown ? 0.0f : hand.Squeeze);
       ReadFingers(hand);
     } else {
       hand.Gesture = hand.PreviousGesture = XRGesture::None;

@@ -63,6 +63,8 @@ struct Overrides { // the simulator's: values a script or test forces, over the 
   std::array<float, 2> Trigger{}, Squeeze{};
   std::array<glm::vec2, 2> Stick{};
   std::array<std::array<bool, (size_t)XRButton::Count>, 2> Buttons{};
+  // Fingers on the controller (off the trigger: pointing; off the stick and buttons: thumb up).
+  std::array<std::array<bool, (size_t)XRTouch::Count>, 2> Touches{{{true, true, false, false}, {true, true, false, false}}};
 };
 
 // A named place kept between runs (XR::SaveAnchor).
@@ -124,7 +126,7 @@ XRPose PalmFromGrip(const XRPose &grip, int h);
 // A hand's joints made from finger curls (thumb, index, middle, ring, little: 0 straight .. 1
 // curled) around a palm pose: the simulator's tracked hands, and hands posed by controllers.
 void SynthesizeJoints(HandState &hand, int h, const XRPose &palm, const std::array<float, 5> &curls, float pinch = 0.0f,
-                      XRFinger pinchFinger = XRFinger::Index);
+                      XRFinger pinchFinger = XRFinger::Index, float thumbUp = 0.0f);
 // Each hand after its input is read: tracked fingers drive it; a controller can pose a hand model.
 void UpdateHands(bool modelsWithControllers);
 
@@ -138,8 +140,10 @@ bool HasSession();       // a headset's session exists (it may not be running ye
 bool IsRunning();        // frames go to it
 Status GetStatus();
 void ResetStatus();
-// Looks for the runtime and a headset (while there's no session).
+// Looks for the runtime and a headset (while there's no session): on a desktop on a thread of its
+// own, each call seeing whether it's found one.
 void Connect(const XRRigComponent &rig);
+bool IsSearching(); // a search is running (Connect again soon to see what it found)
 // The start of a frame: last frame's images back and shown, events handled (a headset that went
 // away: its session gone). False when the session is gone.
 void Poll();

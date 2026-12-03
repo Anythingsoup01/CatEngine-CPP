@@ -364,6 +364,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "KeepOffset" << YAML::Value << c.KeepOffset;
     out << YAML::Key << "ThrowMultiplier" << YAML::Value << c.ThrowMultiplier;
     out << YAML::Key << "Haptics" << YAML::Value << c.Haptics;
+    out << YAML::Key << "Physical" << YAML::Value << c.Physical;
+    out << YAML::Key << "BreakDistance" << YAML::Value << c.BreakDistance;
     out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
     if (s_ClearEditFlags) c.EditDirty = false;
     out << YAML::EndMap;
@@ -1332,6 +1334,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     c.KeepOffset = node["KeepOffset"].as<bool>(d.KeepOffset);
     c.ThrowMultiplier = node["ThrowMultiplier"].as<float>(d.ThrowMultiplier);
     c.Haptics = node["Haptics"].as<bool>(d.Haptics);
+    c.Physical = node["Physical"].as<bool>(d.Physical);
+    c.BreakDistance = node["BreakDistance"].as<float>(d.BreakDistance);
     c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["XRLocomotionComponent"]) {

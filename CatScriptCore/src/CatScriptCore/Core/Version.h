@@ -33,4 +33,5 @@
 //      Application::GetDataPath; Physics::OverlapCapsule / OverlapSphere / SphereCast (shape
 //      queries); the MeshRenderer component (active, mesh, materials); Avatar::GetTracking;
 //      InputText::password() (shown as *s); XRLocomotion::moveSpeed()
-#define CE_SCRIPT_API_VERSION 19
+//  20: XRGrabbable::pinned() (held, placed by the script); the XR Grabbable's Physical hold
+#define CE_SCRIPT_API_VERSION 20

@@ -84,11 +84,27 @@ bool IsOwner(UUID id) { return Network::GetOwner(id) == Network::GetLocalClientI
 
 // ---- XR Grabbable ----
 
+// A physical grabbable's body as a type (rebuilt, moving as given) while it's held or pinned.
+void SetHeldBodyType(Entity e, Rigidbody3DComponent::BodyType type, const glm::vec3 &velocity = glm::vec3(0.0f)) {
+  auto &rb = e.GetComponent<Rigidbody3DComponent>();
+  if (rb.Type == type)
+    return;
+  rb.Type = type;
+  Physics::Get().RebuildMoving(e, velocity, glm::vec3(0.0f));
+}
+
 void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
   HandState &hand = Get().Hands[g.HeldBy];
   hand.Holding = 0;
-  if (e.HasComponent<Rigidbody3DComponent>())
+  if (g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>()) {
+    // (back to the body it was: thrown if it moves on its own, else where it's put next)
+    const auto type = (Rigidbody3DComponent::BodyType)g.HeldBodyType;
+    SetHeldBodyType(e, type, type == Rigidbody3DComponent::BodyType::Dynamic ? hand.Velocity * g.ThrowMultiplier : glm::vec3(0.0f));
+  } else if (e.HasComponent<Rigidbody3DComponent>()) {
     Physics::Get().SetVelocity(e, hand.Velocity * g.ThrowMultiplier, glm::vec3(0.0f));
+  }
+  g.HeldBodyType = -1;
+  g.Pinned = false;
   g.HeldBy = -1;
   if (g.Taken) {
     g.Taken = false;
@@ -96,7 +112,35 @@ void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
   }
 }
 
-void UpdateGrabbables(Scene &scene) {
+// A physical one, pushed after the hand: moving at what closes the gap by the next physics step,
+// so it's stopped by (and bounces off) what's in the way; put back in the hand past its break
+// distance.
+void FollowPhysically(Scene &scene, Entity e, XRGrabbableComponent &g, const glm::vec3 &target, const glm::quat &targetRotation,
+                      float dt) {
+  glm::vec3 p;
+  glm::quat q;
+  WorldPose(e, p, q);
+  if (glm::distance(p, target) > g.BreakDistance) {
+    SetWorldPose(e, target, targetRotation);
+    Physics::Get().SetVelocity(e, glm::vec3(0.0f), glm::vec3(0.0f));
+    return;
+  }
+  const float step = std::max(dt, scene.GetFixedTimeStep());
+  glm::vec3 linear = (target - p) / step;
+  if (const float speed = glm::length(linear); speed > 30.0f)
+    linear *= 30.0f / speed;
+  glm::quat turn = glm::normalize(targetRotation * glm::inverse(q));
+  if (turn.w < 0.0f)
+    turn = -turn;
+  const float angle = 2.0f * std::acos(std::clamp(turn.w, -1.0f, 1.0f));
+  const glm::vec3 axis(turn.x, turn.y, turn.z);
+  glm::vec3 angular(0.0f);
+  if (glm::length(axis) > 1e-6f)
+    angular = glm::normalize(axis) * std::min(angle / step, 60.0f);
+  Physics::Get().SetVelocity(e, linear, angular);
+}
+
+void UpdateGrabbables(Scene &scene, float dt) {
   std::vector<Entity> all;
   for (auto id : scene.GetAllComponentsWith<XRGrabbableComponent>())
     if (Entity e{id, &scene}; Active(e))
@@ -149,6 +193,11 @@ void UpdateGrabbables(Scene &scene) {
         const glm::quat offset = g.KeepOffset ? glm::inverse(grip.Rotation) * myRotation : glm::quat(1, 0, 0, 0);
         g.OffsetRotation = {offset.x, offset.y, offset.z, offset.w};
         g.OffsetPosition = g.KeepOffset ? glm::inverse(grip.Rotation) * (me - grip.Position) : glm::vec3(0.0f);
+        g.Pinned = false;
+        if (g.Physical && e.HasComponent<Rigidbody3DComponent>()) {
+          g.HeldBodyType = (int32_t)e.GetComponent<Rigidbody3DComponent>().Type;
+          SetHeldBodyType(e, Rigidbody3DComponent::BodyType::Dynamic);
+        }
         if (g.Haptics)
           XR::Vibrate((XRHand)h, 0.5f, 0.05f);
         break;
@@ -168,14 +217,29 @@ void UpdateGrabbables(Scene &scene) {
       g.Taken = false;
       hand.Holding = 0;
       g.HeldBy = -1;
+      if (g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>())
+        SetHeldBodyType(e, (Rigidbody3DComponent::BodyType)g.HeldBodyType);
+      g.HeldBodyType = -1;
+      g.Pinned = false;
       continue;
     }
-    // Held: where the hand puts it.
+    // Held: where the hand puts it (pushed there, if it's physical), unless a script has pinned it.
+    const bool physical = g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>();
+    if (physical)
+      SetHeldBodyType(e, g.Pinned ? Rigidbody3DComponent::BodyType::Kinematic : Rigidbody3DComponent::BodyType::Dynamic);
+    if (g.Pinned)
+      continue;
     const XRPose grip = XR::ToWorld(hand.Grip);
     if (!grip.Valid)
       continue;
     const glm::quat offset(g.OffsetRotation.w, g.OffsetRotation.x, g.OffsetRotation.y, g.OffsetRotation.z);
-    SetWorldPose(e, grip.Position + grip.Rotation * g.OffsetPosition, grip.Rotation * offset);
+    const glm::vec3 target = grip.Position + grip.Rotation * g.OffsetPosition;
+    const glm::quat targetRotation = grip.Rotation * offset;
+    if (physical) {
+      FollowPhysically(scene, e, g, target, targetRotation, dt);
+      continue;
+    }
+    SetWorldPose(e, target, targetRotation);
     if (e.HasComponent<Rigidbody3DComponent>())
       Physics::Get().SetVelocity(e, glm::vec3(0.0f), glm::vec3(0.0f)); // (the hand moves it, not gravity)
   }
@@ -611,6 +675,12 @@ void UpdateAvatar(Scene &scene, Entity e, XRAvatarComponent &a) {
   auto &tracking = e.GetComponent<AvatarComponent>().Tracking;
   tracking.LeftGrip = std::clamp(XR::GetGrip(XRHand::Left), 0.0f, 1.0f);
   tracking.RightGrip = std::clamp(XR::GetGrip(XRHand::Right), 0.0f, 1.0f);
+  // The thumb and index as the hand shows them (pointing, a thumbs-up), when it shows any.
+  auto finger = [](XRHand hand, XRFinger f) { return XR::HasHandJoints(hand) ? std::clamp(XR::GetFingerCurl(hand, f), 0.0f, 1.0f) : -1.0f; };
+  tracking.LeftThumb = finger(XRHand::Left, XRFinger::Thumb);
+  tracking.LeftIndex = finger(XRHand::Left, XRFinger::Index);
+  tracking.RightThumb = finger(XRHand::Right, XRFinger::Thumb);
+  tracking.RightIndex = finger(XRHand::Right, XRFinger::Index);
 }
 
 // ---- XR Hand Model ----
@@ -646,7 +716,7 @@ void XR::UpdateComponents(Scene &scene, float dt) {
       if (Entity e{id, &scene}; Active(e))
         UpdateLocomotion(scene, e, e.GetComponent<XRLocomotionComponent>(), dt);
   }
-  UpdateGrabbables(scene); // (they let go when XR stops)
+  UpdateGrabbables(scene, dt); // (they let go when XR stops)
   if (active) {
     for (auto id : scene.GetAllComponentsWith<XRUIPointerComponent>())
       if (Entity e{id, &scene}; Active(e))

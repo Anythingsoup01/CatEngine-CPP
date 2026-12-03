@@ -200,6 +200,8 @@ public:
   static AssetType GetStaticType() { return AssetType::Scene; }
   virtual AssetType GetType() const override { return GetStaticType(); }
 
+  float GetFixedTimeStep() const { return m_FixedTimeStep; } // seconds per physics step
+
 public:
   struct UIElementInfo {
     bool Valid = false;
