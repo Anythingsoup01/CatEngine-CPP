@@ -43,6 +43,15 @@ struct XRRigComponent {
   // the game's own colours.
   bool ChromaKeyPassthrough = true;
   glm::vec3 ChromaKeyColor{0.0f, 1.0f, 0.0f};
+  // The hands are solid: they stop at colliders (not triggers, not loose dynamic objects) instead
+  // of passing through, and reach no further than ArmLength from the shoulders. Everything that
+  // goes by the hands (grabbing, held things, hand models, scripts) has them where they stopped.
+  bool PhysicalHands = false;
+  float ArmLength = 0.75f;        // a shoulder to the hand's hold (metres)
+  float HandRadius = 0.04f;       // the hand's size, as it meets things (metres)
+  // The interaction layers the hands stop at (Project Settings > Layers): leave out what a held
+  // weapon should go into (creatures, say), so the hand follows it in.
+  uint32_t HandLayers = 0xFFFFFFFFu;
 
   bool EditDirty = false;
   bool PrefabDirty = false;
@@ -99,6 +108,11 @@ struct XRGrabbableComponent {
   uint64_t Anchor[2]{0, 0};
   float Along[2]{0.0f, 0.0f};
   int32_t SecondHand = -1;
+  // A physical one touching nothing goes exactly where the hand has it: where that was last frame
+  // (its velocity is the hand's). Tracking: set since it was picked up.
+  glm::vec3 LastTarget{0.0f};
+  glm::vec4 LastTargetRotation{0.0f, 0.0f, 0.0f, 1.0f}; // (x y z w)
+  bool Tracking = false;
 };
 
 // Moving around: put it on the XR Rig (it moves the rig).
@@ -168,7 +182,7 @@ struct XRUIPointerComponent {
 struct XRHandModelComponent {
   int32_t Hand = -1;               // 0 left, 1 right, -1 from the object's name ("Left" / "Right")
   glm::vec4 Color{0.93f, 0.8f, 0.69f, 1.0f};
-  float Thickness = 0.018f;        // the finger pieces' width (metres)
+  float Thickness = 0.018f;        // the fingers' least width (metres): they're as wide as the knuckles are apart
   float PalmThickness = 0.02f;
 
   bool EditDirty = false;

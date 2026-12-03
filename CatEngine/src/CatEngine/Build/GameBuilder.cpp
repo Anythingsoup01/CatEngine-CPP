@@ -507,6 +507,11 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
   request.Runtime = RuntimeExecutable();
   request.EngineLibrary = EngineLibrary();
   request.ScriptCoreLibrary = request.EngineRoot / "build/CatScriptCore" / (std::string(kLibPrefix) + "CatScriptCore" + kLibSuffix);
+#ifdef CE_SCRIPTCORE_BUILD_DIR
+  // (this engine build's own, where it made one)
+  if (const fs::path own = fs::path(CE_SCRIPTCORE_BUILD_DIR) / (std::string(kLibPrefix) + "CatScriptCore" + kLibSuffix); fs::exists(own))
+    request.ScriptCoreLibrary = own;
+#endif
 #ifdef CE_PHYSICS_BUILD_DIR
   request.PhysicsDirectory = CE_PHYSICS_BUILD_DIR;
 #else

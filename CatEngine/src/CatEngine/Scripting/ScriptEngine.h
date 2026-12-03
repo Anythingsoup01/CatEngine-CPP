@@ -308,6 +308,8 @@ public:
 
   static ScriptEngine &GetMutable() { return *s_Instance; }
   static bool Exists() { return s_Instance != nullptr; } // (tools and tests run without one)
+  // The script core library scripts compile and link against: the one this engine build made.
+  static std::filesystem::path ScriptCoreLibrary();
 
   // A shipped game: scripts already built. Init loads `scripts` (linked against `scriptCore`)
   // as they are, with no compiler, sources or file watcher; `scriptCoreHeaders` is where the

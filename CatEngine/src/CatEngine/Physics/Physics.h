@@ -51,6 +51,8 @@ public:
   // is, moving at `linear` / `angular` (the network handing an object to this peer).
   void RebuildMoving(const Entity &entity, const glm::vec3 &linear, const glm::vec3 &angular);
   bool GetState(const Entity &entity, CatPhysics::BodyState &state) const;
+  // Whether the entity's body is touching another body now (solid contacts; sensors don't count).
+  bool IsTouching(const Entity &entity) const;
 
   // The nearest body along from -> to (the entity it belongs to, the point and normal).
   bool RayCast(CatPhysics::Dimension dimension, const glm::vec3 &from, const glm::vec3 &to, UUID &entity, glm::vec3 &point,
@@ -94,6 +96,7 @@ private:
 private:
   Scene *m_Context = nullptr;
   Space m_2D, m_3D;
+  std::unordered_map<uint64_t, int> m_Touching; // bodies (by entity) and how many they touch
   std::vector<std::function<void()>> m_Commands;
   std::mutex m_CommandsMutex;
 };

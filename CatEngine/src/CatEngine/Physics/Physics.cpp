@@ -132,6 +132,7 @@ void Physics::Start(Scene *context) {
 
 void Physics::Stop() {
   CE_PROFILE_FUNCTION();
+  m_Touching.clear();
   for (Space *space : {&m_2D, &m_3D}) {
     space->Bodies.clear();
     space->Written.clear();
@@ -348,6 +349,7 @@ bool Physics::Describe(const Space &space, Entity entity, CatPhysics::BodyDesc &
 
 void Physics::Build(Space &space, Entity entity, const CatPhysics::BodyState *state) {
   CE_PROFILE_FUNCTION();
+  m_Touching.erase((uint64_t)entity.GetUUID()); // (a new body: its old contacts ended with the old one)
   CatPhysics::BodyDesc desc;
   if (!space.World || !Describe(space, entity, desc))
     return;
@@ -441,10 +443,22 @@ void Physics::Update(Time ts) {
     WriteBack(*space);
     space->World->GetContacts(contacts);
   }
+  for (const CatPhysics::Contact &c : contacts) {
+    if (c.Sensor)
+      continue;
+    for (uint64_t body : {c.A, c.B}) {
+      int &n = m_Touching[body];
+      n = std::max(n + (c.Begin ? 1 : -1), 0);
+      if (n == 0)
+        m_Touching.erase(body);
+    }
+  }
   if (ScriptEngine::Exists())
     for (const CatPhysics::Contact &c : contacts)
       ScriptEngine::GetMutable().DispatchCollisionEvent(UUID(c.A), UUID(c.B), c.Begin ? CollisionType::Begin : CollisionType::End);
 }
+
+bool Physics::IsTouching(const Entity &entity) const { return entity && m_Touching.contains((uint64_t)entity.GetUUID()); }
 
 // Bodies whose transform changed since physics last wrote it (a script turned or moved the
 // object, or the editor did): moved there, so the change sticks instead of being overwritten

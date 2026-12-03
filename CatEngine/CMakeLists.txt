@@ -599,6 +599,9 @@ CE_DISPLAY_WAYLAND
 )
 # Where ModuleManager looks for modules first: this build's (see CatModules/).
 target_compile_definitions(CatEngine PRIVATE CE_MODULES_BUILD_DIR="${CATMODULES_OUTPUT_DIR}" CE_PHYSICS_BUILD_DIR="${CATPHYSICS_OUTPUT_DIR}")
+# The script core this build made (scripts compile against it): its own, not another build's of
+# the same tree (a Debug build/ beside a RelWithDebInfo build-rel/ would be out of date).
+target_compile_definitions(CatEngine PRIVATE CE_SCRIPTCORE_BUILD_DIR="${CMAKE_BINARY_DIR}/CatScriptCore")
 
 if(CMAKE_BUILD_TYPE STREQUAL Debug)
 

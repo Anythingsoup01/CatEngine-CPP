@@ -353,6 +353,10 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "Passthrough" << YAML::Value << c.Passthrough;
     out << YAML::Key << "ChromaKeyPassthrough" << YAML::Value << c.ChromaKeyPassthrough;
     out << YAML::Key << "ChromaKeyColor" << YAML::Value << c.ChromaKeyColor;
+    out << YAML::Key << "PhysicalHands" << YAML::Value << c.PhysicalHands;
+    out << YAML::Key << "ArmLength" << YAML::Value << c.ArmLength;
+    out << YAML::Key << "HandRadius" << YAML::Value << c.HandRadius;
+    out << YAML::Key << "HandLayers" << YAML::Value << c.HandLayers;
     out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
     if (s_ClearEditFlags) c.EditDirty = false;
     out << YAML::EndMap;
@@ -1336,6 +1340,10 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     c.Passthrough = node["Passthrough"].as<bool>(d.Passthrough);
     c.ChromaKeyPassthrough = node["ChromaKeyPassthrough"].as<bool>(d.ChromaKeyPassthrough);
     c.ChromaKeyColor = node["ChromaKeyColor"].as<glm::vec3>(d.ChromaKeyColor);
+    c.PhysicalHands = node["PhysicalHands"].as<bool>(d.PhysicalHands);
+    c.ArmLength = std::max(node["ArmLength"].as<float>(d.ArmLength), 0.1f);
+    c.HandRadius = std::max(node["HandRadius"].as<float>(d.HandRadius), 0.005f);
+    c.HandLayers = node["HandLayers"].as<uint32_t>(d.HandLayers);
     c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["XRGrabbableComponent"]) {

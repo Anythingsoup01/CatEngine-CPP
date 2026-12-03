@@ -50,6 +50,10 @@ struct HandState {
   glm::vec3 Velocity{0.0f};         // the grip's, world space, smoothed (for throwing)
   glm::vec3 LastWorld{0.0f};
   bool HasLastWorld = false;
+  // Physical hands (the rig's PhysicalHands): where the hand stopped last frame (rig space), and
+  // whether it's stopped at something now.
+  glm::vec3 PhysicalPosition{0.0f};
+  bool HasPhysical = false, Stopped = false;
 };
 
 struct Overrides { // the simulator's: values a script or test forces, over the keyboard's

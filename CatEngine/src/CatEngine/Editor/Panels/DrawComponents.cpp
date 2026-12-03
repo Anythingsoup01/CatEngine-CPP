@@ -1147,6 +1147,13 @@ bool DrawXRRigComponent(Entity selection) {
     edited |= ImGuiDraw::CheckBox("Passthrough", component.Passthrough);
     edited |= ImGuiDraw::CheckBox("Chroma Key Passthrough", component.ChromaKeyPassthrough);
     edited |= ImGuiDraw::ColorEdit3("Chroma Key Color", component.ChromaKeyColor);
+    edited |= ImGuiDraw::CheckBox("Physical Hands", component.PhysicalHands);
+    if (component.PhysicalHands) {
+      edited |= ImGuiDraw::Vec1("Arm Length", component.ArmLength, 0.01f, 0.1f, 2.0f);
+      edited |= ImGuiDraw::Vec1("Hand Radius", component.HandRadius, 0.001f, 0.005f, 0.2f);
+      ImGuiDraw::PropertyLabel("Hand Layers", "The interaction layers the hands stop at (Project Settings > Layers)");
+      edited |= ImGuiDraw::LayerMask("##HandLayers", component.HandLayers, Project::GetConfig().Layers.Interaction.data(), LayerSettings::kCount);
+    }
     ImGui::Spacing();
     ImGui::TreePop();
   }

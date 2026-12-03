@@ -236,6 +236,11 @@ struct XR {
 
   // ---- Grabbing (the XR Grabbable component) ----
   static uint64_t GetHeld(XRHand hand) { return XR_GetHeld((int32_t)hand); } // the object a hand holds (0: none)
+  // Puts an XR Grabbable into a free hand wherever it is (drawn from a holster, summoned): held by
+  // `anchor` (one of its XR Grab Anchors), or by the firmest anchor that hand may use. It stays
+  // while the grip is squeezed, as if grabbed. False: no XR, the hand's full, it's held, or it's
+  // someone else's. (API 22)
+  static bool Grab(XRHand hand, uint64_t grabbable, uint64_t anchor = 0) { return XR_Grab((int32_t)hand, grabbable, anchor); }
 
   // ---- Passthrough (mixed reality: the room behind the game) ----
   // The rig shows the headset's cameras wherever the Head camera's background would be: Meta's
@@ -398,12 +403,18 @@ private:
   uint64_t m_EntityID = 0;
 };
 
+// How the thumbstick turns the rig: in steps of snapAngle, smoothly at turnSpeed, or not at all.
+enum class XRTurnMode : int32_t { Snap = 0, Smooth = 1, Off = 2 };
+
 // Walking, turning and teleporting (on the rig).
 struct XRLocomotion {
   explicit operator bool() const { return m_EntityID != 0; }
   XRLocomotion() = default;
   XRLocomotion(uint64_t entityID) : m_EntityID(entityID) {}
   Property<float> moveSpeed() const { return {m_EntityID, XRLocomotion_GetMoveSpeed, XRLocomotion_SetMoveSpeed}; } // metres a second
+  Property<int32_t> turnMode() const { return {m_EntityID, XRLocomotion_GetTurnMode, XRLocomotion_SetTurnMode}; }    // XRTurnMode
+  Property<float> snapAngle() const { return {m_EntityID, XRLocomotion_GetSnapAngle, XRLocomotion_SetSnapAngle}; }   // degrees a step
+  Property<float> turnSpeed() const { return {m_EntityID, XRLocomotion_GetTurnSpeed, XRLocomotion_SetTurnSpeed}; }   // degrees a second
   static constexpr const char *TypeName = "XRLocomotion";
   uint64_t GetEntityID() const { return m_EntityID; }
   template <typename F> void ForEachField(F &&) const {}

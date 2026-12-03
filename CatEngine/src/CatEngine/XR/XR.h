@@ -103,6 +103,11 @@ public:
 
   // ---- Grabbing ----
   static UUID GetHeld(XRHand hand); // the object a hand holds (0: none)
+  // Puts an XR Grabbable into a free hand, wherever it is (drawn from a holster, summoned): held
+  // by `anchor` (one of its XR Grab Anchors), or with none given by the firmest anchor that hand
+  // may use (its centre, with no anchors). It stays in the hand while the grip is squeezed, as if
+  // grabbed. False: XR isn't running, the hand holds something, it's held, or it's someone else's.
+  static bool Grab(const Entity &grabbable, XRHand hand, UUID anchor = 0);
   // How firmly a held grabbable is held: its anchor's strength (with two hands, the firmer, and
   // Moderate counts as Strong); Strong if it's held by its centre or not held.
   static XRGripStrength GetGripStrength(const Entity &grabbable);

@@ -468,6 +468,7 @@ static bool XR_GetButton(int32_t hand, int32_t button, int32_t which) {
 }
 static const char *XR_GetControllerProfile(int32_t hand) { return XR::GetControllerProfile(HandOf(hand)).c_str(); }
 static uint64_t XR_GetHeld(int32_t hand) { return XR::GetHeld(HandOf(hand)); }
+static bool XR_Grab(int32_t hand, UUID id, UUID anchor) { return XR::Grab(GetEntity(id), HandOf(hand), anchor); }
 static void XR_Vibrate(int32_t hand, float amplitude, float duration) { XR::Vibrate(HandOf(hand), amplitude, duration); }
 static void XR_SetTouchOnly(uint64_t root, bool touchOnly) { XR::SetTouchOnly(root, touchOnly); }
 static bool XR_IsTouchOnly(uint64_t object) { return XR::IsTouchOnly(object); }
@@ -562,6 +563,22 @@ static void XRLocomotion_SetMoveSpeed(UUID id, float *in) {
   if (e && e.HasComponent<XRLocomotionComponent>())
     e.GetComponent<XRLocomotionComponent>().MoveSpeed = std::max(0.0f, *in);
 }
+// The XR Locomotion's turning.
+#define CE_LOCOMOTION_PROPERTY(Field, Type, Stored, Clamp)                                                                   \
+  static void XRLocomotion_Get##Field(UUID id, Type *out) {                                                              \
+    const Entity e = GetEntity(id);                                                                                      \
+    if (e && e.HasComponent<XRLocomotionComponent>())                                                                    \
+      *out = (Type)e.GetComponent<XRLocomotionComponent>().Field;                                                        \
+  }                                                                                                                      \
+  static void XRLocomotion_Set##Field(UUID id, Type *in) {                                                               \
+    const Entity e = GetEntity(id);                                                                                      \
+    if (e && e.HasComponent<XRLocomotionComponent>())                                                                    \
+      e.GetComponent<XRLocomotionComponent>().Field = (Stored)(Clamp);                                                   \
+  }
+CE_LOCOMOTION_PROPERTY(TurnMode, int32_t, XRTurnMode, std::clamp(*in, 0, 2))
+CE_LOCOMOTION_PROPERTY(SnapAngle, float, float, std::clamp(*in, 1.0f, 180.0f))
+CE_LOCOMOTION_PROPERTY(TurnSpeed, float, float, std::max(*in, 0.0f))
+#undef CE_LOCOMOTION_PROPERTY
 static bool XRAvatar_IsDriving(UUID id) {
   const Entity e = GetEntity(id);
   return e && e.HasComponent<XRAvatarComponent>() && e.GetComponent<XRAvatarComponent>().Driving;
@@ -2100,6 +2117,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(XR_GetButton);
   CE_ADD_INTERNAL_CALL(XR_GetControllerProfile);
   CE_ADD_INTERNAL_CALL(XR_GetHeld);
+  CE_ADD_INTERNAL_CALL(XR_Grab);
   CE_ADD_INTERNAL_CALL(XR_Vibrate);
   CE_ADD_INTERNAL_CALL(XR_SetTouchOnly);
   CE_ADD_INTERNAL_CALL(XR_IsTouchOnly);
@@ -2129,6 +2147,12 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(XRGrabAnchor_SetHand);
   CE_ADD_INTERNAL_CALL(XRLocomotion_GetMoveSpeed);
   CE_ADD_INTERNAL_CALL(XRLocomotion_SetMoveSpeed);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_GetTurnMode);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_SetTurnMode);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_GetSnapAngle);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_SetSnapAngle);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_GetTurnSpeed);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_SetTurnSpeed);
   CE_ADD_INTERNAL_CALL(XRAvatar_IsDriving);
   CE_ADD_INTERNAL_CALL(Database_Open);
   CE_ADD_INTERNAL_CALL(Database_Close);

@@ -35,4 +35,7 @@
 //      InputText::password() (shown as *s); XRLocomotion::moveSpeed()
 //  20: XRGrabbable::pinned() (held, placed by the script); the XR Grabbable's Physical hold
 //  21: XR Grab Anchors (XRGrabAnchor, XRGripStrength); XRGrabbable two-handed, GetAnchor, GetGripStrength
-#define CE_SCRIPT_API_VERSION 21
+//  22: XRLocomotion::turnMode() / snapAngle() / turnSpeed() (XRTurnMode); XR::Grab (into a hand);
+//      the XR Rig's Physical Hands; held physical objects follow the hand exactly while touching
+//      nothing (Physics: contacts tracked)
+#define CE_SCRIPT_API_VERSION 22

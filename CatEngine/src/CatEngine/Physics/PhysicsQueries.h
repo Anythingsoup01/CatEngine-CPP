@@ -27,6 +27,7 @@ struct Options {
   UUID Ignore = 0;       // this object and everything under it (the caster's own body)
   std::vector<UUID> IgnoreAlso; // more to leave out the same way
   bool Triggers = false; // include trigger colliders
+  bool Dynamic = true;   // include colliders on dynamic bodies (their Rigidbody 3D's, or a parent's)
   uint32_t LayerMask = 0xFFFFFFFFu; // interaction layers (bit = the layer's slot in Settings > Layers)
 };
 

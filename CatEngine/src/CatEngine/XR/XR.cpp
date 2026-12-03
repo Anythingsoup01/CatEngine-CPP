@@ -6,6 +6,7 @@
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Core/DataPath.h"
 #include "CatEngine/Math/Math.h"
+#include "CatEngine/Physics/PhysicsQueries.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Mesh.h"
 #include "CatEngine/Scene/Components/Components.h"
@@ -133,6 +134,89 @@ void ShowPassthrough() {
   default:
     background = s_Run.Background;
     break;
+  }
+}
+
+// Physical hands: each hand from where it was last frame (riding along with the rig) toward where
+// the controller is, no further than an arm's length from its shoulder, stopping at what it meets
+// and sliding along it. The hand's poses (hold, aim, joints) move to where it stopped.
+void ConstrainHands(Scene &scene) {
+  State &st = Get();
+  const XRRigComponent &settings = s_Run.Settings;
+  glm::vec3 rp;
+  glm::quat rq;
+  const XRPose head = ToWorld(st.Head);
+  if (!settings.PhysicalHands || !head.Valid || !RigTransform(rp, rq)) {
+    for (HandState &h : st.Hands)
+      h.HasPhysical = h.Stopped = false;
+    return;
+  }
+  glm::vec3 facing = head.Rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+  facing.y = 0.0f;
+  const glm::quat yaw = glm::length(facing) > 1e-3f ? glm::quatLookAt(glm::normalize(facing), glm::vec3(0, 1, 0)) : rq;
+  PhysicsQueries::Options options;
+  options.Ignore = st.Rig;   // (the rig and everything on it)
+  options.Dynamic = false;   // (loose things are pushed by what's held, not stopped at)
+  options.LayerMask = settings.HandLayers;
+  for (const HandState &h : st.Hands)
+    options.IgnoreAlso.push_back(h.Holding);
+  for (auto id : scene.GetAllComponentsWith<XRAvatarComponent>())
+    options.IgnoreAlso.push_back(Entity{id, &scene}.GetUUID()); // (the player's own body)
+  const glm::quat toRig = glm::inverse(rq);
+  const float radius = settings.HandRadius;
+  for (int i = 0; i < 2; ++i) {
+    HandState &h = st.Hands[i];
+    if (!h.Grip.Valid) {
+      h.HasPhysical = h.Stopped = false;
+      continue;
+    }
+    const glm::vec3 tracked = rp + rq * h.Grip.Position;
+    const glm::vec3 shoulder = head.Position + yaw * glm::vec3(i == 0 ? -0.18f : 0.18f, -0.22f, 0.08f);
+    glm::vec3 target = tracked;
+    if (glm::distance(shoulder, target) > settings.ArmLength)
+      target = shoulder + glm::normalize(target - shoulder) * settings.ArmLength;
+    // From last frame's place (a far jump, a teleport say, starts again from the shoulder: the
+    // hand can't get to the far side of a wall).
+    const glm::vec3 last = rp + rq * h.PhysicalPosition;
+    const bool fromShoulder = !h.HasPhysical || glm::distance(last, target) > 0.75f;
+    const glm::vec3 start = fromShoulder ? shoulder : last;
+    glm::vec3 at = target;
+    PhysicsQueries::Hit hit;
+    bool stopped = false;
+    if (glm::distance(start, target) > 1e-4f && PhysicsQueries::SphereCast(scene, start, target, radius, options, hit)) {
+      if (fromShoulder && hit.Distance <= 0.0f) {
+        at = target; // (the shoulder itself in something: nothing to go by)
+      } else {
+        stopped = true;
+        const glm::vec3 move = target - start;
+        const float length = glm::length(move);
+        at = start + move * std::max(hit.Distance - 0.002f / length, 0.0f);
+        // What's left of the move, along the surface (once: corners stop it).
+        const glm::vec3 rest = target - at;
+        const glm::vec3 slide = rest - hit.Normal * glm::dot(rest, hit.Normal);
+        PhysicsQueries::Hit next;
+        if (glm::length(slide) > 1e-4f) {
+          if (!PhysicsQueries::SphereCast(scene, at, at + slide, radius, options, next))
+            at += slide;
+          else
+            at += slide * std::max(next.Distance - 0.002f / glm::length(slide), 0.0f);
+        }
+      }
+    }
+    if (stopped && !h.Stopped)
+      XR::Vibrate((XRHand)i, 0.25f, 0.03f); // (the hand came up against something)
+    h.Stopped = stopped;
+    h.PhysicalPosition = toRig * (at - rp);
+    h.HasPhysical = true;
+    const glm::vec3 shift = toRig * (at - tracked);
+    if (glm::length(shift) < 1e-6f)
+      continue;
+    h.Grip.Position += shift;
+    if (h.Aim.Valid)
+      h.Aim.Position += shift;
+    if (h.HasJoints)
+      for (XRPose &joint : h.Joints)
+        joint.Position += shift;
   }
 }
 
@@ -385,6 +469,7 @@ void XR::Update(Scene &scene, float dt) {
   }
   ShowPassthrough();
   UpdateHands(settings.HandModelsWithControllers);
+  ConstrainHands(scene);
   ApplyPoses(scene, dt);
   Session::Vibrate();
   if (st.AnchorsChanged)

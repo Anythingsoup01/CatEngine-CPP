@@ -294,6 +294,19 @@ glm::vec3 ScaleOf(Entity e) {
   return scale;
 }
 
+// On a dynamic body: its own Rigidbody 3D's, or the nearest parent's that has one.
+bool OnDynamicBody(Scene &scene, Entity e) {
+  for (int depth = 0; e && depth < 256; ++depth) {
+    if (e.HasComponent<Rigidbody3DComponent>())
+      return e.GetComponent<Rigidbody3DComponent>().Type == Rigidbody3DComponent::BodyType::Dynamic;
+    const UUID parent = e.GetComponent<RelationshipComponent>().Parent;
+    if (parent == 0)
+      return false;
+    e = scene.GetEntityByUUID(parent);
+  }
+  return false;
+}
+
 bool Under(Scene &scene, Entity e, UUID root) {
   for (int depth = 0; e && depth < 256; ++depth) {
     if (e.GetUUID() == root)
@@ -318,6 +331,8 @@ std::vector<WorldShape> Collect(Scene &scene, const Options &options) {
     for (UUID other : options.IgnoreAlso)
       if (other != 0 && Under(scene, e, other))
         return;
+    if (!options.Dynamic && OnDynamicBody(scene, e))
+      return;
     if (options.LayerMask != 0xFFFFFFFFu) {
       int layer = 0;
       if (e.HasComponent<LayerComponent>())

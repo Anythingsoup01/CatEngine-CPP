@@ -104,13 +104,23 @@ void ScriptEngine::Init() {
   LoadBinaryClasses(/*reloadLibrary*/ true); // CapyInit just loaded it
 }
 
+std::filesystem::path ScriptEngine::ScriptCoreLibrary() {
+#ifdef CE_SCRIPTCORE_BUILD_DIR
+  // (this build's own; it moved or wasn't made: the engine tree's usual one)
+  const std::filesystem::path own = std::filesystem::path(CE_SCRIPTCORE_BUILD_DIR) / "libCatScriptCore.so";
+  std::error_code ec;
+  if (std::filesystem::exists(own, ec))
+    return own;
+#endif
+  return Application::Get().GetMainPath() / "build/CatScriptCore/libCatScriptCore.so";
+}
+
 size_t ScriptEngine::PlanLoadWork() {
   CE_PROFILE_FUNCTION();
   if (IsPrebuilt())
     return 0; // (nothing to compile)
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
-  Capybara::Capybara::SetExternalLibrary(Application::Get().GetMainPath() / "build/CatScriptCore/libCatScriptCore.so",
-                                         Application::Get().GetMainPath() / "CatScriptCore/src");
+  Capybara::Capybara::SetExternalLibrary(ScriptEngine::ScriptCoreLibrary(), Application::Get().GetMainPath() / "CatScriptCore/src");
   Capybara::Capybara::SetExtraIncludeDirectories({Application::Get().GetMainPath() / "CatPhysics/include"});
   Capybara::Jit::SetSourcePath(Project::GetAssetDirectory());
   PackageManager::ApplyScriptBuildFlags(); // (the system libraries installed packages' scripts use)
@@ -1016,10 +1026,7 @@ void ScriptEngine::CapyInit() {
   }
 
   Capybara::Jit::SetBuildDirectory(Project::GetAssetDirectory() / ".capy");
-  Capybara::Capybara::SetExternalLibrary(
-      Application::Get().GetMainPath() /
-          "build/CatScriptCore/libCatScriptCore.so",
-      Application::Get().GetMainPath() / "CatScriptCore/src");
+  Capybara::Capybara::SetExternalLibrary(ScriptEngine::ScriptCoreLibrary(), Application::Get().GetMainPath() / "CatScriptCore/src");
   // Scripts may implement a physics engine (CatPhysics::Backend): its header is theirs to include.
   Capybara::Capybara::SetExtraIncludeDirectories({Application::Get().GetMainPath() / "CatPhysics/include"});
   // (and the system libraries packages' scripts link: the runtime comes here without PlanLoadWork)

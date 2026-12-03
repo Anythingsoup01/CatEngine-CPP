@@ -101,6 +101,7 @@ void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
   g.SecondHand = -1;
   g.Anchor[0] = g.Anchor[1] = 0;
   g.Along[0] = g.Along[1] = 0.0f;
+  g.Tracking = false;
   if (g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>()) {
     // (back to the body it was: thrown if it moves on its own, else where it's put next)
     const auto type = (Rigidbody3DComponent::BodyType)g.HeldBodyType;
@@ -136,6 +137,33 @@ bool FollowPhysically(Scene &scene, Entity e, XRGrabbableComponent &g, const glm
   if (strain > g.BreakDistance) {
     SetWorldPose(e, target, targetRotation);
     Physics::Get().SetVelocity(e, glm::vec3(0.0f), glm::vec3(0.0f));
+    return true;
+  }
+  // Touching nothing: exactly where the hand has it, as if it were part of the hand (following
+  // by velocity alone, it showed where the last physics step left it: a frame or more behind,
+  // and a whole step behind while walking or turning). Moving with the hand's velocity, the next
+  // step still finds what it runs into; then, touching that, it follows physically below and is
+  // stopped or pushed by it.
+  const glm::quat lastRotation(g.LastTargetRotation.w, g.LastTargetRotation.x, g.LastTargetRotation.y, g.LastTargetRotation.z);
+  const bool tracked = g.Tracking && dt > 1e-5f;
+  glm::vec3 handLinear(0.0f), handAngular(0.0f);
+  if (tracked) {
+    handLinear = (target - g.LastTarget) / dt;
+    glm::quat turned = glm::normalize(targetRotation * glm::inverse(lastRotation));
+    if (turned.w < 0.0f)
+      turned = -turned;
+    const glm::vec3 axis(turned.x, turned.y, turned.z);
+    if (glm::length(axis) > 1e-6f)
+      handAngular = glm::normalize(axis) * (2.0f * std::acos(std::clamp(turned.w, -1.0f, 1.0f)) / dt);
+  }
+  g.LastTarget = target;
+  g.LastTargetRotation = {targetRotation.x, targetRotation.y, targetRotation.z, targetRotation.w};
+  g.Tracking = true;
+  if (!Physics::Get().IsTouching(e)) {
+    SetWorldPose(e, target, targetRotation);
+    const float speed = glm::length(handLinear);
+    Physics::Get().SetVelocity(e, speed > 30.0f ? handLinear * (30.0f / speed) : handLinear,
+                               glm::length(handAngular) > 60.0f ? glm::normalize(handAngular) * 60.0f : handAngular);
     return true;
   }
   const float firm = Firmness(grip);
@@ -316,6 +344,42 @@ void TakeHold(Entity e, XRGrabbableComponent &g, int h, const Reach &r, const XR
     SetHeldBodyType(e, Rigidbody3DComponent::BodyType::Dynamic);
   }
 }
+
+} // namespace
+
+bool XR::Grab(const Entity &grabbable, XRHand which, UUID anchor) {
+  const int h = which == XRHand::Right ? 1 : 0;
+  Entity e = grabbable;
+  if (!IsActive() || !Active(e) || !e.HasComponent<XRGrabbableComponent>() || Get().Hands[h].Holding)
+    return false;
+  auto &g = e.GetComponent<XRGrabbableComponent>();
+  if (g.HeldBy >= 0)
+    return false;
+  if (Networked(e) && Network::GetOwner(e.GetUUID()) != Network::kServer && !IsOwner(e.GetUUID()))
+    return false; // (someone else's)
+  const XRPose grip = ToWorld(Get().Hands[h].Grip);
+  if (!grip.Valid)
+    return false;
+  Reach r;
+  r.Object = e;
+  std::vector<Entity> anchors;
+  CollectAnchors(e, e, anchors);
+  for (Entity a : anchors) {
+    const auto &c = a.GetComponent<XRGrabAnchorComponent>();
+    if (anchor ? a.GetUUID() != anchor : (c.Hand >= 0 && c.Hand != h))
+      continue;
+    if (!r.Anchor || c.Strength < r.Anchor.GetComponent<XRGrabAnchorComponent>().Strength)
+      r.Anchor = a;
+  }
+  if (anchor && !r.Anchor)
+    return false; // (not one of its anchors)
+  if (!anchor && !r.Anchor && !anchors.empty())
+    return false; // (none this hand may use)
+  TakeHold(e, g, h, r, grip);
+  return true;
+}
+
+namespace {
 
 // The second hand lets go: the first keeps it.
 void LetGoSecond(XRGrabbableComponent &g) {
@@ -959,46 +1023,46 @@ void XR::GetHandModelPieces(Entity entity, std::vector<DrawPiece> &out) {
     return;
   const AssetHandle material = HandMaterial(entity.GetUUID(), model.Color);
   const AssetHandle cube = MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Cube);
-  const AssetHandle sphere = MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Sphere);
-  const AssetHandle cylinder = MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Cylinder);
   auto joint = [&](int j) { return ToWorld(hand.Joints[(size_t)j]); };
+  // A block from one point to another (its length along them, overhanging each end by `overhang`
+  // so bent joints stay closed), its top facing `back` (the back of the hand).
+  auto block = [&](const glm::vec3 &from, const glm::vec3 &to, const glm::vec3 &back, float width, float height, float overhang) {
+    const glm::vec3 along = to - from;
+    const float length = glm::length(along);
+    if (length < 1e-4f)
+      return;
+    glm::vec3 up = back - along * (glm::dot(back, along) / (length * length));
+    if (glm::length(up) < 1e-4f)
+      up = glm::abs(along.y / length) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+    out.push_back({Piece((from + to) * 0.5f, glm::quatLookAt(along / length, glm::normalize(up)), glm::vec3(width, height, length + overhang * 2.0f)),
+                   cube, material});
+  };
 
-  // The palm, fitted to this hand's joints: from the wrist to the knuckles (the fingers' first
-  // joints), as wide as the index and little knuckles are apart. So every finger starts on its
-  // front edge, whatever the hand's size.
-  {
-    const glm::vec3 wrist = joint((int)XRHandJoint::Wrist).Position;
-    const glm::vec3 index = joint((int)XRHandJoint::IndexProximal).Position;
-    const glm::vec3 little = joint((int)XRHandJoint::LittleProximal).Position;
-    const glm::vec3 knuckles = (index + little) * 0.5f;
-    const glm::vec3 forward = knuckles - wrist;
-    const float length = glm::length(forward);
-    if (length > 1e-4f) {
-      const glm::vec3 back = joint((int)XRHandJoint::Palm).Rotation * glm::vec3(0, 1, 0);
-      out.push_back({Piece((wrist + knuckles) * 0.5f, glm::quatLookAt(forward / length, back),
-                           glm::vec3(glm::distance(index, little) + model.Thickness, model.PalmThickness, length)),
-                     cube, material});
-    }
-  }
+  // All blocks, square-cut: the palm fitted to this hand's joints, from the wrist to the knuckles
+  // (the fingers' first joints) and as wide as the index and little knuckles are apart, so every
+  // finger starts on its front edge whatever the hand's size; then each finger bone a block,
+  // narrowing toward the tip, overlapping at the joints so a bent finger has no gaps.
+  const glm::vec3 wrist = joint((int)XRHandJoint::Wrist).Position;
+  const glm::vec3 index = joint((int)XRHandJoint::IndexProximal).Position;
+  const glm::vec3 little = joint((int)XRHandJoint::LittleProximal).Position;
+  // (fingers as wide as their knuckles are apart, so they sit side by side without gaps; never
+  // thinner than the model's Thickness; the palm deeper than a finger)
+  const float t = std::max(model.Thickness, glm::distance(index, little) / 3.0f * 0.95f);
+  const float palmDepth = std::max(model.PalmThickness, t * 1.35f);
+  const glm::vec3 knuckles = (index + little) * 0.5f;
+  const glm::vec3 palmBack = joint((int)XRHandJoint::Palm).Rotation * glm::vec3(0, 1, 0);
+  // (the palm's front edge just past the knuckles, under the fingers' first blocks)
+  const glm::vec3 forward = glm::length(knuckles - wrist) > 1e-4f ? glm::normalize(knuckles - wrist) : glm::vec3(0, 0, -1);
+  block(wrist, knuckles + forward * (t * 0.25f), palmBack, glm::distance(index, little) + t, palmDepth, 0.0f);
   for (int f = 0; f < 5; ++f) {
-    // The thumb's bones start at its metacarpal; the fingers' at the knuckle (their metacarpals
-    // are inside the palm).
+    // The thumb's bones start at its metacarpal (a block of its own, from the palm's side); the
+    // fingers' at the knuckle (their metacarpals are the palm).
     const int first = f == 0 ? (int)XRHandJoint::ThumbMetacarpal : (int)XRHandJoint::IndexProximal + (f - 1) * 5;
     for (int b = 0; b < 3; ++b) {
-      const float width = model.Thickness * (1.0f - b * 0.1f);
       const XRPose from = joint(first + b), to = joint(first + b + 1);
-      const glm::vec3 along = to.Position - from.Position;
-      const float length = glm::length(along);
-      if (length > 1e-4f) {
-        // A cylinder's axis is its Y: turned onto the bone (-Z along it), its back the joint's +Y.
-        const glm::quat look = glm::quatLookAt(along / length, from.Rotation * glm::vec3(0, 1, 0)) *
-                               glm::angleAxis(glm::radians(-90.0f), glm::vec3(1, 0, 0));
-        out.push_back({Piece((from.Position + to.Position) * 0.5f, look, glm::vec3(width, length, width)), cylinder, material});
-      }
-      const float ball = width * (b == 0 ? 1.08f : 1.0f);
-      out.push_back({Piece(from.Position, glm::quat(1, 0, 0, 0), glm::vec3(ball)), sphere, material});
+      const float width = t * (f == 0 ? 1.15f - b * 0.1f : 1.0f - b * 0.08f);
+      block(from.Position, to.Position, from.Rotation * glm::vec3(0, 1, 0), width, width * 0.9f, b == 2 ? width * 0.15f : width * 0.4f);
     }
-    out.push_back({Piece(joint(first + 3).Position, glm::quat(1, 0, 0, 0), glm::vec3(model.Thickness * 0.8f)), sphere, material});
   }
 }
 

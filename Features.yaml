@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 21
+ScriptAPI: 22
 BuildPlatformAPI: 4
 
 BuildPlatforms:
