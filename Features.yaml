@@ -14,13 +14,13 @@
 # (CMake checks).
 
 Engine: CatEngine
-Version: 0.1.1
+Version: 0.1.2
 ScriptAPI: 12
 BuildPlatformAPI: 3
 
 BuildPlatforms:
-  - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: main, Description: "Games for Linux (x86_64, aarch64)"}
-  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: main, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
+  - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: c992c1d, Description: "Games for Linux (x86_64, aarch64)"}
+  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: 048f732, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
 
 Features:
   Rendering:
@@ -85,6 +85,9 @@ Features:
     - {Id: Editor.PlayInEditor, Description: "Play, pause and simulate in the editor; the game in its own window (Run In Player)"}
     - {Id: Editor.OpenProjectArgument, Description: "CatEditor <Project.catproj> opens that project"}
     - {Id: Editor.NewProjectArgument, Description: "CatEditor --new-project <folder> <name> makes a project there and opens it"}
+    - {Id: Editor.DefaultLayoutOnFirstLoad, Description: "With no layout saved, the editor opens in the Default layout"}
+    - {Id: Editor.SceneViewFromContent, Description: "A scene opened without a saved view opens in 3D when it has meshes, 3D physics or 3D lights, else 2D"}
+    - {Id: Editor.BuildArgument, Description: "CatEditor <Project.catproj> --build <Platform> [--arch A] [--device D] [--out DIR] builds the game and quits"}
     - {Id: Editor.ProjectTemplates, Description: "New projects from a template (--new-project ... --template 2d|3d|vr): 2D, a lit 3D scene with physics, or VR (Vulkan, the OpenXR package and its XR Rig)"}
 
   Build:
@@ -92,6 +95,10 @@ Features:
     - {Id: Build.TargetQuery, Description: "Build platforms say what they build for: architectures and devices, and what's missing"}
     - {Id: Build.ShaderPack, Description: "A built game's shaders compiled ahead of time and carried in its executable"}
     - {Id: Build.Platform.Linux, Description: "Games for Linux, through CatBuild-Linux"}
+    - {Id: Build.Platform.Android, Description: "Games for Android phones, tablets and Meta Quest (an APK), through CatBuild-Android; the engine built for Android with build-android.sh (Vulkan 1.3; no scripts yet)"}
+    - {Id: Build.Settings, Description: "File > Build Settings, like Unity's: Scenes In Build, the platforms with the active one, each target's requirements, Player Settings, Switch Platform / Build / Build And Run"}
+    - {Id: Build.PlatformSwitch, Description: "Switching platform, target or to a new version of the platform fits the project to it (its renderer) and restarts the editor with everything compiled and loaded again"}
+    - {Id: Build.TargetRequirements, Description: "Build platforms say each target's renderers, whether scripts build for it, and what a device needs (build platform API 3)"}
 
   Hub:
     - {Id: Hub.EngineVersionInProject, Description: "Projects record the engine version that saved them (EngineVersion in the .catproj)"}

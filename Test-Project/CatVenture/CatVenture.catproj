@@ -1,7 +1,8 @@
 Project:
   Name: CatVenture
+  EngineVersion: 0.1.1
   AssetDirectory: Assets
-  LastLoadedAssetPath: Test-Project/CatVenture/Assets/Meshes
+  LastLoadedAssetPath: /home/anyth/Doge/Dev/CatEngine/Test-Project/CatVenture/Assets/Shaders
   OpenScenes:
     - AssetHandle: 10602331986987189321
   ShowAllGizmos: false
@@ -14,6 +15,9 @@ Project:
     Fullscreen: false
     VSync: true
     BuildDirectory: /home/anyth/Doge/Dev/CatEngine/Test-Project/Build
+    BuildPlatform: ""
+    BuildArchitecture: ""
+    BuildDevice: ""
   Scenes:
     StartScene: 10602331986987189321
     PlayFromStartScene: true
@@ -22,6 +26,14 @@ Project:
     AntiAliasing: 4
     ShadowDistance: 60
     ShadowResolution: 8192
+    ShadowSoftness: 0.5
+  AudioMixer:
+    - Name: Master
+      VolumeDb: 0
+      Pan: 0
+      Mute: false
+      Solo: false
+      Output: ""
   Physics:
     Backend2D: Box2D
     Backend3D: Jolt
@@ -47,21 +59,21 @@ Project:
     HighlightCurrentLine: true
     LanguageServers: true
   SceneCameras:
-    - AssetHandle: 10602331986987189321
-      FocalPoint: [0.0527744293, -0.0144209862, 0.506271362]
-      Distance: 10.7516212
-      Pitch: 0.38169983
-      Yaw: -1.59628344
-      View3D: true
-    - AssetHandle: 7495987576117382183
-      FocalPoint: [-3.71999907, 0.283822447, 0]
-      Distance: 8.75290012
-      Pitch: 0
-      Yaw: 0
-      View3D: false
     - AssetHandle: 439787924185645325
       FocalPoint: [0.265562296, 4.22628498, 0]
       Distance: 54.7111282
       Pitch: 0
       Yaw: 0
       View3D: false
+    - AssetHandle: 7495987576117382183
+      FocalPoint: [-3.71999907, 0.283822447, 0]
+      Distance: 8.75290012
+      Pitch: 0
+      Yaw: 0
+      View3D: false
+    - AssetHandle: 10602331986987189321
+      FocalPoint: [0.0527744293, -0.0144209862, 0.506271362]
+      Distance: 10.7516212
+      Pitch: 0.38169983
+      Yaw: -1.59628344
+      View3D: true
