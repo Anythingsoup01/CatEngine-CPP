@@ -55,6 +55,11 @@ public:
   // Another sample count (the attachments are made again, blank).
   virtual void SetSamples(uint32_t samples) = 0;
   virtual int ReadPixel(uint32_t attachmentIndex, int x, int y) = 0;
+  // The pixel as of a frame or two ago, without waiting for the GPU (ReadPixel waits for all of
+  // its work to finish: every frame, that's a stall). Each call asks for (x, y) again; the answer
+  // is the last one the GPU has finished, -1 until there is one. (Where reading costs no stall,
+  // the same as ReadPixel.)
+  virtual int ReadPixelLatest(uint32_t attachmentIndex, int x, int y) { return ReadPixel(attachmentIndex, x, y); }
   // The whole RGBA8 colour attachment, bottom row first (as stored). The framebuffer must be bound.
   virtual void ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) = 0;
 

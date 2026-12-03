@@ -22,11 +22,17 @@ namespace {
 
 constexpr VkDeviceSize kChunkSize = 4ull * 1024 * 1024; // per-frame ring memory, grown in these
 
+// The validation layer checks every Vulkan call, which costs a lot of CPU time: on in a Debug
+// build, otherwise only with CE_VULKAN_VALIDATION=1 (and CE_VULKAN_VALIDATION=0 turns it off).
+bool WantValidation() {
+  if (const char *env = std::getenv("CE_VULKAN_VALIDATION"); env && *env)
+    return env[0] == '1';
 #ifdef CE_DEBUG
-constexpr bool kValidation = true;
+  return true;
 #else
-constexpr bool kValidation = false;
+  return false;
 #endif
+}
 
 VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                              VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT *data,
@@ -175,7 +181,7 @@ void VulkanContext::CreateInstance() {
         extensions.push_back(interop);
   }
   std::vector<const char *> layers;
-  const bool validation = kValidation && HasLayer("VK_LAYER_KHRONOS_validation");
+  const bool validation = WantValidation() && HasLayer("VK_LAYER_KHRONOS_validation");
   if (validation) {
     layers.push_back("VK_LAYER_KHRONOS_validation");
     extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -287,6 +293,10 @@ void VulkanContext::CreateDevice() {
   features.features.wideLines = m_WideLines;
   features.features.independentBlend = m_IndependentBlend;
   features.features.samplerAnisotropy = supported.samplerAnisotropy;
+  // (OpenXR runtimes' own shaders on this device use these: SteamVR's compositor declares
+  // the Geometry capability, so a device without the feature on fails its validation)
+  features.features.geometryShader = supported.geometryShader;
+  features.features.multiViewport = supported.multiViewport;
 
   const float priority = 1.0f;
   VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};

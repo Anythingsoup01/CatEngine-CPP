@@ -17,6 +17,7 @@ public:
   void Resize(uint32_t width, uint32_t height) override;
   void SetSamples(uint32_t samples) override;
   int ReadPixel(uint32_t attachmentIndex, int x, int y) override;
+  int ReadPixelLatest(uint32_t attachmentIndex, int x, int y) override;
   void ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) override;
   void ClearAttachment(uint32_t attachmentIndex, int value) override;
   uint32_t GetColorAttachmentRendererID(uint32_t index = 0) const override { return index; }
@@ -45,6 +46,17 @@ private:
   VulkanImage m_Depth;                     // (as many samples as the colours drawn into)
   VkSampleCountFlagBits m_SampleCount = VK_SAMPLE_COUNT_1_BIT;
   mutable std::vector<VkDescriptorSet> m_ImGuiSets; // per colour attachment, made when first shown
+  // ReadPixelLatest: one 4-byte buffer per frame that may still be on the GPU, plus the one being
+  // recorded; each read is taken once its frame is done.
+  struct PixelSlot {
+    VkBuffer Buffer = VK_NULL_HANDLE;
+    VmaAllocation Allocation = VK_NULL_HANDLE;
+    void *Mapped = nullptr;
+    uint64_t Serial = 0; // the frame its copy was recorded in (0: none waiting)
+  };
+  std::array<PixelSlot, 3> m_PixelSlots{};
+  uint32_t m_NextPixelSlot = 0;
+  int m_LatestPixel = -1;
 };
 
 } // namespace CatEngine

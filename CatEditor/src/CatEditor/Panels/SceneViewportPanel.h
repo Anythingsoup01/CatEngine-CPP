@@ -53,6 +53,10 @@ public:
   int ReadPixelData(uint32_t attachmentIndex, int x, int y) {
     return m_Framebuffer->ReadPixel(attachmentIndex, x, y);
   }
+  // Without waiting for the GPU: the answer from a frame or two ago (for what's under the mouse).
+  int ReadPixelLatest(uint32_t attachmentIndex, int x, int y) {
+    return m_Framebuffer->ReadPixelLatest(attachmentIndex, x, y);
+  }
 
   // Screen rect the image is shown in. With a preset this is the letterboxed area, and it can
   // be smaller than GetWidth/GetHeight (the render resolution) when the image is scaled down.

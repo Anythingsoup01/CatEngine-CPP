@@ -1148,10 +1148,12 @@ void EditorLayer::OnUpdateEditor(Time deltaTime) {
 
     if ((mouseX >= 0 && mouseY >= 0 && mouseX < (int)viewportSize.x &&
          mouseY < (int)viewportSize.y)) {
-      int pixelData = m_SceneViewportPanel.ReadPixelData(1, mouseX, mouseY);
-      m_HoveredEntity = pixelData == -1 ? Entity()
-                                        : Entity((entt::entity)pixelData,
-                                                 m_CurrentScene.get());
+      // (a frame or two old, so it never waits for the GPU: reading it now stalled every frame)
+      int pixelData = m_SceneViewportPanel.ReadPixelLatest(1, mouseX, mouseY);
+      // (from a frame or two ago: the entity may be gone since)
+      m_HoveredEntity = pixelData == -1 || !m_CurrentScene->GetReg().valid((entt::entity)pixelData)
+                          ? Entity()
+                          : Entity((entt::entity)pixelData, m_CurrentScene.get());
     }
 
     OnOverlayRender();
@@ -1285,10 +1287,12 @@ void EditorLayer::OnUpdateSimulation(Time deltaTime) {
 
     if ((mouseX >= 0 && mouseY >= 0 && mouseX < (int)viewportSize.x &&
          mouseY < (int)viewportSize.y)) {
-      int pixelData = m_SceneViewportPanel.ReadPixelData(1, mouseX, mouseY);
-      m_HoveredEntity = pixelData == -1 ? Entity()
-                                        : Entity((entt::entity)pixelData,
-                                                 m_CurrentScene.get());
+      // (a frame or two old, so it never waits for the GPU: reading it now stalled every frame)
+      int pixelData = m_SceneViewportPanel.ReadPixelLatest(1, mouseX, mouseY);
+      // (from a frame or two ago: the entity may be gone since)
+      m_HoveredEntity = pixelData == -1 || !m_CurrentScene->GetReg().valid((entt::entity)pixelData)
+                          ? Entity()
+                          : Entity((entt::entity)pixelData, m_CurrentScene.get());
     }
     m_SceneViewportPanel.UnbindFramebuffer();
 

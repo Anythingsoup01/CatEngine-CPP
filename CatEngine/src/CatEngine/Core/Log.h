@@ -21,7 +21,7 @@ private:
 };
 } // namespace CatEngine
 
-#ifdef CE_DEBUG
+#if defined(CE_DEBUG) || defined(CE_DEVELOPMENT)
 
 // Core Log Macros
 #define CE_API_CRITICAL(...)  ::CatEngine::Log::GetAPILogger()->critical(__VA_ARGS__)
@@ -36,7 +36,7 @@ private:
 #define CE_CLI_WARN(...)      ::CatEngine::Log::GetCLILogger()->warn(__VA_ARGS__)
 #define CE_CLI_INFO(...)      ::CatEngine::Log::GetCLILogger()->info(__VA_ARGS__)
 #define CE_CLI_TRACE(...)      ::CatEngine::Log::GetCLILogger()->trace(__VA_ARGS__)
-#elif CE_RELEASE || CE_DIST
+#else // (a release)
 // Core Log Macros
 #define CE_API_CRITICAL(...)
 #define CE_API_ERROR(...)
@@ -52,7 +52,7 @@ private:
 #define CE_CLI_INFO(...) ::CatEngine::Log::GetCLILogger()->info(__VA_ARGS__)
 #define CE_CLI_TRACE(...) ::CatEngine::Log::GetCLILogger()->trace(__VA_ARGS__)
 
-#endif // CE_DEBUG
+#endif // CE_DEBUG || CE_DEVELOPMENT
 
 #ifdef CE_SCRIPT_COMPILATION
 #define CE_API_CRITICAL(...)

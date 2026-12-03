@@ -79,6 +79,11 @@ VulkanFramebuffer::~VulkanFramebuffer() {
     return; // (the device went first: its memory went with it)
   VulkanContext::Get().UnregisterFramebuffer(this);
   Destroy();
+  for (PixelSlot &slot : m_PixelSlots)
+    if (slot.Buffer) {
+      Readback r{slot.Buffer, slot.Allocation, slot.Mapped};
+      VulkanContext::Get().Defer([r]() mutable { FreeReadback(r); }); // (a copy may still be on its way)
+    }
 }
 
 void VulkanFramebuffer::Create() {
@@ -210,6 +215,56 @@ int VulkanFramebuffer::ReadPixel(uint32_t attachmentIndex, int x, int y) {
   std::memcpy(&value, r.Mapped, 4);
   FreeReadback(r);
   return value;
+}
+
+int VulkanFramebuffer::ReadPixelLatest(uint32_t attachmentIndex, int x, int y) {
+  CE_PROFILE_FUNCTION();
+  VulkanContext &ctx = VulkanContext::Get();
+  const uint64_t now = ctx.GetFrameSerial();
+  // Copies recorded kFramesInFlight frames ago have finished (that frame's fence was waited on
+  // when this one began): the newest of them is the answer.
+  uint64_t newest = 0;
+  for (PixelSlot &slot : m_PixelSlots)
+    if (slot.Serial != 0 && now >= slot.Serial + VulkanContext::kFramesInFlight) {
+      if (slot.Serial > newest) {
+        newest = slot.Serial;
+        vmaInvalidateAllocation(ctx.GetAllocator(), slot.Allocation, 0, VK_WHOLE_SIZE);
+        std::memcpy(&m_LatestPixel, slot.Mapped, 4);
+      }
+      slot.Serial = 0;
+    }
+  if (attachmentIndex >= m_Colors.size() || x < 0 || y < 0 || (uint32_t)x >= m_Specification.Width ||
+      (uint32_t)y >= m_Specification.Height)
+    return m_LatestPixel;
+  VulkanImage &image = m_Colors[attachmentIndex];
+  if (image.Layout == VK_IMAGE_LAYOUT_UNDEFINED)
+    return m_LatestPixel;
+  // This frame's request, into a slot that isn't waiting (one per frame is enough).
+  PixelSlot *slot = nullptr;
+  for (uint32_t i = 0; i < m_PixelSlots.size() && !slot; ++i) {
+    PixelSlot &s = m_PixelSlots[(m_NextPixelSlot + i) % m_PixelSlots.size()];
+    if (s.Serial == 0 || s.Serial == now)
+      slot = &s;
+  }
+  if (!slot)
+    return m_LatestPixel;
+  m_NextPixelSlot = (uint32_t)((slot - m_PixelSlots.data() + 1) % m_PixelSlots.size());
+  if (!slot->Buffer) {
+    Readback r = CreateReadback(4);
+    slot->Buffer = r.Buffer;
+    slot->Allocation = r.Allocation;
+    slot->Mapped = r.Mapped;
+  }
+  ctx.RecordOutsideRendering([&](VkCommandBuffer cmd) {
+    VulkanUtils::Transition(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageOffset = {x, y, 0};
+    copy.imageExtent = {1, 1, 1};
+    vkCmdCopyImageToBuffer(cmd, image.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, slot->Buffer, 1, &copy);
+  });
+  slot->Serial = now;
+  return m_LatestPixel;
 }
 
 void VulkanFramebuffer::ReadColorPixels(uint32_t attachmentIndex, std::vector<uint8_t> &rgba) {

@@ -30,6 +30,11 @@
 #endif
 #endif
 
+// A development build (RelWithDebInfo) keeps the profiler; its asserts are off, as in a release.
+#if defined(CE_DEVELOPMENT) && !defined(CE_PROFILE)
+#define CE_PROFILE
+#endif
+
 #define BIT(x) 1 << x
 
 #define BIND_EVENT_FN(fn)                                                      \

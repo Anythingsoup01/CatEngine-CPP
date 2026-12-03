@@ -607,10 +607,20 @@ CE_DEBUG
 )
 
 endif()
-if(CMAKE_BUILD_TYPE STREQUAL Release)
+if(CMAKE_BUILD_TYPE STREQUAL Release OR CMAKE_BUILD_TYPE STREQUAL MinSizeRel)
 
 target_compile_definitions(CatEngine PUBLIC
 CE_RELEASE
+)
+
+endif()
+# Working on the engine: optimized like a release (a Debug build is far too slow to play VR in),
+# with the engine's own log, the profiler and debug info kept. Vulkan validation is off unless
+# CE_VULKAN_VALIDATION=1 is set.
+if(CMAKE_BUILD_TYPE STREQUAL RelWithDebInfo)
+
+target_compile_definitions(CatEngine PUBLIC
+CE_DEVELOPMENT
 )
 
 endif()
