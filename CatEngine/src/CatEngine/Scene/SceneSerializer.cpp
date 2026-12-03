@@ -323,6 +323,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "NetworkObjectComponent" << YAML::BeginMap;
     out << YAML::Key << "SyncTransform" << YAML::Value << n.SyncTransform;
     out << YAML::Key << "SyncScale" << YAML::Value << n.SyncScale;
+    out << YAML::Key << "Transferable" << YAML::Value << n.Transferable;
     out << YAML::Key << "Authority" << YAML::Value
         << (n.Authority == NetworkAuthority::Owner       ? "Owner"
             : n.Authority == NetworkAuthority::Predicted ? "Predicted"
@@ -1187,6 +1188,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     auto &n = deserializedEntity.GetOrAddComponent<NetworkObjectComponent>();
     n.SyncTransform = node["SyncTransform"].as<bool>(true);
     n.SyncScale = node["SyncScale"].as<bool>(false);
+    n.Transferable = node["Transferable"].as<bool>(false);
     const std::string authority = node["Authority"].as<std::string>("Server");
     n.Authority = authority == "Owner"       ? NetworkAuthority::Owner
                   : authority == "Predicted" ? NetworkAuthority::Predicted

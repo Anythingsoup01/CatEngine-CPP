@@ -47,6 +47,9 @@ public:
   void ApplyImpulse(const Entity &entity, const glm::vec3 &impulse, const glm::vec3 *point, bool wake);
   void ApplyTorque(const Entity &entity, const glm::vec3 &torque, bool wake);
   void SetVelocity(const Entity &entity, const glm::vec3 &linear, const glm::vec3 &angular);
+  // The body made again now from its components (its Type changed, say), where its transform
+  // is, moving at `linear` / `angular` (the network handing an object to this peer).
+  void RebuildMoving(const Entity &entity, const glm::vec3 &linear, const glm::vec3 &angular);
   bool GetState(const Entity &entity, CatPhysics::BodyState &state) const;
 
   // The nearest body along from -> to (the entity it belongs to, the point and normal).

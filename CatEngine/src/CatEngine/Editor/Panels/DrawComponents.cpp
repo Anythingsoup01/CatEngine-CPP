@@ -1061,6 +1061,8 @@ bool DrawNetworkObjectComponent(Entity selection) {
         edited = true;
       }
       edited |= ImGuiDraw::CheckBox("Interpolate", component.Interpolate);
+      if (component.Authority == NetworkAuthority::Owner)
+        edited |= ImGuiDraw::CheckBox("Transferable", component.Transferable); // (players pick it up)
     }
     ImGui::TextDisabled(component.Authority == NetworkAuthority::Owner ? "The client that owns it moves it; the server passes it on."
                         : component.Authority == NetworkAuthority::Predicted

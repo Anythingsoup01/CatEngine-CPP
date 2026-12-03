@@ -1527,6 +1527,12 @@ static void Network_GetClientStats(uint32_t client, float *out) { WriteNetworkSt
 static void Network_SetStatsOverlay(bool visible) { Network::SetStatsOverlay(visible); }
 static bool Network_IsStatsOverlayVisible() { return Network::IsStatsOverlayVisible(); }
 static bool Network_IsControlling(uint64_t object) { return Network::IsControlling(object); }
+static bool Network_RequestOwnership(uint64_t object, bool take) {
+  if (take)
+    return Network::RequestOwnership(object);
+  Network::ReleaseOwnership(object);
+  return true;
+}
 static bool Network_SendInput(uint64_t object, const void *data, uint64_t size, float deltaTime) {
   return Network::SendInput(object, data, (size_t)size, deltaTime);
 }
@@ -1758,6 +1764,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Network_SetStatsOverlay);
   CE_ADD_INTERNAL_CALL(Network_IsStatsOverlayVisible);
   CE_ADD_INTERNAL_CALL(Network_IsControlling);
+  CE_ADD_INTERNAL_CALL(Network_RequestOwnership);
   CE_ADD_INTERNAL_CALL(Network_SendInput);
   CE_ADD_INTERNAL_CALL(Network_ReceiveInput);
   CE_ADD_INTERNAL_CALL(Network_PollCorrection);

@@ -123,6 +123,12 @@ public:
   // objects, its owner for owner-authority ones. True for everything when offline. (A predicted
   // object's owner moves it too, ahead of the server: IsControlling.)
   static bool HasAuthority(UUID object);
+  // A client: take a Transferable object (Network Object, Owner authority) while the server
+  // holds it, or give it back. It's this client's at once (HasAuthority) unless the server says
+  // someone else has it; given back, the server carries it on as it was moving (a throw). On the
+  // server both hand it back to the server. False if it can't be asked for.
+  static bool RequestOwnership(UUID object);
+  static void ReleaseOwnership(UUID object);
   // The object's ID on the server (a client's copy of a spawned object has an ID of its own).
   static UUID GetNetworkID(UUID object);
   // The object a network ID names on this peer (0 if there's none).

@@ -14,6 +14,9 @@ namespace CatEngine {
 enum class NetworkAuthority : uint8_t { Server = 0, Owner = 1, Predicted = 2 };
 
 // An object the network keeps the same on the server and every client (see Network/Network.h).
+// A physics body on it moves only where it's decided (the server, or the owner of an
+// owner-authority object): elsewhere it's kinematic, placed by the network, and it carries on
+// at the speed it had when it's handed over (a throw).
 // Objects saved in a scene are matched by their ID (every peer loads the same scene); objects
 // spawned while playing (Network::Spawn) are created on the clients by the server.
 struct NetworkObjectComponent {
@@ -21,6 +24,9 @@ struct NetworkObjectComponent {
   bool SyncScale = false;     // (scale too: most objects never change it)
   NetworkAuthority Authority = NetworkAuthority::Server;
   bool Interpolate = true;    // clients smooth between updates (off: jump to each one)
+  // (Owner authority) Clients may take it while the server holds it, and give it back
+  // (Network::RequestOwnership / ReleaseOwnership): things players pick up.
+  bool Transferable = false;
 
   // While playing (not saved): the client that owns it, 0 for the server.
   uint32_t Owner = 0;

@@ -4,6 +4,8 @@
 
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Physics/Physics.h"
+#include "CatEngine/Scene/Components/Physics/Physics3D.h"
+#include "CatEngine/Scene/Components/Physics/Rigidbody2D.h"
 #include "CatEngine/Scene/Components/Components.h"
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scene/Scene.h"
@@ -38,11 +40,13 @@ enum class Msg : uint8_t {
   Owner = 6,          // S->C: an object's owner changed
   User = 7,           // both ways: a script's message
   Input = 8,          // C->S: a predicted object's inputs the server hasn't acknowledged (unreliable)
+  RequestOwner = 9,   // C->S: take (1) or give back (0, with where it is and how it moves) a transferable object
 };
 
 // A snapshot entry's flags.
 constexpr uint8_t kEntryScale = 1; // its scale follows
 constexpr uint8_t kEntryAck = 2;   // (to the owner of a predicted object) the last input it reflects
+constexpr uint8_t kEntryVelocity = 4; // a physics body's linear and angular velocity follow
 
 constexpr size_t kMaxPendingInputs = 256;  // the owner's inputs kept until acknowledged
 constexpr size_t kInputsPerPacket = 32;    // sent again in every packet until acknowledged
@@ -208,6 +212,16 @@ struct State {
   std::unordered_map<uint64_t, uint32_t> NextSequence;
   std::unordered_map<uint64_t, double> LastCorrection; // the server time of the last one applied
   std::map<uint64_t, Network::Correction> Corrections; // by this peer's ID
+
+  // Physics bodies: the type each networked one was made with (this peer's ID), and the speed
+  // the last update gave it, to carry on at if it's handed to this peer.
+  std::unordered_map<uint64_t, uint8_t> BodyTypes;
+  struct Motion {
+    glm::vec3 Linear{0.0f}, Angular{0.0f};
+  };
+  std::unordered_map<uint64_t, Motion> Velocities;
+  // Ownership a client asked for or gave back, until the server answers (this peer's ID).
+  std::unordered_set<uint64_t> PendingTake, PendingRelease;
 
   bool StatsOverlay = false;
   double NextStatsLog = 0.0;
@@ -396,18 +410,54 @@ struct Entry {
   NetworkAuthority Authority;
   bool Scale;
   Pose Value;
+  bool HasVelocity = false;
+  State::Motion Velocity;
 };
 
+// A networked physics body's type as it was made (Static 0, Kinematic 1, Dynamic 2), -1 for none.
+int OriginalBodyType(Entity e) {
+  int current = -1;
+  if (e.HasComponent<Rigidbody3DComponent>())
+    current = (int)e.GetComponent<Rigidbody3DComponent>().Type;
+  else if (e.HasComponent<Rigidbody2DComponent>())
+    current = (int)e.GetComponent<Rigidbody2DComponent>().Type;
+  if (current < 0)
+    return -1;
+  auto [it, added] = s.BodyTypes.try_emplace((uint64_t)e.GetUUID(), (uint8_t)current);
+  return it->second;
+}
+
+// How a dynamic body is moving, for whoever takes it over.
+bool VelocityOf(Entity e, State::Motion &out) {
+  if (OriginalBodyType(e) != 2)
+    return false;
+  CatPhysics::BodyState state;
+  if (!Physics::Get().GetState(e, state))
+    return false;
+  out.Linear = {state.LinearVelocity.x, state.LinearVelocity.y, state.LinearVelocity.z};
+  out.Angular = {state.AngularVelocity.x, state.AngularVelocity.y, state.AngularVelocity.z};
+  return true;
+}
+
 // `ack`: the owner of a predicted object is told which input it reflects.
-void WriteEntry(Writer &w, const Entry &e, const uint32_t *ack = nullptr) {
-  w.U64(e.ID);
-  w.U8((e.Scale ? kEntryScale : 0) | (ack ? kEntryAck : 0));
+// An entry's pose: its flags, position, rotation, then scale, velocity and ack as the flags say.
+void WritePose(Writer &w, const Entry &e, const uint32_t *ack = nullptr) {
+  w.U8((e.Scale ? kEntryScale : 0) | (ack ? kEntryAck : 0) | (e.HasVelocity ? kEntryVelocity : 0));
   w.Vec3(e.Value.Position);
   w.Quat(e.Value.Rotation);
   if (e.Scale)
     w.Vec3(e.Value.Scale);
+  if (e.HasVelocity) {
+    w.Vec3(e.Velocity.Linear);
+    w.Vec3(e.Velocity.Angular);
+  }
   if (ack)
     w.U32(*ack);
+}
+
+void WriteEntry(Writer &w, const Entry &e, const uint32_t *ack = nullptr) {
+  w.U64(e.ID);
+  WritePose(w, e, ack);
 }
 
 void ServerSendSnapshots(Scene &scene) {
@@ -436,8 +486,11 @@ void ServerSendSnapshots(Scene &scene) {
     if (n.Authority == NetworkAuthority::Predicted && n.Owner != Network::kServer)
       if (auto it = s.InputsOf.find(id); it != s.InputsOf.end())
         ackDue = it->second.Processed != it->second.AckSent;
-    if (full || ackDue || now - sent.Changed < kResendAfterChange)
-      entries.push_back({id, n.Owner, n.Authority, n.SyncScale, pose});
+    if (full || ackDue || now - sent.Changed < kResendAfterChange) {
+      Entry entry{id, n.Owner, n.Authority, n.SyncScale, pose};
+      entry.HasVelocity = VelocityOf(e, entry.Velocity);
+      entries.push_back(entry);
+    }
   }
   if (entries.empty())
     return;
@@ -475,9 +528,12 @@ void ClientSendOwned(Scene &scene) {
   for (auto handle : view) {
     Entity e{handle, &scene};
     const auto &n = e.GetComponent<NetworkObjectComponent>();
-    if (!n.SyncTransform || n.Authority != NetworkAuthority::Owner || n.Owner != s.LocalID)
+    if (!n.SyncTransform || n.Authority != NetworkAuthority::Owner ||
+        (n.Owner != s.LocalID && !s.PendingTake.contains(e.GetUUID())))
       continue;
-    WriteEntry(w, {NetworkIDOf(e), n.Owner, NetworkAuthority::Owner, n.SyncScale, PoseOf(e)});
+    Entry entry{NetworkIDOf(e), n.Owner, NetworkAuthority::Owner, n.SyncScale, PoseOf(e)};
+    entry.HasVelocity = VelocityOf(e, entry.Velocity);
+    WriteEntry(w, entry);
     any = true;
     if (w.Size() >= kMaxUnreliableBytes) {
       SendRaw(s.Server, w.Data(), false);
@@ -501,8 +557,9 @@ void ClientPlaceRemote(Scene &scene) {
     if (!e || !e.HasComponent<NetworkObjectComponent>())
       continue;
     const auto &n = e.GetComponent<NetworkObjectComponent>();
-    if (!n.SyncTransform || (n.Authority != NetworkAuthority::Server && n.Owner == s.LocalID))
-      continue; // (ours: we move it, or predict it)
+    if (!n.SyncTransform || (n.Authority != NetworkAuthority::Server && n.Owner == s.LocalID) ||
+        s.PendingTake.contains(e.GetUUID()))
+      continue; // (ours: we move it, or predict it, or asked to)
     while (samples.size() > 2 && samples[1].Time <= renderTime)
       samples.pop_front();
     const Sample &a = samples.front();
@@ -549,6 +606,46 @@ void ClearObjects() {
   s.NextSequence.clear();
   s.LastCorrection.clear();
   s.Corrections.clear();
+  s.Velocities.clear();
+  s.PendingTake.clear();
+  s.PendingRelease.clear();
+  s.BodyTypes.clear();
+}
+
+void UpdateBodies(Scene &scene, bool offline);
+
+// Leaving the network: every body back as it was made, then what the network knew forgotten.
+void EndSession() {
+  if (s.Context)
+    UpdateBodies(*s.Context, true);
+  ClearObjects();
+}
+
+// Physics bodies move where they're decided: elsewhere they're kinematic (placed by the network);
+// handed to this peer, they carry on as they were moving. `offline`: every body as it was made.
+void UpdateBodies(Scene &scene, bool offline) {
+  auto view = scene.GetAllComponentsWith<NetworkObjectComponent>();
+  for (auto handle : view) {
+    Entity e{handle, &scene};
+    const int original = OriginalBodyType(e);
+    if (original != 2) // (only dynamic bodies are ever changed)
+      continue;
+    const bool decides = offline || Network::HasAuthority(e.GetUUID());
+    const int wanted = decides ? 2 : 1;
+    const bool is3D = e.HasComponent<Rigidbody3DComponent>();
+    const int current = is3D ? (int)e.GetComponent<Rigidbody3DComponent>().Type : (int)e.GetComponent<Rigidbody2DComponent>().Type;
+    if (current == wanted)
+      continue;
+    if (is3D)
+      e.GetComponent<Rigidbody3DComponent>().Type = (Rigidbody3DComponent::BodyType)wanted;
+    else
+      e.GetComponent<Rigidbody2DComponent>().Type = (Rigidbody2DComponent::BodyType)wanted;
+    State::Motion motion;
+    if (wanted == 2)
+      if (auto it = s.Velocities.find(e.GetUUID()); it != s.Velocities.end())
+        motion = it->second;
+    Physics::Get().RebuildMoving(e, motion.Linear, motion.Angular);
+  }
 }
 
 // The owner's prediction of an object, forgotten (it's gone, or someone else's now).
@@ -683,9 +780,17 @@ void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
       sample.Value.Rotation = r.Quat();
       if (sample.HasScale)
         sample.Value.Scale = r.Vec3();
+      State::Motion motion;
+      if (flags & kEntryVelocity) {
+        motion.Linear = r.Vec3();
+        motion.Angular = r.Vec3();
+      }
       const uint32_t ack = (flags & kEntryAck) ? r.U32() : 0;
       if (!r.Ok())
         break;
+      if (flags & kEntryVelocity)
+        if (Entity local = FindLocal(id))
+          s.Velocities[local.GetUUID()] = motion;
       if (flags & kEntryAck) {
         ClientCorrect(id, serverTime, sample, ack);
         continue;
@@ -703,8 +808,14 @@ void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
     const uint64_t id = r.U64();
     const uint32_t owner = r.U32();
     if (r.Ok()) {
-      SetOwnerOf(FindLocal(id), owner);
+      Entity e = FindLocal(id);
+      SetOwnerOf(e, owner);
       ForgetPrediction(id);
+      s.Samples.erase(id); // (from before: it starts again from where it is now)
+      if (e) {
+        s.PendingTake.erase(e.GetUUID());
+        s.PendingRelease.erase(e.GetUUID());
+      }
     }
     break;
   }
@@ -731,12 +842,18 @@ void HandleServerMessage(Scene *scene, uint32_t client, const uint8_t *data, siz
   case Msg::OwnerTransform: {
     while (r.Left() > 0) {
       const uint64_t id = r.U64();
-      const bool scale = r.U8() & 1;
+      const uint8_t flags = r.U8();
+      const bool scale = flags & kEntryScale;
       Pose pose;
       pose.Position = r.Vec3();
       pose.Rotation = r.Quat();
       if (scale)
         pose.Scale = r.Vec3();
+      State::Motion motion;
+      if (flags & kEntryVelocity) {
+        motion.Linear = r.Vec3();
+        motion.Angular = r.Vec3();
+      }
       if (!r.Ok() || !scene)
         break;
       Entity e = scene->GetEntityByUUID(id);
@@ -747,6 +864,49 @@ void HandleServerMessage(Scene *scene, uint32_t client, const uint8_t *data, siz
       if (n.Authority != NetworkAuthority::Owner || n.Owner != client)
         continue;
       Place(e, pose, scale && n.SyncScale);
+      if (flags & kEntryVelocity)
+        s.Velocities[id] = motion;
+    }
+    break;
+  }
+  case Msg::RequestOwner: {
+    const uint64_t id = r.U64();
+    const bool take = r.U8() != 0;
+    if (!r.Ok() || !scene)
+      break;
+    Entity e = scene->GetEntityByUUID(id);
+    if (!e || !e.HasComponent<NetworkObjectComponent>())
+      break;
+    const auto &n = e.GetComponent<NetworkObjectComponent>();
+    const bool allowed = n.Transferable && n.Authority == NetworkAuthority::Owner;
+    if (allowed && take && n.Owner == Network::kServer) {
+      Network::SetOwner(id, client); // (everyone hears)
+    } else if (allowed && !take && n.Owner == client) {
+      // Where the owner let go of it and how it was moving (a throw): the server carries on from there.
+      const uint8_t flags = r.U8();
+      Pose pose;
+      pose.Position = r.Vec3();
+      pose.Rotation = r.Quat();
+      if (flags & kEntryScale)
+        pose.Scale = r.Vec3();
+      State::Motion motion;
+      if (flags & kEntryVelocity) {
+        motion.Linear = r.Vec3();
+        motion.Angular = r.Vec3();
+      }
+      if (r.Ok()) {
+        Place(e, pose, (flags & kEntryScale) && n.SyncScale);
+        if (flags & kEntryVelocity)
+          s.Velocities[id] = motion;
+      }
+      Network::SetOwner(id, Network::kServer);
+    } else {
+      // No: the asker hears who has it, which settles what it asked for.
+      Writer w(Msg::Owner);
+      w.U64(id);
+      w.U32(n.Owner);
+      if (auto conn = s.Clients.find(client); conn != s.Clients.end())
+        SendRaw(conn->second, w.Data(), true);
     }
     break;
   }
@@ -901,7 +1061,7 @@ void HandleEvent(const NetworkTransport::Event &e) {
     s.Server = NetworkTransport::kNone;
     s.Connected = false;
     s.Mode = Network::Mode::Offline;
-    ClearObjects();
+    EndSession();
     Queue({Network::EventType::Disconnected, 0, e.Reason});
   }
 }
@@ -992,7 +1152,7 @@ void Network::Stop() {
     CE_CLI_INFO("Network: disconnected");
   }
   s.Mode = Mode::Offline;
-  ClearObjects();
+  EndSession();
   s.Events.clear();
   s.Messages.clear();
 }
@@ -1161,7 +1321,9 @@ bool Network::HasAuthority(UUID object) {
   const auto &n = e.GetComponent<NetworkObjectComponent>();
   if (s.Mode == Mode::Server) // (predicted objects too: the server decides, from the owner's input)
     return n.Authority != NetworkAuthority::Owner || n.Owner == kServer;
-  return n.Authority == NetworkAuthority::Owner && n.Owner == s.LocalID && s.LocalID != 0;
+  // (Asked for and not answered yet: ours until the server says otherwise.)
+  return n.Authority == NetworkAuthority::Owner && s.LocalID != 0 &&
+         (n.Owner == s.LocalID || s.PendingTake.contains((uint64_t)object));
 }
 
 UUID Network::GetNetworkID(UUID object) {
@@ -1175,6 +1337,62 @@ UUID Network::FindByNetworkID(UUID networkID) {
   Entity e = FindLocal(networkID);
   return e ? e.GetUUID() : UUID(0);
 }
+// ---- Ownership players ask for ----
+
+bool Network::RequestOwnership(UUID object) {
+  if (s.Mode == Mode::Offline)
+    return true;
+  if (!s.Context)
+    return false;
+  Entity e = s.Context->GetEntityByUUID(object);
+  if (!e || !e.HasComponent<NetworkObjectComponent>())
+    return false;
+  const auto &n = e.GetComponent<NetworkObjectComponent>();
+  if (s.Mode == Mode::Server) {
+    SetOwner(object, kServer);
+    return true;
+  }
+  if (!s.Connected || !n.Transferable || n.Authority != NetworkAuthority::Owner)
+    return false;
+  if (n.Owner == s.LocalID && !s.PendingRelease.contains((uint64_t)object))
+    return true;
+  if (n.Owner != kServer && n.Owner != s.LocalID)
+    return false; // (someone else has it)
+  s.PendingRelease.erase((uint64_t)object);
+  s.PendingTake.insert((uint64_t)object);
+  Writer w(Msg::RequestOwner);
+  w.U64(NetworkIDOf(e));
+  w.U8(1);
+  SendRaw(s.Server, w.Data(), true);
+  return true;
+}
+
+void Network::ReleaseOwnership(UUID object) {
+  if (s.Mode == Mode::Offline || !s.Context)
+    return;
+  Entity e = s.Context->GetEntityByUUID(object);
+  if (!e || !e.HasComponent<NetworkObjectComponent>())
+    return;
+  if (s.Mode == Mode::Server) {
+    SetOwner(object, kServer);
+    return;
+  }
+  const auto &n = e.GetComponent<NetworkObjectComponent>();
+  const bool asked = s.PendingTake.erase((uint64_t)object) > 0;
+  if (n.Owner != s.LocalID && !asked)
+    return;
+  // (Still ours until the server takes it back: it keeps hearing where it is, and how it moves.)
+  s.PendingRelease.insert((uint64_t)object);
+  Writer w(Msg::RequestOwner);
+  w.U64(NetworkIDOf(e));
+  w.U8(0);
+  // (Where it is and how it's moving now: the server carries on from exactly here.)
+  Entry entry{0, n.Owner, NetworkAuthority::Owner, n.SyncScale, PoseOf(e)};
+  entry.HasVelocity = VelocityOf(e, entry.Velocity);
+  WritePose(w, entry);
+  SendRaw(s.Server, w.Data(), true);
+}
+
 // ---- Prediction ----
 
 bool Network::IsControlling(UUID object) {
@@ -1406,6 +1624,7 @@ void Network::BeginFrame(Scene &scene) {
   if (s.Mode == Mode::Offline)
     return;
   ReceiveAll();
+  UpdateBodies(scene, false);
 }
 
 void Network::EndFrame(Scene &scene) {

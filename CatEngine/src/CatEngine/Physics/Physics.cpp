@@ -585,6 +585,24 @@ void Physics::ApplyTorque(const Entity &entity, const glm::vec3 &torque, bool wa
       space->World->AddTorque(it->second, ToCP(torque), wake);
 }
 
+void Physics::RebuildMoving(const Entity &entity, const glm::vec3 &linear, const glm::vec3 &angular) {
+  CE_PROFILE_FUNCTION();
+  Space *space = SpaceFor(entity);
+  if (!space || !space->World || !IsActive(entity))
+    return;
+  CatPhysics::BodyState state;
+  glm::vec3 position, euler, scale;
+  Math::DecomposeTransform(entity.GetWorldTransform(), position, euler, scale);
+  state.Position = ToCP(position);
+  state.Rotation = ToCP(glm::quat(euler));
+  state.LinearVelocity = ToCP(linear);
+  state.AngularVelocity = ToCP(angular);
+  state.Awake = true;
+  Build(*space, entity, &state);
+  const auto &transform = entity.GetComponent<TransformComponent>();
+  space->Written[entity.GetUUID()] = {transform.LocalPosition, transform.LocalRotation};
+}
+
 void Physics::SetVelocity(const Entity &entity, const glm::vec3 &linear, const glm::vec3 &angular) {
   if (Space *space = SpaceFor(entity))
     if (auto it = space->Bodies.find(entity.GetUUID()); it != space->Bodies.end())

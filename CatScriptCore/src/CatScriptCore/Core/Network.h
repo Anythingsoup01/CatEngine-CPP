@@ -255,6 +255,17 @@ public:
   // Whether this peer decides where the object is: the server for server-authority and predicted
   // objects, the owner for owner-authority ones (a player's avatar). Always true offline.
   static bool HasAuthority(const Object &object) { return !Network_HasAuthority || Network_HasAuthority(object); }
+  // A client: take a Transferable object (Network Object, Owner authority: things players pick
+  // up) while the server holds it, or give it back. It's yours at once (HasAuthority) unless the
+  // server says someone else has it; given back, the server carries it on as it was moving (a
+  // throw). (API 16)
+  //   on grab:    Network::RequestOwnership(item);
+  //   on release: Network::ReleaseOwnership(item);
+  static bool RequestOwnership(const Object &object) { return !Network_RequestOwnership || Network_RequestOwnership(object, true); }
+  static void ReleaseOwnership(const Object &object) {
+    if (Network_RequestOwnership)
+      Network_RequestOwnership(object, false);
+  }
   // Whether this client owns it (the server: whether nobody else does).
   static bool IsOwner(const Object &object) { return GetOwner(object) == GetLocalClientID(); }
   // The object's ID on the server, the same on every peer (to name it in messages).

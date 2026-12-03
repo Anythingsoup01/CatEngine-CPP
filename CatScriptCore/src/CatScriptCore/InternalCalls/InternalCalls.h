@@ -81,6 +81,7 @@ CE_ADD_INTERNAL_CALL(Network_GetClientStats, void, uint32_t, float *);
 CE_ADD_INTERNAL_CALL(Network_SetStatsOverlay, void, bool);
 CE_ADD_INTERNAL_CALL(Network_IsStatsOverlayVisible, bool);
 CE_ADD_INTERNAL_CALL(Network_IsControlling, bool, uint64_t);
+CE_ADD_INTERNAL_CALL(Network_RequestOwnership, bool, uint64_t, bool);
 CE_ADD_INTERNAL_CALL(Network_SendInput, bool, uint64_t, const void *, uint64_t, float);
 CE_ADD_INTERNAL_CALL(Network_ReceiveInput, bool, uint32_t *, uint64_t *, uint32_t *, float *, const void **, uint64_t *);
 CE_ADD_INTERNAL_CALL(Network_PollCorrection, bool, uint64_t *, uint32_t *, int32_t *);
