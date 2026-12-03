@@ -280,6 +280,11 @@ void Renderer2D::StartBatch() {
 
 void Renderer2D::Flush() {
   CE_PROFILE_FUNCTION();
+  // Sprites, circles and UI show from both sides (seen from behind, or flipped by a negative scale).
+  RenderCommand::SetFaceCulling(false);
+  struct CullingBack {
+    ~CullingBack() { RenderCommand::SetFaceCulling(true); }
+  } cullingBack;
   if (s_Data.QuadIndexCount) {
     uint32_t dataSize = (uint32_t)((uint8_t *)s_Data.QuadVertexBufferPtr -
                                    (uint8_t *)s_Data.QuadVertexBufferBase);

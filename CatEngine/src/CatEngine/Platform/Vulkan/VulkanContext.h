@@ -119,6 +119,7 @@ public:
   void SetLineWidth(float width) { m_LineWidth = width; }
   void SetDepthTest(bool enabled) { m_DepthTest = enabled; }
   void SetDepthWrite(bool enabled) { m_DepthWrite = enabled; } // (while the depth test is on)
+  void SetFaceCulling(bool enabled) { m_CullBack = enabled; }
   void DrawIndexed(uint32_t indexCount);
   void DrawLines(uint32_t vertexCount);
 
@@ -271,6 +272,7 @@ private:
   float m_LineWidth = 1.0f;
   bool m_DepthTest = false;
   bool m_DepthWrite = true;
+  bool m_CullBack = true;
   VkPipeline m_BoundPipeline = VK_NULL_HANDLE;
 
   struct PipelineKey {
@@ -280,7 +282,7 @@ private:
     uint32_t ColorCount;
     VkFormat DepthFormat;
     VkSampleCountFlagBits Samples;
-    bool Lines, DepthTest, DepthWrite;
+    bool Lines, DepthTest, DepthWrite, CullBack;
     bool operator==(const PipelineKey &) const = default;
   };
   struct PipelineKeyHash {

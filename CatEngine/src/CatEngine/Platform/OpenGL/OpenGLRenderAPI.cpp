@@ -117,4 +117,9 @@ void OpenGLRenderAPI::SetDepthWrite(bool enabled) {
   CE_PROFILE_FUNCTION();
   glDepthMask(enabled ? GL_TRUE : GL_FALSE);
 }
+
+void OpenGLRenderAPI::SetFaceCulling(bool enabled) {
+  CE_PROFILE_FUNCTION();
+  enabled ? glEnable(GL_CULL_FACE) : glDisable(GL_CULL_FACE);
+}
 } // namespace CatEngine

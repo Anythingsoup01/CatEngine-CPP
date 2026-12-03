@@ -18,6 +18,7 @@ public:
   void SetDepthTest(bool enabled) override;
   void ClearDepth() override;
   void SetDepthWrite(bool enabled) override;
+  void SetFaceCulling(bool enabled) override;
 };
 
 } // namespace CatEngine

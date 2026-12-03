@@ -132,6 +132,7 @@ src/CatEngine/Animation/AnimatorController.cpp
 src/CatEngine/Editor/Panels/AudioMixerPanel.cpp
 src/CatEngine/Packages/PackageManager.cpp
 src/CatEngine/Renderer/ExternalRendering.cpp
+src/CatEngine/Renderer/FramebufferTexture.cpp
 src/CatEngine/Editor/Panels/PackageManagerPanel.cpp
 src/CatEngine/Editor/Panels/AnimationPanel.cpp
 src/CatEngine/Editor/Panels/AnimatorPanel.cpp

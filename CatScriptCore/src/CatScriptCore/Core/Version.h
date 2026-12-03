@@ -23,5 +23,5 @@
 //  15: Network stats overlay, GetClientStats, RunsServerCode / RunsClientCode;
 //      Application::IsHeadless (dedicated servers)
 //  16: Network prediction: Predicted authority, IsControlling, SendInput, ReceiveInput, PollCorrection;
-//      RequestOwnership / ReleaseOwnership (Transferable objects)
+//      RequestOwnership / ReleaseOwnership (Transferable objects); RenderTexture::GetTexture
 #define CE_SCRIPT_API_VERSION 16

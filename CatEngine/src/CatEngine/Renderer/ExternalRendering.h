@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/Core/Core.h"
 
 #include <glm/glm.hpp>
@@ -23,6 +24,9 @@ namespace ExternalRendering {
 uint32_t CreateTarget(uint32_t width, uint32_t height); // 0 on failure
 void ReleaseTarget(uint32_t id);
 Ref<Framebuffer> GetTarget(uint32_t id);
+// The target's image as a texture (a runtime asset, the same one each time; 0 if there's no such
+// target): what's rendered into it shows wherever it's used, a frame later.
+AssetHandle GetTargetTexture(uint32_t id);
 void ReleaseAll(); // (scripts unloading, the project closing)
 
 // The scene from `position` facing `rotation` (-Z forward, +Y up), with a field of view given as

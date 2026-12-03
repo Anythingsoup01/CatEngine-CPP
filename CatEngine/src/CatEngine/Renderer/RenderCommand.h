@@ -58,6 +58,7 @@ public:
 
   static inline void SetDepthTest(bool enabled) { s_RenderAPI->SetDepthTest(enabled); }
   static inline void SetDepthWrite(bool enabled) { s_RenderAPI->SetDepthWrite(enabled); }
+  static inline void SetFaceCulling(bool enabled) { s_RenderAPI->SetFaceCulling(enabled); }
 
 private:
   static inline Scope<RenderAPI> s_RenderAPI = nullptr;

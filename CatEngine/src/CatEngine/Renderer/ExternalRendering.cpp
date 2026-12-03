@@ -4,7 +4,9 @@
 
 #include "CatEngine/Platform/Vulkan/VulkanContext.h"
 #include "CatEngine/Platform/Vulkan/VulkanFramebuffer.h"
+#include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/Renderer/Framebuffer.h"
+#include "CatEngine/Renderer/FramebufferTexture.h"
 #include "CatEngine/Renderer/RenderAPI.h"
 #include "CatEngine/Scene/Scene.h"
 
@@ -32,6 +34,7 @@ struct Request {
   CopyRequest Copy;
 };
 std::unordered_map<uint32_t, Ref<Framebuffer>> s_Targets;
+std::unordered_map<uint32_t, AssetHandle> s_TargetTextures; // (runtime assets)
 uint32_t s_NextID = 1;
 std::vector<Request> s_Queue;
 bool s_ExternalWork = false; // copies into external images recorded since the last FinishGPUWork
@@ -56,6 +59,21 @@ uint32_t CreateTarget(uint32_t width, uint32_t height) {
 void ReleaseTarget(uint32_t id) {
   std::erase_if(s_Queue, [&](const Request &r) { return (r.IsCopy ? r.Copy.Target : r.Render.Target) == id; });
   s_Targets.erase(id);
+  if (auto it = s_TargetTextures.find(id); it != s_TargetTextures.end()) {
+    AssetManager::RemoveRuntimeAsset(it->second);
+    s_TargetTextures.erase(it);
+  }
+}
+
+AssetHandle GetTargetTexture(uint32_t id) {
+  if (auto it = s_TargetTextures.find(id); it != s_TargetTextures.end())
+    return it->second;
+  Ref<Framebuffer> fb = GetTarget(id);
+  if (!fb)
+    return 0;
+  const AssetHandle handle = AssetManager::AddRuntimeAsset(CreateRef<FramebufferTexture2D>(fb));
+  s_TargetTextures[id] = handle;
+  return handle;
 }
 
 Ref<Framebuffer> GetTarget(uint32_t id) {
@@ -66,6 +84,9 @@ Ref<Framebuffer> GetTarget(uint32_t id) {
 void ReleaseAll() {
   s_Queue.clear();
   s_Targets.clear();
+  for (auto &[id, handle] : s_TargetTextures)
+    AssetManager::RemoveRuntimeAsset(handle);
+  s_TargetTextures.clear();
 }
 
 void QueueRender(uint32_t target, const Ref<Scene> &scene, const glm::vec3 &position, const glm::quat &rotation,

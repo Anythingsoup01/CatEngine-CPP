@@ -31,6 +31,7 @@ public:
   void SetLineThickness(float) override {}
   void SetDepthTest(bool) override {}
   void SetDepthWrite(bool) override {}
+  void SetFaceCulling(bool) override {}
 };
 
 class NullGraphicsContext final : public GraphicsContext {

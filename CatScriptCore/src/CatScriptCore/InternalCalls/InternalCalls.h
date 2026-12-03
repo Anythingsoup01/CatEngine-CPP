@@ -224,6 +224,7 @@ CE_ADD_INTERNAL_CALL(DynamicTexture_Resize, bool, uint64_t, uint32_t, uint32_t)
 CE_ADD_INTERNAL_CALL(DynamicTexture_Release, void, uint64_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene, void, uint32_t, CatEngine::Vector3 *, CatEngine::Vector4 *, CatEngine::Vector4 *, float, float)
 CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage, bool, uint32_t, uint64_t, uint32_t, uint32_t, int32_t)
+CE_ADD_INTERNAL_CALL(RenderTexture_GetTexture, uint64_t, uint32_t)
 
 // Audio Internal Calls
 CE_ADD_INTERNAL_CALL(AudioSource_GetClip, uint64_t, uint64_t)

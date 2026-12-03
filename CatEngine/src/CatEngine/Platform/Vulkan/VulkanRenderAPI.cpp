@@ -69,4 +69,9 @@ void VulkanRenderAPI::SetDepthWrite(bool enabled) {
   VulkanContext::Get().SetDepthWrite(enabled);
 }
 
+void VulkanRenderAPI::SetFaceCulling(bool enabled) {
+  CE_PROFILE_FUNCTION();
+  VulkanContext::Get().SetFaceCulling(enabled);
+}
+
 } // namespace CatEngine

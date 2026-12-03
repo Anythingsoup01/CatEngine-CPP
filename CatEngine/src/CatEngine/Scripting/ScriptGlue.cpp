@@ -258,6 +258,7 @@ static bool Graphics_GetVulkanHandles(ScriptVulkanHandles *out) {
 static void Graphics_Finish() { ExternalRendering::WaitForGPU(); }
 static uint32_t RenderTexture_Create(uint32_t w, uint32_t h) { return ExternalRendering::CreateTarget(w, h); }
 static void RenderTexture_Release(uint32_t id) { ExternalRendering::ReleaseTarget(id); }
+static uint64_t RenderTexture_GetTexture(uint32_t id) { return ExternalRendering::GetTargetTexture(id); }
 static void RenderTexture_RenderScene(uint32_t id, glm::vec3 *position, glm::vec4 *rotation, glm::vec4 *fov, float nearClip, float farClip) {
   if (!position || !rotation || !fov)
     return;
@@ -1709,6 +1710,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(RenderTexture_Release);
   CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);
   CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage);
+  CE_ADD_INTERNAL_CALL(RenderTexture_GetTexture);
   CE_ADD_INTERNAL_CALL(DynamicTexture_Create);
   CE_ADD_INTERNAL_CALL(DynamicTexture_SetPixels);
   CE_ADD_INTERNAL_CALL(DynamicTexture_Resize);

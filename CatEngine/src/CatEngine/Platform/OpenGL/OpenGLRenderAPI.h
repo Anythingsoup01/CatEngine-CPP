@@ -21,5 +21,6 @@ public:
   virtual void SetDepthTest(bool enabled) override;
   virtual void ClearDepth() override;
   virtual void SetDepthWrite(bool enabled) override;
+  virtual void SetFaceCulling(bool enabled) override;
 };
 } // namespace CatEngine

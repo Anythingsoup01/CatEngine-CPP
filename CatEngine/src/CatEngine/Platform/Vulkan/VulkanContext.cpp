@@ -993,7 +993,7 @@ size_t VulkanContext::PipelineKeyHash::operator()(const PipelineKey &k) const {
   for (uint32_t i = 0; i < k.ColorCount; ++i)
     h = h * 31 + (size_t)k.ColorFormats[i];
   return h * 31 + (size_t)k.DepthFormat * 7 + (size_t)k.Samples * 13 + (k.Lines ? 3 : 0) + (k.DepthTest ? 5 : 0) +
-         (k.DepthWrite ? 11 : 0);
+         (k.DepthWrite ? 11 : 0) + (k.CullBack ? 17 : 0);
 }
 
 VkPipeline VulkanContext::GetPipeline(bool lines) {
@@ -1010,6 +1010,7 @@ VkPipeline VulkanContext::GetPipeline(bool lines) {
   key.Lines = lines;
   key.DepthTest = m_DepthTest && key.DepthFormat != VK_FORMAT_UNDEFINED;
   key.DepthWrite = key.DepthTest && m_DepthWrite;
+  key.CullBack = m_CullBack;
   if (auto it = m_Pipelines.find(key); it != m_Pipelines.end())
     return it->second;
 
@@ -1036,11 +1037,11 @@ VkPipeline VulkanContext::GetPipeline(bool lines) {
   viewport.viewportCount = 1;
   viewport.scissorCount = 1;
 
-  // OpenGL's state: back faces culled, counter-clockwise in front. (With the same memory layout
+  // OpenGL's state: back faces culled (unless SetFaceCulling(false)), counter-clockwise in front. (With the same memory layout
   // as OpenGL, Vulkan sees that winding as clockwise.)
   VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
   raster.polygonMode = VK_POLYGON_MODE_FILL;
-  raster.cullMode = VK_CULL_MODE_BACK_BIT;
+  raster.cullMode = key.CullBack ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
   raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
   raster.lineWidth = 1.0f;
   raster.depthClampEnable = m_DepthClipControl ? VK_FALSE : VK_FALSE;

@@ -32,6 +32,8 @@ public:
   virtual void SetDepthTest(bool enabled) = 0;
   // Whether passing fragments write their depth (while the test is on). On by default.
   virtual void SetDepthWrite(bool enabled) = 0;
+  // Back faces left out (the default: meshes), or both sides drawn (sprites, flat quads).
+  virtual void SetFaceCulling(bool enabled) = 0;
 
   static API Get() { return s_API; }
   static void Set(API api) { s_API = api; }
