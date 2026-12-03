@@ -206,6 +206,9 @@ void EditorLayer::ClearCompiledCaches() {
       it.disable_recursion_pending();
     }
   }
+  // (and the scripts built for other platforms' targets: GameBuilder's)
+  if (const auto targets = Project::GetProjectDirectory() / ".capy-targets"; std::filesystem::exists(targets, ec))
+    caches.push_back(targets);
   for (const auto &cache : caches) {
     std::filesystem::remove_all(cache, ec);
     CE_CLI_INFO("Build platform: cleared {}", cache.string());

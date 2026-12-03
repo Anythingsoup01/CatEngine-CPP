@@ -21,7 +21,9 @@ if(ANDROID)
   add_subdirectory(vendor/Capybara)
   add_subdirectory(CatEngine)
   add_subdirectory(CatRuntime)
-  add_dependencies(CatRuntime CatPhysics)
+  # The script core: games' scripts link to it (and it ships with them).
+  add_subdirectory(CatScriptCore)
+  add_dependencies(CatRuntime CatPhysics CatScriptCore)
   return()
 endif()
 

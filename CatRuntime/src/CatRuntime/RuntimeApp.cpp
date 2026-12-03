@@ -78,10 +78,21 @@ Application *CreateApplication(const ApplicationCommandLineArgs &args) {
     // was started from. Its scripts are already built: no compiler or sources.
     std::filesystem::current_path(shippedRoot);
     project = shippedRoot / manifest["Project"];
-    if (manifest.contains("ScriptCore")) // (a game without one has no scripts: Android's, for now)
-      ScriptEngine::UsePrebuilt(shippedRoot / manifest["ScriptCore"],
-                              manifest.contains("Scripts") ? shippedRoot / manifest["Scripts"] : std::filesystem::path(),
-                              shippedRoot / manifest["ScriptCoreHeaders"]);
+    if (manifest.contains("ScriptCore")) { // (a game without one has no scripts)
+      // Android: the libraries are the APK's (lib/<abi>/), loaded by name; elsewhere, files of the game's.
+      auto library = [&](const std::string &key) -> std::filesystem::path {
+        if (!manifest.contains(key))
+          return {};
+#ifdef CE_PLATFORM_ANDROID
+        return manifest[key];
+#else
+        return shippedRoot / manifest[key];
+#endif
+      };
+      ScriptEngine::UsePrebuilt(library("ScriptCore"), library("Scripts"), shippedRoot / manifest["ScriptCoreHeaders"],
+                                manifest.contains("ScriptLayouts") ? shippedRoot / manifest["ScriptLayouts"]
+                                                                   : std::filesystem::path());
+    }
   } else {
     project = FindProject(args);
   }

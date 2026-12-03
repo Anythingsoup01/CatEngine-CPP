@@ -23,9 +23,15 @@ src
 target_compile_options(CatScriptCore PRIVATE
 -fPIC
 -gdwarf-4
--rdynamic
--fno-gnu-unique
 )
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(CatScriptCore PRIVATE -rdynamic -fno-gnu-unique)
+endif()
+if(ANDROID)
+  # Scripts link to it by name: libCatScriptCore.so, in the app's library folder. It uses
+  # nothing of the engine's directly (internal calls are bound when it's loaded), only libc++.
+  target_link_options(CatScriptCore PRIVATE -Wl,--no-undefined)
+endif()
 
 
 

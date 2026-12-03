@@ -263,6 +263,77 @@ void GatherShaders(CatBuild::Request &request, std::vector<std::string> &notes) 
   }
 }
 
+// The project's scripts built with a target's toolchain (another platform's compiler), apart
+// from the editor's: in <project>/.capy-targets/<Platform>-<arch> (outside Assets/, where every
+// .cpp is a script: the editor's generated ones in .capy too). Only what changed compiles again.
+// Their classes are read here into a layouts file: the device has no libdwarf to read them.
+bool BuildScriptsForTarget(const std::string &platform, const CatBuild::Target &target, CatBuild::Request &request,
+                           std::vector<std::string> &steps, std::string &error) {
+  const CatBuild::ScriptToolchain &tc = target.Toolchain;
+  std::error_code ec;
+  if (!tc.Missing.empty()) {
+    error = "can't build the scripts for " + target.DisplayName + ": " + tc.Missing;
+    return false;
+  }
+  if (tc.ScriptCore.empty() || !fs::exists(tc.ScriptCore, ec)) {
+    error = "the engine has no script core built for " + target.DisplayName + " (" + tc.ScriptCore.string() + ")";
+    return false;
+  }
+  const fs::path dir = request.ProjectDirectory / ".capy-targets" / (platform + "-" + target.Architecture);
+  fs::create_directories(dir, ec);
+
+  Capybara::Toolchain toolchain;
+  toolchain.Compiler = "\"" + tc.Compiler + "\"";
+  toolchain.Nm = tc.Nm.empty() ? std::string("nm") : "\"" + tc.Nm + "\"";
+  toolchain.CompileFlags = tc.CompileFlags;
+  if (request.Release)
+    toolchain.CompileFlags.push_back("-O2");
+  toolchain.LinkFlags = tc.LinkFlags;
+  toolchain.Cross = true;
+
+  Capybara::JitCompiler jit;
+  jit.SetToolchain(toolchain);
+  jit.SetExternalLibrary(tc.ScriptCore, request.ScriptCoreHeaders);
+  jit.SetExtraIncludeDirectories({request.EngineRoot / "CatPhysics/include"});
+  jit.SetBuildDirectory(dir);
+  jit.SetSourcePath(request.AssetDirectory);
+  int errors = 0;
+  jit.SetDiagnosticCallback([&](const Capybara::CompileDiagnostic &d) {
+    std::string where = d.File.empty() ? std::string() : d.File.filename().string();
+    if (d.Line > 0)
+      where += ":" + std::to_string(d.Line);
+    const std::string text = (where.empty() ? "" : where + ": ") + d.Message;
+    if (d.Level == Capybara::CompileDiagnostic::Severity::Error) {
+      ++errors;
+      CE_API_ERROR("Build ({}): {}", target.DisplayName, text);
+    } else {
+      CE_API_WARN("Build ({}): {}", target.DisplayName, text);
+    }
+  });
+  jit.SetProgressCallback([&](const std::string &what) { LoadingScreen::Status(what + " for " + target.DisplayName); });
+
+  const bool built = jit.CompileOutdated();
+  if (errors > 0 || jit.GetLastErrorCount() > 0 || !built) {
+    error = "the scripts didn't build for " + target.DisplayName +
+            (errors > 0 ? " (" + std::to_string(errors) + " errors: see the Console)" : std::string());
+    return false;
+  }
+  const fs::path library = dir / "CapyRuntimeLib.so";
+  const fs::path layouts = dir / "CapyRuntimeLib.layouts";
+  std::string why;
+  LoadingScreen::Status("Reading the scripts' classes");
+  if (!Capybara::Capybara::WriteLayouts(library, layouts, why)) {
+    error = "couldn't read the classes of the scripts built for " + target.DisplayName + ": " + why;
+    return false;
+  }
+  request.ScriptsLibrary = library;
+  request.ScriptLayouts = layouts;
+  request.ScriptCoreLibrary = tc.ScriptCore;
+  steps.push_back("Scripts built for " + target.DisplayName + " (" +
+                  fs::relative(dir, request.ProjectDirectory, ec).generic_string() + ")");
+  return true;
+}
+
 } // namespace
 
 // (The engine's build folder: where its library is, build/CatEngine/libCatEngine.so.)
@@ -428,6 +499,8 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
     request.ScriptsLibrary = request.AssetDirectory / ".capy/CapyRuntimeLib.so";
     if (!fs::exists(request.ScriptsLibrary, ec))
       return fail("the scripts didn't build");
+    if (!target->Scripts)
+      return fail("this project has scripts, and " + target->DisplayName + " can't run them");
     for (auto it = fs::recursive_directory_iterator(request.AssetDirectory, ec); !ec && it != fs::recursive_directory_iterator();
          it.increment(ec)) {
       if (it->path().filename().string().starts_with(".")) {
@@ -441,6 +514,14 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
   }
 
   // ---- Shaders: compiled into the game by the platform ----
+  // For another computer: built again with its toolchain (the editor's build above has already
+  // reported any errors where it shows script errors).
+  if (!request.ScriptsLibrary.empty() && !target->Toolchain.Compiler.empty()) {
+    std::string error;
+    if (!BuildScriptsForTarget(info->Name, *target, request, result.Steps, error))
+      return fail(error);
+  }
+
   LoadingScreen::Step("Gathering shaders");
   GatherShaders(request, result.Steps);
 

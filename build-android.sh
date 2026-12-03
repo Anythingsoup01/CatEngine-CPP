@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------------------------------------
 # Builds CatEngine's player for Android: build-android/<abi>/, what CatBuild-Android packs into
 # a game's APK (CatRuntime/libCatRuntime.so: the engine and the player; Physics/: the physics
-# engines). CatHub runs it when an engine is installed with the Android build platform.
+# engines; CatScriptCore/libCatScriptCore.so: what games' scripts link to). CatHub runs it when an engine is installed with the Android build platform.
 #
 #   ./build-android.sh                    every ABI (arm64-v8a, x86_64)
 #   ./build-android.sh arm64-v8a          one
@@ -109,6 +109,6 @@ for abi in "${ABIS[@]}"; do
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$MIN_SDK" -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCAPYBARA_FFI_DIR="$out/deps" \
     -DCATPHYSICS_BUILD_TESTS=OFF >/dev/null
-  cmake --build "$out" --target CatRuntime -j"$JOBS"
+  cmake --build "$out" --target CatRuntime CatScriptCore -j"$JOBS"
   say "Built: $out/CatRuntime/libCatRuntime.so"
 done

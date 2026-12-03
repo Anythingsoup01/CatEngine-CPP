@@ -16,11 +16,11 @@
 Engine: CatEngine
 Version: 0.1.2
 ScriptAPI: 12
-BuildPlatformAPI: 3
+BuildPlatformAPI: 4
 
 BuildPlatforms:
   - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: c992c1d, Description: "Games for Linux (x86_64, aarch64)"}
-  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: 048f732, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
+  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: 2c57068, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
 
 Features:
   Rendering:
@@ -98,6 +98,8 @@ Features:
     - {Id: Build.Platform.Android, Description: "Games for Android phones, tablets and Meta Quest (an APK), through CatBuild-Android; the engine built for Android with build-android.sh (Vulkan 1.3; no scripts yet)"}
     - {Id: Build.Settings, Description: "File > Build Settings, like Unity's: Scenes In Build, the platforms with the active one, each target's requirements, Player Settings, Switch Platform / Build / Build And Run"}
     - {Id: Build.PlatformSwitch, Description: "Switching platform, target or to a new version of the platform fits the project to it (its renderer) and restarts the editor with everything compiled and loaded again"}
+    - {Id: Build.ScriptToolchains, Description: "A target can build scripts with its own compiler (build platform API 4): the editor compiles them with it, shows their errors in the Console, and reads their classes into a layouts file the player loads them with"}
+    - {Id: Build.Platform.Android.Scripts, Description: "Android games run their scripts: built with the NDK's clang against the engine's Android script core (build-android.sh builds it)"}
     - {Id: Build.TargetRequirements, Description: "Build platforms say each target's renderers, whether scripts build for it, and what a device needs (build platform API 3)"}
 
   Hub:

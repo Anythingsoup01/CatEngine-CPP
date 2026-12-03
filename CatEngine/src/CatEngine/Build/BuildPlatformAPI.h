@@ -38,7 +38,7 @@ namespace CatBuild {
 
 // Raise when Request, Result or Platform change: the engine won't load a platform built for
 // another version.
-constexpr uint32_t kApiVersion = 3;
+constexpr uint32_t kApiVersion = 4;
 
 // The computer building.
 struct Host {
@@ -46,6 +46,19 @@ struct Host {
   std::string Architecture;          // "x86_64", "aarch64"
   std::filesystem::path EngineRoot;  // the engine's checkout or install (Resources/ is here)
   std::filesystem::path EngineBuild; // where it was built (build/: the engine's binaries, its tools)
+};
+
+// How a target's scripts are built, when the editor's own compiler (the host's g++, for this
+// computer) can't: a cross compiler and that platform's build of the script core. The editor
+// compiles them with it, reports errors in its Console, and reads their classes here (into
+// Request::ScriptLayouts), since the device can't.
+struct ScriptToolchain {
+  std::string Compiler;                    // empty: the editor's (the scripts it already built)
+  std::string Nm;                          // the toolchain's nm
+  std::vector<std::string> CompileFlags;   // "--target=aarch64-linux-android29"...
+  std::vector<std::string> LinkFlags;
+  std::filesystem::path ScriptCore;        // the target's CatScriptCore library (they link to it)
+  std::string Missing;                     // what isn't there to build them, if anything
 };
 
 // What a platform can build for: an architecture, and a kind of device when that changes the
@@ -62,6 +75,7 @@ struct Target {
   // compiled again for it.
   std::vector<std::string> Renderers; // the renderers its games run, best first ("Vulkan", "OpenGL"); empty: any
   bool Scripts = true;                // a project's scripts build for it
+  ScriptToolchain Toolchain;          // with what (see ScriptToolchain)
   std::vector<std::string> Requirements; // what a device needs to run them, for the window ("A Vulkan 1.3 GPU")
 };
 
@@ -101,6 +115,9 @@ struct Request {
   std::filesystem::path ScriptsLibrary;
   std::vector<std::filesystem::path> ScriptSources; // the project's .cpp scripts
   std::filesystem::path ScriptCoreHeaders;          // CatScriptCore/src
+  // Built with the target's ScriptToolchain: ScriptsLibrary is the target's, ScriptCoreLibrary
+  // too, and this is the classes in it (Capybara's layouts file), for the player to load them with.
+  std::filesystem::path ScriptLayouts;
 
   // ---- The engine ----
   std::filesystem::path EngineRoot;        // Resources/ is here

@@ -1010,7 +1010,7 @@ void ScriptEngine::CapyInit() {
   // A shipped game: its scripts were built with it. Loaded as they are: no compiler, no sources.
   if (IsPrebuilt()) {
     Capybara::Capybara::SetExternalLibrary(s_PrebuiltCore, s_PrebuiltHeaders);
-    if (!s_PrebuiltScripts.empty() && !Capybara::Capybara::LoadPrebuilt(s_PrebuiltScripts))
+    if (!s_PrebuiltScripts.empty() && !Capybara::Capybara::LoadPrebuilt(s_PrebuiltScripts, s_PrebuiltLayouts))
       CE_API_ERROR("Couldn't load the game's scripts ({})", s_PrebuiltScripts.string());
     return;
   }

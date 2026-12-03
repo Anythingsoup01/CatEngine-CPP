@@ -311,12 +311,16 @@ public:
 
   // A shipped game: scripts already built. Init loads `scripts` (linked against `scriptCore`)
   // as they are, with no compiler, sources or file watcher; `scriptCoreHeaders` is where the
-  // script core's own type names are read from (so they aren't taken for scripts).
+  // script core's own type names are read from (so they aren't taken for scripts). `layouts`:
+  // the scripts' classes, read when they were built (Capybara's layouts file), for a platform
+  // that can't read them from the library (Android); empty: read from it. A library given by
+  // bare name ("libCatScriptCore.so") is found by the system, in the app's own library folder.
   static void UsePrebuilt(const std::filesystem::path &scriptCore, const std::filesystem::path &scripts,
-                          const std::filesystem::path &scriptCoreHeaders) {
+                          const std::filesystem::path &scriptCoreHeaders, const std::filesystem::path &layouts = {}) {
     s_PrebuiltCore = scriptCore;
     s_PrebuiltScripts = scripts;
     s_PrebuiltHeaders = scriptCoreHeaders;
+    s_PrebuiltLayouts = layouts;
   }
   static bool IsPrebuilt() { return !s_PrebuiltCore.empty(); } // (scripts may be empty: a game without any)
 
@@ -351,7 +355,7 @@ private:
 
 private:
   static inline ScriptEngine *s_Instance;
-  static inline std::filesystem::path s_PrebuiltCore, s_PrebuiltScripts, s_PrebuiltHeaders; // (UsePrebuilt)
+  static inline std::filesystem::path s_PrebuiltCore, s_PrebuiltScripts, s_PrebuiltHeaders, s_PrebuiltLayouts; // (UsePrebuilt)
 
   std::unordered_set<std::string> m_EngineTypeNames;
   std::unordered_map<std::string, std::vector<UICallableMethod>> m_CallableMethodCache; // per class, until reload

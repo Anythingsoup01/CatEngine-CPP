@@ -319,13 +319,25 @@ void BuildPanel::DrawSelected() {
       s_HasScripts = ProjectHasScripts();
       s_CheckedFrame = ImGui::GetFrameCount();
     }
-    const bool fits = target.Scripts || !s_HasScripts;
+    // A target built with its own toolchain (another platform's compiler) may lack it.
+    const std::string &missing = target.Toolchain.Missing;
+    const bool canBuild = target.Scripts && missing.empty();
+    const bool fits = canBuild || !s_HasScripts;
     ImGui::TextColored(fits ? EditorTheme::Success : EditorTheme::Error, fits ? "OK" : "No");
     ImGui::SameLine();
-    ImGui::TextWrapped("%s", target.Scripts       ? "Scripts: built for it"
-                             : !s_HasScripts      ? "Scripts: none in this project (it can't build scripts yet)"
-                                                  : "Scripts: it can't build them yet, and this project has some: "
-                                                    "its builds fail until they're taken out");
+    if (canBuild)
+      ImGui::TextWrapped("%s", target.Toolchain.Compiler.empty()
+                                   ? "Scripts: built for it"
+                                   : "Scripts: built for it with its own compiler when the game is built (their "
+                                     "errors show in the Console)");
+    else if (!s_HasScripts)
+      ImGui::TextWrapped("Scripts: none in this project (%s)",
+                         target.Scripts ? ("it can't build them now: " + missing).c_str() : "it can't build scripts");
+    else if (target.Scripts)
+      ImGui::TextWrapped("Scripts: this project has some, and they can't be built for it now: %s", missing.c_str());
+    else
+      ImGui::TextWrapped("Scripts: it can't build them, and this project has some: its builds fail until they're "
+                         "taken out");
   }
   if (!target.Requirements.empty()) {
     ImGui::Spacing();
