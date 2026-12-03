@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/Renderer/Mesh.h"
 #include "CatEngine/Core/LoadingScreen.h"
 #include "SceneSerializer.h"
 #include "CatEngine/Project/Project.h"
@@ -694,6 +695,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     for (AssetHandle material : mrc.Materials)
       out << material;
     out << YAML::EndSeq;
+    out << YAML::Key << "Lod" << YAML::Value << mrc.Lod;
+    out << YAML::Key << "CastShadows" << YAML::Value << mrc.CastShadows;
     out << YAML::Key << "PrefabDirty" << YAML::Value << mrc.PrefabDirty;
     if (s_ClearEditFlags) mrc.EditDirty = false;
     out << YAML::EndMap;
@@ -1613,6 +1616,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     if (const YAML::Node materials = node["Materials"]; materials && materials.IsSequence())
       for (const YAML::Node &m : materials)
         mrc.Materials.push_back(m.as<UUID>(UUID(0)));
+    mrc.Lod = std::min(node["Lod"].as<uint32_t>(0), Mesh::kMaxLods - 1);
+    mrc.CastShadows = node["CastShadows"].as<bool>(true);
     mrc.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
 

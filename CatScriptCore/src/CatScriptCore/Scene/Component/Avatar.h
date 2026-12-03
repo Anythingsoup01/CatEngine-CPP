@@ -35,6 +35,16 @@ struct Avatar {
   void SetGrip(float left, float right) const { Avatar_SetGrip(m_EntityID, left, right); }
   bool IsTracked() const { return Avatar_IsTracked(m_EntityID); }
 
+  // The size of the person it follows, against the body as made: all of them (1: as made) and
+  // their arms on top of that (1: in proportion). The body is scaled to it (about its feet) and
+  // its arms stretched, so its head and hands are where theirs are. Set it on the copy you
+  // control: it goes to everyone with the tracking. (API 24)
+  void SetSize(float scale, float armScale = 1.0f) const {
+    if (Avatar_SetSize)
+      Avatar_SetSize(m_EntityID, scale, armScale);
+  }
+  bool GetSize(float &scale, float &armScale) const { return Avatar_GetSize && Avatar_GetSize(m_EntityID, &scale, &armScale); }
+
   // Where its head (0) and hands (1 left, 2 right) are now, in the world: what its controller
   // sent, on every peer (a server checking what a player could reach). Rotation in radians;
   // grip 0..1 (hands). False until it has tracking. (API 19)

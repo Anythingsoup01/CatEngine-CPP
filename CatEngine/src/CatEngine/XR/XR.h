@@ -112,6 +112,15 @@ public:
   // Moderate counts as Strong); Strong if it's held by its centre or not held.
   static XRGripStrength GetGripStrength(const Entity &grabbable);
 
+  // ---- The player's size ----
+  // The person in the headset measured against an avatar as made (one with an XR Avatar following
+  // this headset, posed at least once): `scale`, their size over its, from how high their eyes
+  // are over the rig's floor (standing up straight); and, when they hold their arms straight out
+  // to the sides (a T: hands at shoulder height, as far apart as they go), `armScale`, their arms
+  // over its once scaled, and `arms` true. Give them to the avatar (its Tracking.Scale and
+  // ArmScale) to size it. False: no headset pose, or no such avatar.
+  static bool MeasureAvatar(const Entity &avatar, float &scale, float &armScale, bool &arms);
+
   // ---- Passthrough (the room behind the game) ----
   static void SetPassthrough(bool on);
   static bool IsPassthroughWanted();

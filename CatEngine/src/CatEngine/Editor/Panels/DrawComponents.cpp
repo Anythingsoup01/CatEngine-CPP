@@ -2491,6 +2491,31 @@ bool DrawMeshRendererComponent(Entity selection) {
                                 component.Materials[i], AssetType::Material, {}, none.c_str());
       }
     }
+    ImGui::Spacing();
+    edited |= ImGuiDraw::CheckBox("Cast Shadows", component.CastShadows);
+    int lod = (int)component.Lod;
+    if (ImGuiDraw::Int1("Level of Detail", lod, 1, 0, (int)Mesh::kMaxLods - 1)) {
+      component.Lod = (uint32_t)std::clamp(lod, 0, (int)Mesh::kMaxLods - 1);
+      edited = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+      ImGui::SetTooltip("0: the mesh itself; each level after has about half the triangles (games set it by distance)");
+    if (mesh && component.Lod > 0) {
+      const uint32_t levels = mesh->GetLodCount();
+      ImGuiDraw::PropertyLabel("");
+      if (levels > component.Lod)
+        ImGui::TextDisabled("%u triangles at this level",
+                            [&] {
+                              uint32_t triangles = 0;
+                              for (uint32_t i = 0; i < (uint32_t)mesh->GetSubMeshes().size(); ++i)
+                                if (const Ref<VertexArray> &array = mesh->GetVertexArray(i, component.Lod);
+                                    array && array->GetIndexBuffer())
+                                  triangles += array->GetIndexBuffer()->GetCount() / 3;
+                              return triangles;
+                            }());
+      else
+        ImGui::TextDisabled("%u level%s so far: the most detailed is drawn", levels, levels == 1 ? "" : "s");
+    }
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Mesh Renderer");

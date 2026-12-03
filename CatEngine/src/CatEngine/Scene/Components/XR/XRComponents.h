@@ -113,6 +113,9 @@ struct XRGrabbableComponent {
   glm::vec3 LastTarget{0.0f};
   glm::vec4 LastTargetRotation{0.0f, 0.0f, 0.0f, 1.0f}; // (x y z w)
   bool Tracking = false;
+  // Seconds it has touched nothing (it goes back to the hand's exact pose only after a moment
+  // of that: a contact flickering on and off doesn't make it jump between the two).
+  float Untouched = 1.0f;
 };
 
 // Moving around: put it on the XR Rig (it moves the rig).

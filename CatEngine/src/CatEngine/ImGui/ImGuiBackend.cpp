@@ -76,7 +76,7 @@ void ShutdownRenderer() {
   }
   if (!VulkanContext::IsAlive())
     return;
-  vkDeviceWaitIdle(VulkanContext::Get().GetDevice());
+  VulkanContext::Get().WaitIdle();
   ImGui_ImplVulkan_Shutdown();
 }
 
@@ -123,6 +123,8 @@ void RenderPlatformWindows() {
   if (IsVulkan()) {
     // What this frame drew so far goes first: those windows may show its framebuffers.
     VulkanContext::Get().Flush(false);
+    // (ImGui's backend submits and presents those windows itself, on the engine's queue)
+    auto queue = VulkanContext::Get().LockQueue();
     ImGui::UpdatePlatformWindows();
     ImGui::RenderPlatformWindowsDefault();
     return;

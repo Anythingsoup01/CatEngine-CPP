@@ -23,6 +23,9 @@ glm::vec3 Curls(float grip, float thumb, float index) { return {thumb < 0.0f ? g
 namespace {
 
 constexpr glm::vec3 kUp{0, 1, 0};
+// How far a shoulder comes forward (a part of its arm's length) for a hand reaching further than
+// the arm alone: the shoulder blade sliding round, as a real one does.
+constexpr float kShoulderReach = 0.15f;
 constexpr glm::vec3 kForward{0, 0, -1};
 
 const char *const kBoneNames[(size_t)AvatarBone::Count] = {
@@ -264,6 +267,79 @@ bool AvatarRig::Build(Entity avatar, const AvatarComponent &component) {
     m_HandOffset[side] = FrameRotation(fingers, Mirror(m_PalmDirection, s), kForward, glm::vec3((float)-s, 0, 0));
   }
   m_MaxCurl = glm::radians(std::clamp(component.MaxFingerCurl, 0.0f, 180.0f));
+
+  // As made, for sizing: the object's own scale and the upper arms' (less whatever size they were
+  // last given, should it be built again while sized).
+  m_Made = m_Bones;
+  m_MadeFingers = m_Fingers;
+  m_RootScale = avatar.GetComponent<TransformComponent>().LocalScale / std::max(component.AppliedScale, 1e-3f);
+  for (int side = 0; side < 2; ++side) {
+    const AvatarBone upper = side == 0 ? AvatarBone::LeftUpperArm : AvatarBone::RightUpperArm;
+    if (Entity e = Has(upper) ? scene.GetEntityByUUID(B(upper).ID) : Entity{})
+      m_UpperArmScale[side] = e.GetComponent<TransformComponent>().LocalScale / std::max(component.AppliedArmScale, 1e-3f);
+  }
+  m_ArmScale = 1.0f;
+  return true;
+}
+
+void AvatarRig::SizeArms(Scene &scene, float armScale) {
+  for (int side = 0; side < 2; ++side) {
+    const AvatarBone upper = side == 0 ? AvatarBone::LeftUpperArm : AvatarBone::RightUpperArm;
+    if (!Has(upper))
+      continue;
+    // Everything past the shoulder, as made, stretched from it.
+    const glm::vec3 shoulder = m_Made[(size_t)upper].RestPosition;
+    auto stretch = [&](const glm::vec3 &p) { return shoulder + (p - shoulder) * armScale; };
+    for (int k = 1; k < 3; ++k)
+      m_Bones[(size_t)upper + k].RestPosition = stretch(m_Made[(size_t)upper + k].RestPosition);
+    for (size_t f = 0; f < m_Fingers[side].size(); ++f) {
+      Finger &finger = m_Fingers[side][f];
+      const Finger &made = m_MadeFingers[side][f];
+      for (size_t k = 0; k < finger.Segments.size(); ++k) {
+        finger.Segments[k].RestPosition = stretch(made.Segments[k].RestPosition);
+        finger.Lengths[k] = made.Lengths[k] * armScale;
+      }
+    }
+    // (the arm's own parts scale with it; their places are set by the solve)
+    if (Entity e = scene.GetEntityByUUID(B(upper).ID))
+      e.GetComponent<TransformComponent>().LocalScale = m_UpperArmScale[side] * armScale;
+  }
+  m_ArmScale = armScale;
+}
+
+bool AvatarRig::Arm(Entity avatar, int side, glm::vec3 &shoulder, float &reach) const {
+  const AvatarBone upper = side < 0 ? AvatarBone::LeftUpperArm : AvatarBone::RightUpperArm;
+  if (!Has(upper))
+    return false;
+  // (where the shoulder sits on the chest, not where it was drawn after the hand last frame)
+  const glm::mat4 toWorld = avatar.GetWorldTransform();
+  const AvatarBone chest = AvatarBone::Chest;
+  Entity chestEntity = avatar.GetScene()->GetEntityByUUID(B(chest).ID);
+  if (!chestEntity)
+    return false;
+  glm::vec3 cp, cr, cs;
+  Math::DecomposeTransform(glm::inverse(toWorld) * chestEntity.GetWorldTransform(), cp, cr, cs);
+  const glm::quat chestTurn = glm::quat(cr) * glm::conjugate(B(chest).RestRotation);
+  shoulder = Transform(toWorld, cp + chestTurn * (B(upper).RestPosition - B(chest).RestPosition));
+  const glm::vec3 u = B(upper).RestPosition, l = B((AvatarBone)((int)upper + 1)).RestPosition,
+                  h = B((AvatarBone)((int)upper + 2)).RestPosition;
+  reach = (glm::length(l - u) + glm::length(h - l)) * (1.0f + kShoulderReach) * glm::length(glm::vec3(toWorld[0]));
+  return true;
+}
+
+bool AvatarRig::Measures(float &headHeight, float &armReach, float &shoulders, float &shoulderHeight) const {
+  if (!Has(AvatarBone::LeftUpperArm) || !Has(AvatarBone::RightUpperArm))
+    return false;
+  const float scale = m_RootScale.x;
+  auto made = [&](AvatarBone b) { return m_Made[(size_t)b].RestPosition; };
+  headHeight = made(AvatarBone::Head).y * m_RootScale.y;
+  armReach = 0.5f * scale *
+             (glm::length(made(AvatarBone::LeftLowerArm) - made(AvatarBone::LeftUpperArm)) +
+              glm::length(made(AvatarBone::LeftHand) - made(AvatarBone::LeftLowerArm)) +
+              glm::length(made(AvatarBone::RightLowerArm) - made(AvatarBone::RightUpperArm)) +
+              glm::length(made(AvatarBone::RightHand) - made(AvatarBone::RightLowerArm)));
+  shoulders = glm::length(made(AvatarBone::LeftUpperArm) - made(AvatarBone::RightUpperArm)) * scale;
+  shoulderHeight = 0.5f * (made(AvatarBone::LeftUpperArm).y + made(AvatarBone::RightUpperArm).y) * m_RootScale.y;
   return true;
 }
 
@@ -279,12 +355,21 @@ bool AvatarRig::StillValid(Scene &scene) const {
   return true;
 }
 
-void AvatarRig::Solve(Entity avatar, const AvatarComponent &c, float dt) {
+void AvatarRig::Solve(Entity avatar, AvatarComponent &c, float dt) {
   if (!c.Tracked)
     return;
   Scene &scene = *avatar.GetScene();
   const UUID root = avatar.GetUUID();
   const AvatarTracking &t = c.Tracking;
+
+  // The person's size: the whole body scaled (about its feet), the arms stretched on top.
+  const float size = std::clamp(t.Scale, 0.25f, 4.0f), armSize = std::clamp(t.ArmScale, 0.5f, 2.0f);
+  if (std::abs(size - c.AppliedScale) > 1e-4f || !m_HasLastHips)
+    avatar.GetComponent<TransformComponent>().LocalScale = m_RootScale * size;
+  c.AppliedScale = size;
+  if (std::abs(armSize - m_ArmScale) > 1e-4f)
+    SizeArms(scene, armSize);
+  c.AppliedArmScale = armSize;
   const glm::mat4 toWorld = avatar.GetWorldTransform();
   const glm::mat4 toAvatar = glm::inverse(toWorld);
 
@@ -315,8 +400,8 @@ void AvatarRig::Solve(Entity avatar, const AvatarComponent &c, float dt) {
     }
   if (planted > 0) {
     feet /= (float)planted;
-    hips.x += (feet.x - hips.x) * 0.3f;
-    hips.z += (feet.z - hips.z) * 0.3f;
+    hips.x += (feet.x - hips.x) * 0.1f;
+    hips.z += (feet.z - hips.z) * 0.1f;
   }
   glm::vec3 chest = hips + body * (chestB.RestPosition - hipsB.RestPosition);
   const glm::vec3 neckRest = headB.RestPosition - chestB.RestPosition;
@@ -337,7 +422,17 @@ void AvatarRig::Solve(Entity avatar, const AvatarComponent &c, float dt) {
     SolveArm(scene, 1, chest + chestTurn * (B(AvatarBone::RightUpperArm).RestPosition - chestB.RestPosition), chestTurn,
              t.RightPosition, t.RightRotation, Curls(t.RightGrip, t.RightThumb, t.RightIndex), toWorld, root);
 
-  // Legs.
+  // Legs: how fast the body goes (along the ground), so steps land where it's going.
+  const glm::vec3 hipsWorld = Transform(toWorld, hips);
+  if (m_HasLastHips && dt > 1e-5f) {
+    glm::vec3 v = (hipsWorld - m_LastHips) / dt;
+    v -= glm::normalize(TransformDirection(toWorld, kUp)) * glm::dot(v, glm::normalize(TransformDirection(toWorld, kUp)));
+    if (glm::length(v) > 8.0f)
+      v = glm::vec3(0.0f); // (a teleport, not a walk)
+    m_Velocity += (v - m_Velocity) * (1.0f - std::exp(-dt * 10.0f));
+  }
+  m_LastHips = hipsWorld;
+  m_HasLastHips = true;
   if (Has(AvatarBone::LeftUpperLeg))
     SolveLeg(scene, -1, hips + body * (B(AvatarBone::LeftUpperLeg).RestPosition - hipsB.RestPosition), body, toWorld,
              toAvatar, hips, root, dt, c);
@@ -346,7 +441,7 @@ void AvatarRig::Solve(Entity avatar, const AvatarComponent &c, float dt) {
              toAvatar, hips, root, dt, c);
 }
 
-void AvatarRig::SolveArm(Scene &scene, int side, const glm::vec3 &shoulder, const glm::quat &chest, const glm::vec3 &target,
+void AvatarRig::SolveArm(Scene &scene, int side, const glm::vec3 &shoulderRest, const glm::quat &chest, const glm::vec3 &target,
                          const glm::quat &targetRotation, const glm::vec3 &curls, const glm::mat4 &toWorld, UUID root) {
   const int i = side < 0 ? 0 : 1;
   const Bone &upper = B(side < 0 ? AvatarBone::LeftUpperArm : AvatarBone::RightUpperArm);
@@ -357,6 +452,10 @@ void AvatarRig::SolveArm(Scene &scene, int side, const glm::vec3 &shoulder, cons
   const glm::vec3 poleRest = Mirror(m_ElbowDirection, side);
   const glm::vec3 pole = chest * poleRest;
 
+  // (out of the arm's reach: the shoulder comes some of the way)
+  glm::vec3 shoulder = shoulderRest;
+  if (const float over = glm::distance(shoulder, target) - (a + b); over > 0.0f)
+    shoulder += glm::normalize(target - shoulder) * std::min(over, (a + b) * kShoulderReach);
   glm::vec3 reach = target;
   const glm::vec3 elbow = TwoBone(shoulder, reach, a, b, pole);
   const glm::vec3 nRest = BendNormal(upper.RestPosition, hand.RestPosition, poleRest);
@@ -427,30 +526,45 @@ void AvatarRig::SolveLeg(Scene &scene, int side, const glm::vec3 &hip, const glm
   const glm::vec3 forwardWorld = glm::normalize(TransformDirection(toWorld, body * kForward));
 
   const float stepDistance = std::max(c.StepDistance, 0.01f) * scale;
+  // Where it's going: under the body a moment from now (half a step on), so a walking body's feet
+  // keep up instead of trailing it. Faster, the steps come quicker too.
+  const float speed = glm::length(m_Velocity);
+  const float duration = std::max(c.StepDuration, 0.02f) / (1.0f + speed / std::max(scale, 1e-3f) * 0.6f);
+  const glm::vec3 lead = m_Velocity * (duration * 1.5f);
   if (!foot.Placed || glm::distance(foot.Planted, idealWorld) > stepDistance * 6.0f) {
     // (First placed, or the avatar moved too far to walk it: there at once.)
     foot = Foot();
     foot.Planted = idealWorld;
     foot.PlantedForward = forwardWorld;
     foot.Placed = true;
-  } else if (foot.Step < 0.0f && other.Step < 0.0f) {
+  } else if (foot.Step < 0.0f) {
     const glm::vec3 apart = idealWorld - foot.Planted;
+    const float far = glm::length(apart + lead);
     const float turned = std::abs(WrapAngle(YawOf(TransformDirection(toAvatar, forwardWorld)) -
                                             YawOf(TransformDirection(toAvatar, foot.PlantedForward))));
-    const bool due = glm::length(apart) > stepDistance || turned > glm::radians(40.0f);
-    // (The foot further behind goes first.)
-    if (due && glm::length(apart) >= other.Behind) {
+    // Off where it belongs a little, standing still a moment: it tidies up under the body.
+    foot.Off = glm::length(apart) > stepDistance * 0.5f ? foot.Off + dt : 0.0f;
+    const bool due = far > stepDistance || turned > glm::radians(30.0f) || foot.Off > 0.6f;
+    // One foot at a time, the one further behind first; the other may lift once this one is half
+    // way, and a foot left well behind goes at once.
+    const bool otherDown = other.Step < 0.0f;
+    const bool turn = otherDown ? glm::length(apart) >= other.Behind - 1e-4f : other.Step > 0.5f;
+    if (due && (turn || far > stepDistance * 2.5f)) {
       foot.Step = 0.0f;
+      foot.Off = 0.0f;
+      foot.Duration = duration;
       foot.From = foot.Planted;
       foot.FromForward = foot.PlantedForward;
-      foot.To = idealWorld + apart * 0.3f; // (a little beyond: it keeps up while walking)
+      foot.To = idealWorld + lead;
       foot.ToForward = forwardWorld;
     }
   }
   foot.Behind = glm::distance(foot.Planted, idealWorld);
   glm::vec3 placed = foot.Planted, facing = foot.PlantedForward;
   if (foot.Step >= 0.0f) {
-    foot.Step = std::min(1.0f, foot.Step + dt / std::max(c.StepDuration, 0.02f));
+    // (the landing kept up with the body while it's in the air)
+    foot.To += (idealWorld + lead - foot.To) * std::min(1.0f, dt * 8.0f);
+    foot.Step = std::min(1.0f, foot.Step + dt / foot.Duration);
     const float s = foot.Step * foot.Step * (3.0f - 2.0f * foot.Step);
     placed = glm::mix(foot.From, foot.To, s) + TransformDirection(toWorld, kUp) * (c.StepHeight * std::sin(foot.Step * glm::pi<float>()));
     facing = glm::normalize(glm::mix(foot.FromForward, foot.ToForward, s));

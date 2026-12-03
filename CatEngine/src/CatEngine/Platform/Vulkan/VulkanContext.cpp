@@ -150,8 +150,10 @@ void VulkanContext::Init() {
   CE_VK_CHECK(glfwCreateWindowSurface(m_Instance, m_Window, nullptr, &m_Surface));
   PickDevice();
   CreateDevice();
-  CreateSwapchain();
+  CreateSwapchain(WindowSize());
+  m_WindowFormat = m_SwapchainFormat;
   CreateFrameResources();
+  m_PresentThread = std::thread([this] { PresentThread(); });
   BeginFrame(); // (recording is always open: resources made from here on can record uploads)
   CreateSharedObjects();
   CE_API_INFO("Vulkan renderer: {} (Vulkan {}.{})", m_Properties.deviceName, VK_API_VERSION_MAJOR(m_Properties.apiVersion),
@@ -321,16 +323,15 @@ void VulkanContext::CreateDevice() {
   CE_VK_CHECK(vmaCreateAllocator(&allocator, &m_Allocator));
 }
 
-void VulkanContext::CreateSwapchain() {
+// (On the present thread once running, which has the queue to itself here, idle: nothing in
+// flight uses the old images.)
+void VulkanContext::CreateSwapchain(VkExtent2D windowSize) {
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_PhysicalDevice, m_Surface, &caps);
   VkExtent2D extent = caps.currentExtent;
-  if (extent.width == UINT32_MAX) { // the window decides (Wayland)
-    int w = 0, h = 0;
-    glfwGetFramebufferSize(m_Window, &w, &h);
-    extent = {std::clamp((uint32_t)w, caps.minImageExtent.width, caps.maxImageExtent.width),
-              std::clamp((uint32_t)h, caps.minImageExtent.height, caps.maxImageExtent.height)};
-  }
+  if (extent.width == UINT32_MAX) // the window decides (Wayland)
+    extent = {std::clamp(windowSize.width, caps.minImageExtent.width, caps.maxImageExtent.width),
+              std::clamp(windowSize.height, caps.minImageExtent.height, caps.maxImageExtent.height)};
   m_SwapchainExtent = extent;
   m_SwapchainDirty = false;
   if (extent.width == 0 || extent.height == 0)
@@ -417,6 +418,7 @@ void VulkanContext::CreateSwapchain() {
     vkCreateSemaphore(m_Device, &semaphore, nullptr, &finished);
     m_RenderFinished.push_back(finished);
   }
+  m_SwapchainImageCount = (uint32_t)m_SwapchainImages.size();
 }
 
 void VulkanContext::DestroySwapchain() {
@@ -442,6 +444,12 @@ void VulkanContext::CreateFrameResources() {
     CE_VK_CHECK(vkCreateFence(m_Device, &fence, nullptr, &f.Fence));
     VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     CE_VK_CHECK(vkCreateSemaphore(m_Device, &semaphore, nullptr, &f.ImageAvailable));
+    CE_VK_CHECK(vkCreateCommandPool(m_Device, &pool, nullptr, &f.PresentPool));
+    VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    alloc.commandPool = f.PresentPool;
+    alloc.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    alloc.commandBufferCount = 1;
+    CE_VK_CHECK(vkAllocateCommandBuffers(m_Device, &alloc, &f.PresentCmd));
   }
 }
 
@@ -555,6 +563,14 @@ void VulkanContext::FreeImGuiTexture(VkDescriptorSet set) {
 }
 
 VulkanContext::~VulkanContext() {
+  if (m_PresentThread.joinable()) {
+    {
+      std::lock_guard<std::mutex> lock(m_PresentMutex);
+      m_PresentStop = true;
+    }
+    m_PresentWake.notify_all();
+    m_PresentThread.join();
+  }
   if (m_Device) {
     vkDeviceWaitIdle(m_Device);
     delete m_DefaultTarget;
@@ -574,6 +590,7 @@ VulkanContext::~VulkanContext() {
       vkDestroyCommandPool(m_Device, f.Pool, nullptr);
       vkDestroyFence(m_Device, f.Fence, nullptr);
       vkDestroySemaphore(m_Device, f.ImageAvailable, nullptr);
+      vkDestroyCommandPool(m_Device, f.PresentPool, nullptr);
     }
     for (VkFence f : m_FlushFences)
       vkDestroyFence(m_Device, f, nullptr);
@@ -645,24 +662,15 @@ void VulkanContext::BeginCommandBuffer() {
   m_BoundPipeline = VK_NULL_HANDLE;
 }
 
-void VulkanContext::Submit(VkFence fence, bool signalPresent) {
+void VulkanContext::Submit(VkFence fence) {
   CE_VK_CHECK(vkEndCommandBuffer(m_Cmd));
   VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-  const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-  // The first submit after the window's image is acquired waits for it (it may write to it).
-  if (m_ImageAcquired && !m_AcquireWaited) {
-    m_AcquireWaited = true;
-    submit.waitSemaphoreCount = 1;
-    submit.pWaitSemaphores = &m_Frames[m_FrameIndex].ImageAvailable;
-    submit.pWaitDstStageMask = &waitStage;
-  }
-  if (signalPresent) {
-    submit.signalSemaphoreCount = 1;
-    submit.pSignalSemaphores = &m_RenderFinished[m_ImageIndex];
-  }
   submit.commandBufferCount = 1;
   submit.pCommandBuffers = &m_Cmd;
-  CE_VK_CHECK(vkQueueSubmit(m_Queue, 1, &submit, fence));
+  {
+    auto queue = LockQueue();
+    CE_VK_CHECK(vkQueueSubmit(m_Queue, 1, &submit, fence));
+  }
   m_Cmd = VK_NULL_HANDLE;
 }
 
@@ -678,7 +686,7 @@ void VulkanContext::Flush(bool wait) {
       m_FlushFences.pop_back();
     }
   }
-  Submit(fence, false);
+  Submit(fence);
   if (fence) {
     vkWaitForFences(m_Device, 1, &fence, VK_TRUE, UINT64_MAX);
     vkResetFences(m_Device, 1, &fence);
@@ -693,25 +701,158 @@ void VulkanContext::RecordOutsideRendering(const std::function<void(VkCommandBuf
 }
 
 void VulkanContext::SwapBuffers() {
+  CE_PROFILE_FUNCTION();
   EndRendering();
-  const bool present = m_ImageAcquired;
-  Submit(m_Frames[m_FrameIndex].Fence, present);
-  if (present) {
-    VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    info.waitSemaphoreCount = 1;
-    info.pWaitSemaphores = &m_RenderFinished[m_ImageIndex];
-    info.swapchainCount = 1;
-    info.pSwapchains = &m_Swapchain;
-    info.pImageIndices = &m_ImageIndex;
-    const VkResult result = vkQueuePresentKHR(m_Queue, &info);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
-      m_SwapchainDirty = true;
-    ++m_PresentedFrames;
-    WriteCapture();
+  Frame &f = m_Frames[m_FrameIndex];
+  // A new window (Android, back from the background): everything on the old one goes.
+  if (m_SurfaceReplaced) {
+    m_SurfaceReplaced = false;
+    WaitForPresents();
+    {
+      auto queue = LockQueue();
+      vkQueueWaitIdle(m_Queue);
+      DestroySwapchain();
+    }
+    vkDestroySurfaceKHR(m_Instance, m_Surface, nullptr);
+    m_Surface = VK_NULL_HANDLE;
+    CE_VK_CHECK(glfwCreateWindowSurface(m_Instance, m_Window, nullptr, &m_Surface));
+    m_SwapchainDirty = true;
   }
-  m_ImageAcquired = m_AcquireWaited = false;
+  const bool window = std::exchange(m_WindowDrawn, false);
+  // Drawn for the window: the present thread submits the copy into the swapchain, and that
+  // signals the frame's fence (it's done when both are). Otherwise this does.
+  Submit(window ? VK_NULL_HANDLE : f.Fence);
+  if (window) {
+    WriteCapture();
+    {
+      std::lock_guard<std::mutex> lock(m_PresentMutex);
+      m_PresentJobs.push_back({m_FrameIndex, WindowSize()});
+    }
+    m_PresentWake.notify_one();
+    ++m_PresentedFrames;
+  }
   m_FrameIndex = (m_FrameIndex + 1) % kFramesInFlight;
-  BeginFrame();
+  BeginFrame(); // (waits for the frame kFramesInFlight back: the main thread stays that close)
+}
+
+// ---- The present thread ----------------------------------------------------------------------
+
+void VulkanContext::PresentThread() {
+  while (true) {
+    PresentJob job;
+    {
+      std::unique_lock<std::mutex> lock(m_PresentMutex);
+      m_PresentWake.wait(lock, [this] { return m_PresentStop || !m_PresentJobs.empty(); });
+      if (m_PresentJobs.empty())
+        return; // (stopping, with nothing left)
+      job = m_PresentJobs.front();
+      m_PresentJobs.pop_front();
+      m_PresentBusy = true;
+    }
+    Present(job);
+    {
+      std::lock_guard<std::mutex> lock(m_PresentMutex);
+      m_PresentBusy = false;
+    }
+    m_PresentDone.notify_all();
+  }
+}
+
+void VulkanContext::WaitForPresents() {
+  if (!m_PresentThread.joinable())
+    return;
+  std::unique_lock<std::mutex> lock(m_PresentMutex);
+  m_PresentDone.wait(lock, [this] { return m_PresentJobs.empty() && !m_PresentBusy; });
+}
+
+void VulkanContext::WaitIdle() {
+  WaitForPresents();
+  auto queue = LockQueue();
+  vkDeviceWaitIdle(m_Device);
+}
+
+void VulkanContext::Present(const PresentJob &job) {
+  CE_PROFILE_FUNCTION();
+  Frame &f = m_Frames[job.Frame];
+  // The window's size changed (or the swapchain went out of date): a new swapchain.
+  CheckSwapchainSize(job.WindowSize);
+  auto recreate = [&] {
+    auto queue = LockQueue();
+    vkQueueWaitIdle(m_Queue); // (nothing in flight may use the old images)
+    CreateSwapchain(job.WindowSize);
+  };
+  if (m_SwapchainDirty || !m_Swapchain)
+    recreate();
+  bool acquired = false;
+  uint32_t index = 0;
+  for (int attempt = 0; attempt < 2 && m_Swapchain && !acquired; ++attempt) {
+    // (Waits here for the display: the main thread is already on the next frame.)
+    const VkResult result = vkAcquireNextImageKHR(m_Device, m_Swapchain, UINT64_MAX, f.ImageAvailable, VK_NULL_HANDLE, &index);
+    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+      if (result == VK_SUBOPTIMAL_KHR)
+        m_SwapchainDirty = true;
+      acquired = true;
+    } else if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+      recreate();
+    } else {
+      CE_API_ERROR("Vulkan: vkAcquireNextImageKHR failed: {}", VulkanResultString(result));
+      break;
+    }
+  }
+
+  VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+  if (acquired) {
+    // The frame, scaled to the swapchain's image (they differ for a moment while resizing).
+    const VulkanImage &source = f.WindowImage;
+    VulkanImage &image = m_SwapchainImages[index];
+    image.Layout = VK_IMAGE_LAYOUT_UNDEFINED; // (whatever the compositor left)
+    vkResetCommandPool(m_Device, f.PresentPool, 0);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    CE_VK_CHECK(vkBeginCommandBuffer(f.PresentCmd, &begin));
+    // The frame's own commands (submitted before this) wrote the window image.
+    VkMemoryBarrier2 written{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    written.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    written.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+    written.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    written.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &written;
+    vkCmdPipelineBarrier2(f.PresentCmd, &dependency);
+    VulkanUtils::Transition(f.PresentCmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.srcOffsets[1] = {(int32_t)source.Extent.width, (int32_t)source.Extent.height, 1};
+    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstOffsets[1] = {(int32_t)image.Extent.width, (int32_t)image.Extent.height, 1};
+    vkCmdBlitImage(f.PresentCmd, source.Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image.Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                   1, &blit, VK_FILTER_LINEAR);
+    VulkanUtils::Transition(f.PresentCmd, image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    CE_VK_CHECK(vkEndCommandBuffer(f.PresentCmd));
+    submit.waitSemaphoreCount = 1;
+    submit.pWaitSemaphores = &f.ImageAvailable;
+    submit.pWaitDstStageMask = &waitStage;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &f.PresentCmd;
+    submit.signalSemaphoreCount = 1;
+    submit.pSignalSemaphores = &m_RenderFinished[index];
+  }
+  auto queue = LockQueue();
+  // (Nothing to show, minimized say: the fence is signalled all the same.)
+  CE_VK_CHECK(vkQueueSubmit(m_Queue, 1, &submit, f.Fence));
+  if (!acquired)
+    return;
+  VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+  info.waitSemaphoreCount = 1;
+  info.pWaitSemaphores = &m_RenderFinished[index];
+  info.swapchainCount = 1;
+  info.pSwapchains = &m_Swapchain;
+  info.pImageIndices = &index;
+  const VkResult result = vkQueuePresentKHR(m_Queue, &info);
+  if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR)
+    m_SwapchainDirty = true;
 }
 
 void VulkanContext::SetVSync(bool enabled) {
@@ -1220,75 +1361,43 @@ void VulkanContext::Draw(bool lines, uint32_t count) {
 
 // ---- The window ------------------------------------------------------------------------------
 
-void VulkanContext::CheckSwapchainSize() {
+VkExtent2D VulkanContext::WindowSize() const {
+  int w = 0, h = 0;
+  glfwGetFramebufferSize(m_Window, &w, &h);
+  return {(uint32_t)std::max(w, 0), (uint32_t)std::max(h, 0)};
+}
+
+void VulkanContext::CheckSwapchainSize(VkExtent2D windowSize) {
   // Wayland never reports the swapchain out of date (the compositor just scales the old size
   // to fit), so compare with the window's size every time.
   VkSurfaceCapabilitiesKHR caps;
   vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_PhysicalDevice, m_Surface, &caps);
   VkExtent2D size = caps.currentExtent;
-  if (size.width == UINT32_MAX) { // the window decides (Wayland): its framebuffer's size
-    int w = 0, h = 0;
-    glfwGetFramebufferSize(m_Window, &w, &h);
-    size = {(uint32_t)std::max(w, 0), (uint32_t)std::max(h, 0)};
-  }
+  if (size.width == UINT32_MAX) // the window decides (Wayland): its framebuffer's size
+    size = windowSize;
   if (size.width != m_SwapchainExtent.width || size.height != m_SwapchainExtent.height)
     m_SwapchainDirty = true;
 }
 
-bool VulkanContext::AcquireImage() {
-  if (m_ImageAcquired)
-    return true;
-  // A new window (Android, back from the background): everything on the old one goes.
-  if (m_SurfaceReplaced) {
-    m_SurfaceReplaced = false;
-    Flush(true);
-    vkDeviceWaitIdle(m_Device);
-    DestroySwapchain();
-    vkDestroySurfaceKHR(m_Instance, m_Surface, nullptr);
-    m_Surface = VK_NULL_HANDLE;
-    CE_VK_CHECK(glfwCreateWindowSurface(m_Instance, m_Window, nullptr, &m_Surface));
-    m_SwapchainDirty = true;
-  }
-  // The window's size changed (or the swapchain went out of date): a new swapchain.
-  CheckSwapchainSize();
-  if (m_SwapchainDirty || !m_Swapchain) {
-    Flush(true); // nothing in flight may use the old images
-    vkDeviceWaitIdle(m_Device);
-    CreateSwapchain();
-  }
-  if (!m_Swapchain)
-    return false; // minimized
-  for (int attempt = 0; attempt < 2; ++attempt) {
-    const VkResult result = vkAcquireNextImageKHR(m_Device, m_Swapchain, UINT64_MAX, m_Frames[m_FrameIndex].ImageAvailable,
-                                                  VK_NULL_HANDLE, &m_ImageIndex);
-    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
-      if (result == VK_SUBOPTIMAL_KHR)
-        m_SwapchainDirty = true;
-      m_ImageAcquired = true;
-      return true;
-    }
-    if (result != VK_ERROR_OUT_OF_DATE_KHR) {
-      CE_API_ERROR("Vulkan: vkAcquireNextImageKHR failed: {}", VulkanResultString(result));
-      return false;
-    }
-    Flush(true);
-    vkDeviceWaitIdle(m_Device);
-    CreateSwapchain();
-    if (!m_Swapchain)
-      return false;
-  }
-  return false;
-}
-
 void VulkanContext::RenderToWindow(const std::function<void(VkCommandBuffer)> &record) {
+  CE_PROFILE_FUNCTION();
   EndRendering();
   // Everything ImGui may show must be readable: framebuffers left bound included.
   for (VulkanFramebuffer *fb : m_Framebuffers)
     fb->PrepareForSampling(m_Cmd);
-  if (!AcquireImage())
-    return;
-  VulkanImage &image = m_SwapchainImages[m_ImageIndex];
-  image.Layout = VK_IMAGE_LAYOUT_UNDEFINED; // (whatever the compositor left)
+  const VkExtent2D size = WindowSize();
+  if (size.width == 0 || size.height == 0)
+    return; // minimized
+  // This frame's window image, the window's size (the present thread scales it to the
+  // swapchain's, which follows the window a moment later).
+  VulkanImage &image = m_Frames[m_FrameIndex].WindowImage;
+  if (image.Extent.width != size.width || image.Extent.height != size.height) {
+    VulkanUtils::DestroyImageDeferred(image);
+    image = VulkanUtils::CreateImage(size.width, size.height, m_WindowFormat,
+                                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                         VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                     VK_IMAGE_ASPECT_COLOR_BIT);
+  }
   bool keep = false;
   if (m_DefaultTarget && m_DefaultTargetUsed) {
     // OpenGL's default framebuffer, drawn into this frame: under ImGui, flipped to the window's
@@ -1321,11 +1430,15 @@ void VulkanContext::RenderToWindow(const std::function<void(VkCommandBuffer)> &r
   info.colorAttachmentCount = 1;
   info.pColorAttachments = &color;
   vkCmdBeginRendering(m_Cmd, &info);
-  record(m_Cmd);
+  {
+    auto queue = LockQueue(); // (ImGui uploads its font atlas changes on the queue as it records)
+    record(m_Cmd);
+  }
   vkCmdEndRendering(m_Cmd);
   CaptureWindowImage(image);
-  VulkanUtils::Transition(m_Cmd, image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+  VulkanUtils::Transition(m_Cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL); // (the present thread copies from it)
   m_BoundPipeline = VK_NULL_HANDLE;
+  m_WindowDrawn = true;
 }
 
 void VulkanContext::CaptureWindowImage(VulkanImage &image) {
@@ -1367,12 +1480,15 @@ void VulkanContext::CaptureWindowImage(VulkanImage &image) {
 void VulkanContext::WriteCapture() {
   if (!m_Capture.Buffer)
     return;
-  vkQueueWaitIdle(m_Queue);
+  {
+    auto queue = LockQueue();
+    vkQueueWaitIdle(m_Queue); // (the frame's commands, which copied the window image)
+  }
   vmaInvalidateAllocation(m_Allocator, m_Capture.Allocation, 0, VK_WHOLE_SIZE);
   VmaAllocationInfo info;
   vmaGetAllocationInfo(m_Allocator, m_Capture.Allocation, &info);
   const uint8_t *px = (const uint8_t *)info.pMappedData;
-  const bool bgra = m_SwapchainFormat == VK_FORMAT_B8G8R8A8_UNORM || m_SwapchainFormat == VK_FORMAT_B8G8R8A8_SRGB;
+  const bool bgra = m_WindowFormat == VK_FORMAT_B8G8R8A8_UNORM || m_WindowFormat == VK_FORMAT_B8G8R8A8_SRGB;
   static const int s_Count = std::getenv("CE_CAPTURE_COUNT") ? std::max(1, std::atoi(std::getenv("CE_CAPTURE_COUNT"))) : 1;
   static const size_t s_Runs = [] {
     size_t runs = 1;
@@ -1401,10 +1517,13 @@ void VulkanContext::PresentNow(const glm::vec4 &clearColor, const std::function<
   // What's recorded so far goes first, then a frame of its own, waited for.
   VulkanFramebuffer *bound = m_Bound;
   Flush(false);
-  CheckSwapchainSize(); // (the window is often resized while loading: Wayland tiling)
+  WaitForPresents(); // (the swapchain is the present thread's otherwise)
+  auto queue = LockQueue();
+  const VkExtent2D windowSize = WindowSize();
+  CheckSwapchainSize(windowSize); // (the window is often resized while loading: Wayland tiling)
   if (m_SwapchainDirty || !m_Swapchain) {
-    vkDeviceWaitIdle(m_Device);
-    CreateSwapchain();
+    vkQueueWaitIdle(m_Queue);
+    CreateSwapchain(windowSize);
   }
   if (!m_Swapchain)
     return;

@@ -581,6 +581,9 @@ void WriteTracking(Writer &w, const AvatarTracking &t) {
   // (thumb and index: 255 for "as the grip")
   for (float v : {t.LeftThumb, t.LeftIndex, t.RightThumb, t.RightIndex})
     w.U8(v < 0.0f ? (uint8_t)255 : (uint8_t)std::lround(glm::clamp(v, 0.0f, 1.0f) * 254.0f));
+  // (the person's size: thousandths)
+  for (float v : {t.Scale, t.ArmScale})
+    w.U16((uint16_t)std::lround(glm::clamp(v, 0.25f, 4.0f) * 1000.0f));
 }
 
 AvatarTracking ReadTracking(Reader &r) {
@@ -604,6 +607,8 @@ AvatarTracking ReadTracking(Reader &r) {
     const uint8_t b = r.U8();
     *v = b == 255 ? -1.0f : (float)b / 254.0f;
   }
+  t.Scale = (float)r.U16() / 1000.0f;
+  t.ArmScale = (float)r.U16() / 1000.0f;
   return t;
 }
 

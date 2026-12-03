@@ -6,7 +6,12 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <functional>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -32,6 +37,13 @@ class VulkanVertexArray;
 //     made (and cached) for the combinations used
 //   - data rewritten mid-frame (vertex batches, camera uniforms) goes into per-frame ring memory
 //   - anything destroyed is kept until the frames using it are done (Defer)
+//   - the window: each frame is drawn (the default target under ImGui) into a window image of
+//     its own, and the present thread shows it: it waits for the swapchain's next image, copies
+//     the frame there and presents it. Waiting for the display (vsync) is its job, so the main
+//     thread goes on with the next frame meanwhile (up to kFramesInFlight frames ahead).
+//
+// The queue is shared by the main thread, the present thread and an XR runtime (which submits
+// inside xrEndFrame and the like): anything using it holds LockQueue().
 //
 // Images are rendered in OpenGL's memory layout (row 0 at the bottom): what the editor reads
 // back or shows with OpenGL-style UVs is the same under either API.
@@ -85,7 +97,11 @@ public:
   void Flush(bool wait);
   // Waits until the GPU has finished everything submitted to this device, by anyone (an XR
   // runtime records and submits work of its own on the engine's queue).
-  void WaitIdle() const { vkDeviceWaitIdle(m_Device); }
+  void WaitIdle();
+  // Held while anything uses the queue (Vulkan requires one user at a time): submits, presents,
+  // waiting for it to idle, and OpenXR calls that may submit (xrBeginFrame, xrEndFrame, the
+  // swapchain images' acquire, wait and release). The same thread may take it again.
+  [[nodiscard]] std::unique_lock<std::recursive_mutex> LockQueue() { return std::unique_lock<std::recursive_mutex>(m_QueueMutex); }
   // Records `fn` outside any rendering (copies, image transitions).
   void RecordOutsideRendering(const std::function<void(VkCommandBuffer)> &fn);
 
@@ -131,10 +147,12 @@ public:
   void OnFramebufferInvalidated(VulkanFramebuffer *framebuffer);
 
   // ---- The window ----
-  VkFormat GetSwapchainFormat() const { return m_SwapchainFormat; }
-  uint32_t GetSwapchainImageCount() const { return (uint32_t)m_SwapchainImages.size(); }
+  // What the window's frames are drawn in (ImGui's pipelines are made for it).
+  VkFormat GetSwapchainFormat() const { return m_WindowFormat; }
+  uint32_t GetSwapchainImageCount() const { return m_SwapchainImageCount; }
   uint32_t GetSwapchainMinImageCount() const { return m_SwapchainMinImageCount; }
-  // Draws `record` (ImGui) over the window's image for this frame; presented by SwapBuffers.
+  // Draws `record` (ImGui) over the window's image for this frame (the default target under it);
+  // SwapBuffers hands it to the present thread.
   void RenderToWindow(const std::function<void(VkCommandBuffer)> &record);
   // A whole frame straight to the window now, in the middle of whatever is being recorded
   // (the loading screen). What was recorded before carries on afterwards.
@@ -156,6 +174,10 @@ private:
     size_t Used = 0;
     VkFence Fence = VK_NULL_HANDLE;
     VkSemaphore ImageAvailable = VK_NULL_HANDLE;
+    // The present thread's: the copy into the swapchain's image.
+    VkCommandPool PresentPool = VK_NULL_HANDLE;
+    VkCommandBuffer PresentCmd = VK_NULL_HANDLE;
+    VulkanImage WindowImage; // this frame as the window shows it
     std::vector<VkDescriptorPool> DescriptorPools;
     size_t DescriptorPoolUsed = 0;
     struct Chunk {
@@ -171,21 +193,30 @@ private:
   void CreateInstance();
   void PickDevice();
   void CreateDevice();
-  void CreateSwapchain();
+  void CreateSwapchain(VkExtent2D windowSize);
   void DestroySwapchain();
   void CreateFrameResources();
   void CreateSharedObjects();
   void BeginFrame();
   void BeginCommandBuffer();
-  void Submit(VkFence fence, bool signalPresent);
+  void Submit(VkFence fence);
   VkDescriptorSet AllocateDescriptorSet();
   void EnsureRendering();
   void EndRendering();
   VulkanFramebuffer *Target();
   VkPipeline GetPipeline(bool lines);
   void Draw(bool lines, uint32_t count);
-  void CheckSwapchainSize(); // marks it dirty when the window's size no longer matches
-  bool AcquireImage();
+  VkExtent2D WindowSize() const; // the window's framebuffer (main thread: GLFW)
+  void CheckSwapchainSize(VkExtent2D windowSize); // marks it dirty when the window's size no longer matches
+
+  // The present thread.
+  struct PresentJob {
+    uint32_t Frame;        // whose window image, command buffer and fence
+    VkExtent2D WindowSize; // (the window's, as the main thread saw it)
+  };
+  void PresentThread();
+  void Present(const PresentJob &job);
+  void WaitForPresents(); // until the present thread has nothing left to do
 
 private:
   static VulkanContext *s_Instance;
@@ -211,9 +242,18 @@ private:
   uint32_t m_SwapchainMinImageCount = 2;
   std::vector<VulkanImage> m_SwapchainImages;
   std::vector<VkSemaphore> m_RenderFinished; // per swapchain image
-  bool m_VSync = true, m_SwapchainDirty = false;
-  bool m_ImageAcquired = false, m_AcquireWaited = false;
-  uint32_t m_ImageIndex = 0;
+  VkFormat m_WindowFormat = VK_FORMAT_B8G8R8A8_UNORM; // (the first swapchain's: ImGui's pipelines are made for it)
+  std::atomic<uint32_t> m_SwapchainImageCount = 0;
+  std::atomic<bool> m_VSync = true, m_SwapchainDirty = false;
+  bool m_WindowDrawn = false; // (this frame: RenderToWindow ran)
+
+  // The present thread and the queue's lock.
+  std::recursive_mutex m_QueueMutex;
+  std::thread m_PresentThread;
+  std::mutex m_PresentMutex;
+  std::condition_variable m_PresentWake, m_PresentDone;
+  std::deque<PresentJob> m_PresentJobs;
+  bool m_PresentBusy = false, m_PresentStop = false;
 
   // Frames
   std::array<Frame, kFramesInFlight> m_Frames;

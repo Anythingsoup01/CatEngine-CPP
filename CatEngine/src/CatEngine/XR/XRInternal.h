@@ -54,6 +54,7 @@ struct HandState {
   // whether it's stopped at something now.
   glm::vec3 PhysicalPosition{0.0f};
   bool HasPhysical = false, Stopped = false;
+  XRPose TrackedGrip; // (the grip where the controller is, before it was stopped: rig space)
 };
 
 struct Overrides { // the simulator's: values a script or test forces, over the keyboard's
@@ -162,6 +163,12 @@ void DestroySession();
 void DestroyAll(); // (the instance too: the runtime unloaded)
 void ReleaseEyeTargets(); // (the scene's rendering is gone: they're made again when needed)
 } // namespace Session
+
+// ---- XRInteraction.cpp ----
+// The arm of the player's own avatar (one with an XR Avatar following this headset) for a hand
+// (0 left, 1 right), its grip turned as given (world): the shoulder (world), how far it reaches
+// (shoulder to wrist) and the wrist from the grip. False: no such avatar posed yet.
+bool OwnAvatarArm(Scene &scene, int hand, const glm::quat &gripRotation, glm::vec3 &shoulder, float &reach, glm::vec3 &wristFromGrip);
 
 // ---- XR.cpp ----
 void LoadAnchors();

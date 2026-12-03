@@ -185,6 +185,11 @@ public:
 
   // ---- Animators (while running) ----
   AnimatorPlayback *GetAnimatorPlayback(Entity entity); // null when it has none
+  // An avatar's pose solver while it's posed (null before its first tracking, or with no body).
+  const AvatarRig *GetAvatarRig(UUID id) const {
+    auto it = m_Avatars.find(id);
+    return it != m_Avatars.end() ? &it->second : nullptr;
+  }
   static constexpr uint64_t kPrefabCanvasID = 1; // that canvas, in UIDrawItem::Canvas
 
   std::vector<UUID> &GetRootEntities() { return m_RootEntities; }

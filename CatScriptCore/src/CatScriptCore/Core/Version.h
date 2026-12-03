@@ -38,4 +38,9 @@
 //  22: XRLocomotion::turnMode() / snapAngle() / turnSpeed() (XRTurnMode); XR::Grab (into a hand);
 //      the XR Rig's Physical Hands; held physical objects follow the hand exactly while touching
 //      nothing (Physics: contacts tracked)
-#define CE_SCRIPT_API_VERSION 22
+//  23: MeshRenderer::lod() / GetLodCount() (levels of detail, built by the engine), castShadows(),
+//      culled() and GetBounds() (for a game's own culling); Graphics::QueueLock
+//  24: Avatar::SetSize / GetSize (the person's size: the body scaled, sent with the tracking);
+//      XRAvatar::Measure (height, and arms held out in a T); physical hands reach no further than
+//      the player's own avatar's arms
+#define CE_SCRIPT_API_VERSION 24

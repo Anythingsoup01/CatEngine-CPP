@@ -102,6 +102,7 @@ struct QueuedDraw {
   uint32_t SubMesh;
   SurfaceMaterial Surface;
   int EntityID;
+  uint32_t Lod;
 };
 
 struct Renderer3DData {
@@ -293,14 +294,14 @@ SurfaceMaterial SurfaceMaterial::From(const MeshMaterial &imported) {
 namespace {
 
 void Queue(const glm::mat4 &transform, const glm::mat4 &normal, const Ref<Mesh> &mesh, uint32_t index,
-           const SurfaceMaterial &surface, int entityID) {
-  s_Data->Queue.push_back({transform, normal, mesh, index, surface, entityID});
+           const SurfaceMaterial &surface, int entityID, uint32_t lod = 0) {
+  s_Data->Queue.push_back({transform, normal, mesh, index, surface, entityID, lod});
 }
 
 void DrawSubMesh(const glm::mat4 &transform, const glm::mat4 &normal, Mesh &mesh, uint32_t index,
-                 const SurfaceMaterial &surface, int entityID) {
-  const Ref<VertexArray> &array = mesh.GetVertexArray(index);
-  if (!array)
+                 const SurfaceMaterial &surface, int entityID, uint32_t lod) {
+  const Ref<VertexArray> &array = mesh.GetVertexArray(index, lod);
+  if (!array || !array->GetIndexBuffer())
     return;
   ObjectData object{};
   object.Model = transform;
@@ -325,10 +326,10 @@ void DrawSubMesh(const glm::mat4 &transform, const glm::mat4 &normal, Mesh &mesh
   const Ref<Shader> &program = surface.Program && surface.Program->IsValid() ? surface.Program : s_Data->MeshShader;
   program->Bind();
   array->Bind();
-  const SubMesh &sub = mesh.GetSubMeshes()[index];
-  RenderCommand::DrawIndexed(array, sub.IndexCount);
+  const uint32_t count = array->GetIndexBuffer()->GetCount(); // (the level's)
+  RenderCommand::DrawIndexed(array, count);
   s_Data->Stats.DrawCalls++;
-  s_Data->Stats.Triangles += sub.IndexCount / 3;
+  s_Data->Stats.Triangles += count / 3;
 }
 
 bool CanDraw(const Ref<Mesh> &mesh) {
@@ -338,17 +339,18 @@ bool CanDraw(const Ref<Mesh> &mesh) {
 } // namespace
 
 void Renderer3D::DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const std::vector<Ref<Material>> &materials,
-                          int entityID) {
+                          int entityID, uint32_t lod, bool castShadows) {
   CE_PROFILE_FUNCTION();
   if (!CanDraw(mesh))
     return;
   const glm::mat4 normal = glm::mat4(glm::transpose(glm::inverse(glm::mat3(transform))));
   const auto &submeshes = mesh->GetSubMeshes();
   for (uint32_t i = 0; i < (uint32_t)submeshes.size(); ++i) {
-    const SurfaceMaterial surface = i < materials.size() && materials[i]
-                                        ? SurfaceMaterial::From(*materials[i])
-                                        : SurfaceMaterial::From(mesh->GetMaterials()[submeshes[i].MaterialIndex]);
-    Queue(transform, normal, mesh, i, surface, entityID);
+    SurfaceMaterial surface = i < materials.size() && materials[i]
+                                  ? SurfaceMaterial::From(*materials[i])
+                                  : SurfaceMaterial::From(mesh->GetMaterials()[submeshes[i].MaterialIndex]);
+    surface.CastsShadow &= castShadows;
+    Queue(transform, normal, mesh, i, surface, entityID, lod);
   }
 }
 
@@ -424,6 +426,8 @@ bool FitShadow(const glm::vec3 &direction, glm::mat4 &matrix, float &depthRange)
   float nearDepth = seenNear;
   const float reach = seenNear - std::max(viewRadius * 2.0f, 20.0f);
   for (const QueuedDraw &d : s_Data->Queue) {
+    if (!d.Surface.CastsShadow)
+      continue;
     const glm::vec3 a = d.Geometry->GetBoundsMin(), b = d.Geometry->GetBoundsMax();
     glm::vec3 blo(kHuge), bhi(-kHuge);
     for (int c = 0; c < 8; ++c) {
@@ -479,14 +483,14 @@ void ShadowPass() {
   s_Data->ShadowShader->Bind();
   for (const QueuedDraw &d : s_Data->Queue) {
     // Unlit surfaces (custom Unlit Mesh shaders) neither cast nor receive.
-    const Ref<VertexArray> &array = d.Geometry->GetVertexArray(d.SubMesh);
-    if (!array || !d.Surface.CastsShadow)
+    const Ref<VertexArray> &array = d.Geometry->GetVertexArray(d.SubMesh, d.Lod);
+    if (!array || !array->GetIndexBuffer() || !d.Surface.CastsShadow)
       continue;
     ObjectData object{};
     object.Model = d.Transform;
     s_Data->ObjectBuffer->SetData(&object, sizeof(object));
     array->Bind();
-    RenderCommand::DrawIndexed(array, d.Geometry->GetSubMeshes()[d.SubMesh].IndexCount);
+    RenderCommand::DrawIndexed(array, array->GetIndexBuffer()->GetCount());
   }
 
   if (target)
@@ -520,7 +524,7 @@ void Renderer3D::EndScene() {
   RenderCommand::SetDepthTest(true);
   RenderCommand::SetDepthWrite(true);
   for (const QueuedDraw &d : s_Data->Queue)
-    DrawSubMesh(d.Transform, d.Normal, *d.Geometry, d.SubMesh, d.Surface, d.EntityID);
+    DrawSubMesh(d.Transform, d.Normal, *d.Geometry, d.SubMesh, d.Surface, d.EntityID, d.Lod);
   s_Data->Queue.clear();
   s_Data->WhiteTexture->Bind(5); // (so the map is free to be drawn into next time)
   // Back to what the 2D pass expects: no depth test (sprites draw in order, over the meshes).

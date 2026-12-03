@@ -30,8 +30,17 @@ public:
   bool Build(Entity avatar, const AvatarComponent &component);
   // Whether the bones it found are all still there.
   bool StillValid(Scene &scene) const;
-  // Poses the bones from component.Tracking (nothing while it has none).
-  void Solve(Entity avatar, const AvatarComponent &component, float dt);
+  // Poses the bones from component.Tracking (nothing while it has none), first sizing the body
+  // to the tracked person's (Tracking.Scale, Tracking.ArmScale).
+  void Solve(Entity avatar, AvatarComponent &component, float dt);
+
+  // An arm as it is now (side -1 left, 1 right): its shoulder in the world and how far it
+  // reaches, shoulder to wrist (world units). False without that arm.
+  bool Arm(Entity avatar, int side, glm::vec3 &shoulder, float &reach) const;
+  // The body as made (at its object's scale as made, world units): the head bone's height over
+  // its feet, an arm's reach (shoulder to wrist), the span from one shoulder to the other and
+  // the shoulders' height. False without both arms.
+  bool Measures(float &headHeight, float &armReach, float &shoulders, float &shoulderHeight) const;
 
 private:
   struct Bone {
@@ -50,6 +59,8 @@ private:
     glm::vec3 PlantedForward{0, 0, -1}, FromForward{0, 0, -1}, ToForward{0, 0, -1}; // world
     float Step = -1.0f;   // 0..1 while stepping
     float Behind = 0.0f;  // how far from where it belongs (world), last solved
+    float Off = 0.0f;     // seconds it has stood a little off where it belongs (it tidies up)
+    float Duration = 0.3f; // this step's seconds
     bool Placed = false;
   };
 
@@ -63,7 +74,17 @@ private:
   void CurlFingers(Scene &scene, int side, const glm::vec3 &hand, const glm::quat &handRotation, const glm::vec3 &curls,
                    const glm::mat4 &toWorld, UUID root);
 
+  // The arms at a length (1: as made): their bones' rest poses and the upper arms' scales.
+  void SizeArms(Scene &scene, float armScale);
+
   std::array<Bone, (size_t)AvatarBone::Count> m_Bones{};
+  std::array<Bone, (size_t)AvatarBone::Count> m_Made{}; // (as made: m_Bones before the arms were sized)
+  std::array<std::vector<Finger>, 2> m_MadeFingers;
+  glm::vec3 m_RootScale{1.0f};                          // the avatar object's scale as made
+  std::array<glm::vec3, 2> m_UpperArmScale{glm::vec3(1.0f), glm::vec3(1.0f)};
+  float m_ArmScale = 1.0f;
+  glm::vec3 m_LastHips{0.0f}, m_Velocity{0.0f}; // (the hips in the world last frame, and how fast they go: smoothed)
+  bool m_HasLastHips = false;
   std::array<std::vector<Finger>, 2> m_Fingers; // left, right
   std::array<glm::quat, 2> m_HandOffset{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)}; // tracked hand -> bone as made
   std::array<Foot, 2> m_Feet;

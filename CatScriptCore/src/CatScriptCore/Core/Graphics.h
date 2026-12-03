@@ -27,6 +27,21 @@ struct Graphics {
   // back or destroying images the engine has been copying into (CopyToVulkanImage), or before
   // destroying an XR session, whose runtime frees what its last frames still use.
   static void Finish() { Graphics_Finish(); }
+  // The engine's queue, while native code given its handles submits on it (Vulkan requires one
+  // user at a time, and the engine's own present thread submits whenever a frame is ready).
+  // Held until the QueueLock goes out of scope. (API 23)
+  struct QueueLock {
+    QueueLock() {
+      if (Graphics_LockQueue)
+        Graphics_LockQueue();
+    }
+    ~QueueLock() {
+      if (Graphics_UnlockQueue)
+        Graphics_UnlockQueue();
+    }
+    QueueLock(const QueueLock &) = delete;
+    QueueLock &operator=(const QueueLock &) = delete;
+  };
 };
 
 // A texture scripts render the scene into, from any pose: mirrors, security cameras, each eye of

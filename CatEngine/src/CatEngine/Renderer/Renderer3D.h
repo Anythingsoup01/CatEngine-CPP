@@ -91,8 +91,11 @@ public:
   static void BeginScene(const glm::mat4 &viewProjection, const glm::vec3 &cameraPosition,
                          const LightEnvironment &lights);
   // One material per submesh; a missing or empty one uses the mesh's own (imported) material.
+  // `lod`: the mesh's level of detail to draw (see Mesh: the nearest built so far);
+  // `castShadows`: false leaves it out of the shadow map.
   static void DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh,
-                       const std::vector<Ref<Material>> &materials = {}, int entityID = -1);
+                       const std::vector<Ref<Material>> &materials = {}, int entityID = -1, uint32_t lod = 0,
+                       bool castShadows = true);
   // Every submesh with the same surface (previews).
   static void DrawMesh(const glm::mat4 &transform, const Ref<Mesh> &mesh, const SurfaceMaterial &surface,
                        int entityID = -1);

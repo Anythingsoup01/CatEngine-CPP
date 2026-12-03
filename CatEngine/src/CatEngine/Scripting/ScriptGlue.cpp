@@ -2,6 +2,7 @@
 
 #include "ScriptGlue.h"
 #include "CatEngine/Audio/AudioClip.h"
+#include "CatEngine/Renderer/Mesh.h"
 #include "CatEngine/Renderer/ExternalRendering.h"
 #include "CatEngine/Scene/UI/EventSystem.h"
 #include "CatEngine/Renderer/RenderAPI.h"
@@ -262,6 +263,16 @@ static bool Graphics_GetVulkanHandles(ScriptVulkanHandles *out) {
   return true;
 }
 static void Graphics_Finish() { ExternalRendering::WaitForGPU(); }
+// (Held by the thread that took it, until it gives it back: one each time it was taken.)
+static thread_local std::vector<std::unique_lock<std::recursive_mutex>> t_QueueLocks;
+static void Graphics_LockQueue() {
+  if (RenderAPI::Get() == RenderAPI::API::Vulkan && VulkanContext::IsAlive())
+    t_QueueLocks.push_back(VulkanContext::Get().LockQueue());
+}
+static void Graphics_UnlockQueue() {
+  if (!t_QueueLocks.empty())
+    t_QueueLocks.pop_back();
+}
 static uint32_t RenderTexture_Create(uint32_t w, uint32_t h) { return ExternalRendering::CreateTarget(w, h); }
 static void RenderTexture_Release(uint32_t id) { ExternalRendering::ReleaseTarget(id); }
 static uint64_t RenderTexture_GetTexture(uint32_t id) { return ExternalRendering::GetTargetTexture(id); }
@@ -652,6 +663,37 @@ static void Avatar_SetGrip(UUID id, float left, float right) {
     t.LeftGrip = std::clamp(left, 0.0f, 1.0f);
     t.RightGrip = std::clamp(right, 0.0f, 1.0f);
   }
+}
+// The person's size the avatar is posed at (API 24).
+static void Avatar_SetSize(UUID id, float scale, float armScale) {
+  if (Entity e = SceneEntityWith(id, HasAvatar)) {
+    auto &t = e.GetComponent<AvatarComponent>().Tracking;
+    t.Scale = std::clamp(scale, 0.25f, 4.0f);
+    t.ArmScale = std::clamp(armScale, 0.5f, 2.0f);
+  }
+}
+static bool Avatar_GetSize(UUID id, float *scale, float *armScale) {
+  Entity e = SceneEntityWith(id, HasAvatar);
+  if (!e)
+    return false;
+  const auto &t = e.GetComponent<AvatarComponent>().Tracking;
+  if (scale)
+    *scale = t.Scale;
+  if (armScale)
+    *armScale = t.ArmScale;
+  return true;
+}
+static bool XRAvatar_Measure(UUID id, float *scale, float *armScale, bool *arms) {
+  float s = 1.0f, a = 1.0f;
+  bool got = false;
+  const bool ok = XR::MeasureAvatar(GetEntity(id), s, a, got);
+  if (scale)
+    *scale = s;
+  if (armScale)
+    *armScale = a;
+  if (arms)
+    *arms = got;
+  return ok;
 }
 static bool Avatar_IsTracked(UUID id) {
   Entity e = SceneEntityWith(id, HasAvatar);
@@ -1791,6 +1833,53 @@ static int32_t MeshRenderer_GetMaterialCount(UUID id) {
   const MeshRendererComponent *m = MeshRendererOf(id);
   return m ? (int32_t)m->Materials.size() : 0;
 }
+static void MeshRenderer_GetLod(UUID id, int32_t *out) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  *out = m ? (int32_t)m->Lod : 0;
+}
+static void MeshRenderer_SetLod(UUID id, int32_t *lod) {
+  if (MeshRendererComponent *m = MeshRendererOf(id))
+    m->Lod = (uint32_t)std::clamp(*lod, 0, (int32_t)Mesh::kMaxLods - 1);
+}
+static void MeshRenderer_GetCastShadows(UUID id, bool *out) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  *out = m && m->CastShadows;
+}
+static void MeshRenderer_SetCastShadows(UUID id, bool *cast) {
+  if (MeshRendererComponent *m = MeshRendererOf(id))
+    m->CastShadows = *cast;
+}
+static void MeshRenderer_GetCulled(UUID id, bool *out) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  *out = m && m->Culled;
+}
+static void MeshRenderer_SetCulled(UUID id, bool *culled) {
+  if (MeshRendererComponent *m = MeshRendererOf(id))
+    m->Culled = *culled;
+}
+static int32_t MeshRenderer_GetLodCount(UUID id) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  Ref<Mesh> mesh = m ? MeshLibrary::Get(m->Mesh) : nullptr;
+  return mesh ? (int32_t)mesh->GetLodCount() : 0;
+}
+// The world-space box around its mesh (its bounds through the object's world transform).
+static bool MeshRenderer_GetBounds(UUID id, glm::vec3 *outMin, glm::vec3 *outMax) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  Ref<Mesh> mesh = m ? MeshLibrary::Get(m->Mesh) : nullptr;
+  if (!mesh || !outMin || !outMax)
+    return false;
+  const glm::mat4 world = ScriptEngine::GetMutable().GetSceneContext()->GetEntityByUUID(id).GetWorldTransform();
+  const glm::vec3 a = mesh->GetBoundsMin(), b = mesh->GetBoundsMax();
+  glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
+  for (int c = 0; c < 8; ++c) {
+    const glm::vec3 p = glm::vec3(world * glm::vec4(c & 1 ? b.x : a.x, c & 2 ? b.y : a.y, c & 4 ? b.z : a.z, 1.0f));
+    lo = glm::min(lo, p);
+    hi = glm::max(hi, p);
+  }
+  *outMin = lo;
+  *outMax = hi;
+  return true;
+}
 
 #pragma endregion
 
@@ -2191,6 +2280,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Graphics_GetAPI);
   CE_ADD_INTERNAL_CALL(Graphics_GetVulkanHandles);
   CE_ADD_INTERNAL_CALL(Graphics_Finish);
+  CE_ADD_INTERNAL_CALL(Graphics_LockQueue);
+  CE_ADD_INTERNAL_CALL(Graphics_UnlockQueue);
   CE_ADD_INTERNAL_CALL(RenderTexture_Create);
   CE_ADD_INTERNAL_CALL(RenderTexture_Release);
   CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);
@@ -2433,6 +2524,17 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(MeshRenderer_GetMaterial);
   CE_ADD_INTERNAL_CALL(MeshRenderer_SetMaterial);
   CE_ADD_INTERNAL_CALL(MeshRenderer_GetMaterialCount);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetLod);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_SetLod);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetCastShadows);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_SetCastShadows);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetCulled);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_SetCulled);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetLodCount);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetBounds);
+  CE_ADD_INTERNAL_CALL(Avatar_SetSize);
+  CE_ADD_INTERNAL_CALL(Avatar_GetSize);
+  CE_ADD_INTERNAL_CALL(XRAvatar_Measure);
   CE_ADD_INTERNAL_CALL(SpriteRenderer_GetColor);
   CE_ADD_INTERNAL_CALL(SpriteRenderer_SetColor);
   CE_ADD_INTERNAL_CALL(SpriteRenderer_GetTextureID);

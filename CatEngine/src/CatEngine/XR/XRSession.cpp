@@ -58,6 +58,11 @@ std::string ProductName() {
   return c.Player.Title.empty() ? c.Name : c.Player.Title;
 }
 bool IsQuest() { return Get().Device == XRDevice::Quest2 || Get().Device == XRDevice::Quest3; }
+// The engine's queue, held while the runtime may submit on it (VulkanContext::LockQueue: the
+// engine's present thread submits too).
+std::unique_lock<std::recursive_mutex> QueueLock() {
+  return VulkanContext::IsAlive() ? VulkanContext::Get().LockQueue() : std::unique_lock<std::recursive_mutex>();
+}
 } // namespace
 
 using namespace XRDetail;
@@ -426,6 +431,7 @@ void EndPendingFrame() {
   SessionData &s = *s_XR;
   if (!s.FramePending)
     return;
+  auto queue = QueueLock();
   bool all = s.Rendered;
   for (Eye &eye : s.Eyes)
     if (eye.Acquired) {
@@ -679,11 +685,19 @@ void PollEvents() {
       if (s.State == XR_SESSION_STATE_READY) {
         XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO};
         begin.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
-        s.Running = Check(xrBeginSession(s.Handle, &begin), "starting the session");
+        XrResult begun;
+        {
+          auto queue = QueueLock();
+          begun = xrBeginSession(s.Handle, &begin);
+        }
+        s.Running = Check(begun, "starting the session");
         if (s.Running)
           CE_CLI_INFO("XR: running on {}", Get().SystemName);
       } else if (s.State == XR_SESSION_STATE_STOPPING) {
-        xrEndSession(s.Handle);
+        {
+          auto queue = QueueLock();
+          xrEndSession(s.Handle);
+        }
         s.Running = false;
       } else if (s.State == XR_SESSION_STATE_EXITING || s.State == XR_SESSION_STATE_LOSS_PENDING) {
         s.Running = false;
@@ -720,8 +734,10 @@ void DestroySession() {
   for (Eye &eye : s.Eyes) {
     if (eye.Target)
       ExternalRendering::ReleaseTarget(eye.Target);
-    if (eye.Swapchain)
+    if (eye.Swapchain) {
+      auto queue = QueueLock();
       xrDestroySwapchain(eye.Swapchain);
+    }
     eye = {};
   }
   // (the anchors' spaces go with the session; their uuids stay, to be found again)
@@ -757,8 +773,10 @@ void DestroySession() {
     xrDestroySpace(s.ViewSpace);
   if (s.AppSpace)
     xrDestroySpace(s.AppSpace);
-  if (s.Handle)
+  if (s.Handle) {
+    auto queue = QueueLock();
     xrDestroySession(s.Handle);
+  }
   s.Actions = XR_NULL_HANDLE;
   s.ViewSpace = s.AppSpace = XR_NULL_HANDLE;
   s.Handle = XR_NULL_HANDLE;
@@ -936,7 +954,11 @@ SessionResult CreateSession(const XRRigComponent &rig) {
   XrSessionCreateInfo sessionInfo{XR_TYPE_SESSION_CREATE_INFO};
   sessionInfo.next = &binding;
   sessionInfo.systemId = s.System;
-  const XrResult created = xrCreateSession(s.Instance, &sessionInfo, &s.Handle);
+  XrResult created;
+  {
+    auto queue = QueueLock();
+    created = xrCreateSession(s.Instance, &sessionInfo, &s.Handle);
+  }
   if (XR_FAILED(created)) {
     char text[XR_MAX_RESULT_STRING_SIZE] = "";
     xrResultToString(s.Instance, created, text);
@@ -1045,7 +1067,12 @@ SessionResult CreateSession(const XRRigComponent &rig) {
     info.width = (uint32_t)eye.Width;
     info.height = (uint32_t)eye.Height;
     info.faceCount = info.arraySize = info.mipCount = 1;
-    if (!Check(xrCreateSwapchain(s.Handle, &info, &eye.Swapchain), "creating an eye's swapchain"))
+    XrResult made;
+    {
+      auto queue = QueueLock();
+      made = xrCreateSwapchain(s.Handle, &info, &eye.Swapchain);
+    }
+    if (!Check(made, "creating an eye's swapchain"))
       return SessionResult::Refused;
     uint32_t imageCount = 0;
     xrEnumerateSwapchainImages(eye.Swapchain, 0, &imageCount, nullptr);
@@ -1165,6 +1192,7 @@ void RenderEyesNow(Scene &scene, const glm::vec3 &origin, const glm::quat &rotat
       return;
   // (The queue renders this same frame, while the scene plays: it isn't kept alive by it.)
   const Ref<Scene> context(&scene, [](Scene *) {});
+  auto queue = QueueLock(); // (acquiring and waiting for the eyes' images)
   for (int e = 0; e < 2; ++e) {
     Eye &eye = s.Eyes[e];
     XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -1272,7 +1300,12 @@ bool BeginFrame(bool &shouldRender) {
   if (!Check(xrWaitFrame(s.Handle, &wait, &frame), "waiting for the frame"))
     return false;
   XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
-  if (!Check(xrBeginFrame(s.Handle, &begin), "beginning the frame"))
+  XrResult begun;
+  {
+    auto queue = QueueLock();
+    begun = xrBeginFrame(s.Handle, &begin);
+  }
+  if (!Check(begun, "beginning the frame"))
     return false;
   s.FramePending = true;
   s.DisplayTime = frame.predictedDisplayTime;

@@ -456,6 +456,13 @@ struct XRAvatar {
   XRAvatar(uint64_t entityID) : m_EntityID(entityID) {}
   // This copy follows this headset (the player's own, while XR runs).
   bool IsDriving() const { return XRAvatar_IsDriving(m_EntityID); }
+  // The person in the headset measured against this avatar as made (once it follows the headset):
+  // `scale` from how high their eyes are over the floor, standing up straight; and, holding their
+  // arms straight out to the sides (a T, hands at shoulder height), `armScale` too, with `arms`
+  // true. Pass them to Avatar::SetSize. False: no headset pose yet, or it isn't posed yet. (API 24)
+  bool Measure(float &scale, float &armScale, bool &arms) const {
+    return XRAvatar_Measure && XRAvatar_Measure(m_EntityID, &scale, &armScale, &arms);
+  }
   static constexpr const char *TypeName = "XRAvatar";
   uint64_t GetEntityID() const { return m_EntityID; }
   template <typename F> void ForEachField(F &&) const {}

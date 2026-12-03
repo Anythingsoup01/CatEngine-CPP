@@ -548,7 +548,7 @@ void Scene::UpdateAvatars(float dt) {
     Entity e{id, this};
     if (!EntityActive(e))
       continue;
-    const auto &avatar = e.GetComponent<AvatarComponent>();
+    auto &avatar = e.GetComponent<AvatarComponent>();
     if (!avatar.Tracked)
       continue;
     auto [it, fresh] = m_Avatars.try_emplace(e.GetUUID());
@@ -2767,8 +2767,11 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     if (!e || !e.GetComponent<ObjectStateComponent>().Active)
       return;
     const glm::mat4 world = parent * e.GetComponent<TransformComponent>().GetLocalTransform();
-    if (e.HasComponent<MeshRendererComponent>() && e.GetComponent<MeshRendererComponent>().Active && IsOnRenderMask(e))
-      items.push_back({world, e});
+    if (e.HasComponent<MeshRendererComponent>()) {
+      const auto &mrc = e.GetComponent<MeshRendererComponent>();
+      if (mrc.Active && !mrc.Culled && IsOnRenderMask(e))
+        items.push_back({world, e});
+    }
     if (m_IsRunning && e.HasComponent<XRHandModelComponent>() && IsOnRenderMask(e)) {
       handPieces.clear();
       XR::GetHandModelPieces(e, handPieces);
@@ -2831,7 +2834,7 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
                                   AssetManager::GetAssetType(handle) == AssetType::Material
                               ? AssetManager::GetAsset<Material>(handle)
                               : nullptr);
-    Renderer3D::DrawMesh(item.World, mesh, materials, (int)item.E.GetEntityID());
+    Renderer3D::DrawMesh(item.World, mesh, materials, (int)item.E.GetEntityID(), mrc.Lod, mrc.CastShadows);
   }
   for (const auto &[piece, id] : pieces)
     if (Ref<Mesh> mesh = MeshLibrary::Get(piece.Mesh))

@@ -6,6 +6,8 @@
 
 #include <glm/glm.hpp>
 
+#include <atomic>
+
 namespace CatEngine {
 
 // ---------------------------------------------------------------------------------------------
@@ -15,6 +17,11 @@ namespace CatEngine {
 //   see MeshImporter), or built in code (the primitives below).
 // - Kept on the CPU (the mesh editor edits it) and uploaded to the GPU when first drawn, or
 //   again after MarkDirty().
+// - Levels of detail: simplified copies of its triangles (about half as many each level), for
+//   drawing it far away. Built on a worker thread the first time they're asked for
+//   (GetLodCount); until then, and for meshes too small to simplify, there's only level 0. Each
+//   piece of a surface keeps its open edges where they are, so pieces of one surface (a
+//   terrain's tiles) still meet whatever level each is drawn at.
 // - Built-in primitives have fixed handles, so they work in a game too (no asset file):
 //   MeshLibrary::Get(handle) gives any mesh, built-in or asset.
 // ---------------------------------------------------------------------------------------------
@@ -51,6 +58,8 @@ struct SubMesh {
 
 class Mesh : public Asset {
 public:
+  static constexpr uint32_t kMaxLods = 4; // level 0 (the mesh itself) and up to three simplified
+
   Mesh() = default;
   Mesh(std::vector<MeshVertex> vertices, std::vector<uint32_t> indices, std::vector<SubMesh> submeshes = {},
        std::vector<MeshMaterial> materials = {});
@@ -77,12 +86,23 @@ public:
   // Smooth normals from the triangles (for files without them).
   void ComputeNormals();
 
-  // One vertex array per submesh (they share the vertex buffer), uploading first if needed.
-  const Ref<VertexArray> &GetVertexArray(uint32_t submesh);
+  // One vertex array per submesh (they share the vertex buffer), uploading first if needed;
+  // `lod`: that level's (the most detailed built so far, if it isn't yet).
+  const Ref<VertexArray> &GetVertexArray(uint32_t submesh, uint32_t lod = 0);
+  // The levels of detail ready (1: only the mesh itself). The first call starts building them.
+  uint32_t GetLodCount();
 
 private:
   void Upload();
   void ComputeBounds();
+  void DropLods();
+
+  // Levels 1.. as they're built: per level, per submesh, its triangles' indices.
+  using LodIndices = std::vector<std::vector<std::vector<uint32_t>>>;
+  struct LodBuild {
+    std::atomic<bool> Done = false;
+    LodIndices Levels;
+  };
 
 private:
   std::vector<MeshVertex> m_Vertices;
@@ -92,7 +112,12 @@ private:
   glm::vec3 m_BoundsMin{0.0f}, m_BoundsMax{0.0f};
 
   bool m_Uploaded = false;
+  Ref<VertexBuffer> m_VertexBuffer;
   std::vector<Ref<VertexArray>> m_VertexArrays;
+  Ref<LodBuild> m_LodBuild; // (being built; the worker holds it too)
+  bool m_LodsBuilt = false;
+  LodIndices m_Lods;
+  std::vector<std::vector<Ref<VertexArray>>> m_LodArrays; // (per level 1.., per submesh; made when drawn)
 };
 
 // The built-in shapes, and the one place meshes are looked up by handle.

@@ -3,7 +3,10 @@
 #include "Mesh.h"
 
 #include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/Core/JobSystem.h"
 #include "CatEngine/Renderer/Buffer.h"
+
+#include <meshoptimizer.h>
 
 #include <glm/gtc/constants.hpp>
 
@@ -43,6 +46,14 @@ void Mesh::MarkDirty() {
   CE_PROFILE_FUNCTION();
   ComputeBounds();
   m_Uploaded = false;
+  DropLods(); // (built again from the new triangles when next asked for)
+}
+
+void Mesh::DropLods() {
+  m_LodBuild = nullptr; // (a build still running finishes into its own copy, unused)
+  m_LodsBuilt = false;
+  m_Lods.clear();
+  m_LodArrays.clear();
 }
 
 void Mesh::ComputeBounds() {
@@ -81,10 +92,13 @@ void Mesh::Upload() {
   CE_PROFILE_FUNCTION();
   m_VertexArrays.clear();
   m_Uploaded = true;
+  m_VertexBuffer = nullptr;
+  m_LodArrays.clear(); // (they use the old vertex buffer)
   if (m_Vertices.empty() || m_Indices.empty())
     return;
   Ref<VertexBuffer> vertices =
       VertexBuffer::Create((float *)m_Vertices.data(), (uint32_t)(m_Vertices.size() * sizeof(MeshVertex)));
+  m_VertexBuffer = vertices;
   vertices->SetLayout({
       {ShaderDataType::Vec3, "a_Position"},
       {ShaderDataType::Vec3, "a_Normal"},
@@ -100,12 +114,96 @@ void Mesh::Upload() {
   }
 }
 
-const Ref<VertexArray> &Mesh::GetVertexArray(uint32_t submesh) {
+const Ref<VertexArray> &Mesh::GetVertexArray(uint32_t submesh, uint32_t lod) {
   CE_PROFILE_FUNCTION();
   static const Ref<VertexArray> s_None;
   if (!m_Uploaded)
     Upload();
-  return submesh < m_VertexArrays.size() ? m_VertexArrays[submesh] : s_None;
+  if (submesh >= m_VertexArrays.size())
+    return s_None;
+  if (lod > 0) // (only asking for a level builds them)
+    lod = std::min(lod, GetLodCount() - 1);
+  if (lod == 0 || !m_VertexBuffer)
+    return m_VertexArrays[submesh];
+  if (m_LodArrays.empty()) {
+    m_LodArrays.resize(m_Lods.size());
+    for (size_t level = 0; level < m_Lods.size(); ++level)
+      for (const std::vector<uint32_t> &indices : m_Lods[level]) {
+        Ref<VertexArray> array;
+        if (!indices.empty()) {
+          array = VertexArray::Create();
+          array->AddVertexBuffer(m_VertexBuffer);
+          array->SetIndexBuffer(IndexBuffer::Create(const_cast<uint32_t *>(indices.data()), (uint32_t)indices.size()));
+        }
+        m_LodArrays[level].push_back(array);
+      }
+  }
+  const auto &level = m_LodArrays[lod - 1];
+  return submesh < level.size() && level[submesh] ? level[submesh] : m_VertexArrays[submesh];
+}
+
+uint32_t Mesh::GetLodCount() {
+  if (m_LodBuild && m_LodBuild->Done) {
+    m_Lods = std::move(m_LodBuild->Levels);
+    m_LodBuild = nullptr;
+    m_LodsBuilt = true;
+    m_LodArrays.clear();
+  }
+  if (!m_LodsBuilt && !m_LodBuild) {
+    constexpr size_t kMinTriangles = 64; // (fewer: not worth it)
+    if (m_Indices.size() / 3 < kMinTriangles || m_Vertices.empty()) {
+      m_LodsBuilt = true;
+    } else {
+      // A copy of what it needs: the mesh may change (or go) while it's being built.
+      std::vector<float> positions;
+      positions.reserve(m_Vertices.size() * 3);
+      for (const MeshVertex &v : m_Vertices)
+        positions.insert(positions.end(), {v.Position.x, v.Position.y, v.Position.z});
+      std::vector<std::vector<uint32_t>> submeshes;
+      for (const SubMesh &sub : m_SubMeshes) {
+        const size_t begin = std::min<size_t>(sub.IndexOffset, m_Indices.size());
+        const size_t end = std::min<size_t>(begin + sub.IndexCount, m_Indices.size());
+        submeshes.emplace_back(m_Indices.begin() + begin, m_Indices.begin() + end);
+      }
+      Ref<LodBuild> build = CreateRef<LodBuild>();
+      m_LodBuild = build;
+      JobSystem::Submit([build, positions = std::move(positions), submeshes = std::move(submeshes)] {
+        CE_PROFILE_SCOPE("Mesh LODs");
+        const size_t vertexCount = positions.size() / 3;
+        // Each level from the one before: about half its triangles, within a growing error
+        // (relative to the mesh's size).
+        constexpr float kErrors[Mesh::kMaxLods - 1] = {0.01f, 0.03f, 0.08f};
+        std::vector<std::vector<uint32_t>> previous = submeshes;
+        for (uint32_t level = 0; level < Mesh::kMaxLods - 1; ++level) {
+          std::vector<std::vector<uint32_t>> next(previous.size());
+          size_t before = 0, after = 0;
+          for (size_t s = 0; s < previous.size(); ++s) {
+            const std::vector<uint32_t> &source = previous[s];
+            before += source.size();
+            if (source.size() < 3) {
+              next[s] = source;
+              after += source.size();
+              continue;
+            }
+            std::vector<uint32_t> simplified(source.size());
+            const size_t target = std::max<size_t>(source.size() / 2 / 3 * 3, 3);
+            const size_t count = meshopt_simplify(simplified.data(), source.data(), source.size(), positions.data(), vertexCount,
+                                                  sizeof(float) * 3, target, kErrors[level], meshopt_SimplifyLockBorder, nullptr);
+            simplified.resize(count);
+            // (simplified away entirely, a tiny part far off: it keeps its last level instead)
+            next[s] = count >= 3 ? std::move(simplified) : source;
+            after += next[s].size();
+          }
+          if (after > before * 9 / 10)
+            break; // (it can't get much simpler: no more levels)
+          build->Levels.push_back(next);
+          previous = std::move(next);
+        }
+        build->Done = true;
+      });
+    }
+  }
+  return 1 + (uint32_t)m_Lods.size();
 }
 
 // ---- MeshLibrary -----------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Application.h"
+#include "JobSystem.h"
 #include "CatEngine/XR/XR.h"
 #include "CatEngine/Database/Database.h"
 #include "CatEngine/Audio/AudioEngine.h"
@@ -81,6 +82,7 @@ Application::~Application() {
   // The layers first: they own scenes (a game still running, say) whose teardown uses the
   // renderer, the script engine and physics, so those go after.
   m_LayerStack.Clear();
+  JobSystem::Shutdown(); // (what's still running finishes: it holds only its own copies)
   Network::Shutdown();
   XR::Shutdown(); // (the headset let go of before the renderer it drew with)
   Database::CloseAll();

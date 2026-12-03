@@ -146,6 +146,8 @@ void ConstrainHands(Scene &scene) {
   glm::vec3 rp;
   glm::quat rq;
   const XRPose head = ToWorld(st.Head);
+  for (HandState &h : st.Hands)
+    h.TrackedGrip = h.Grip;
   if (!settings.PhysicalHands || !head.Valid || !RigTransform(rp, rq)) {
     for (HandState &h : st.Hands)
       h.HasPhysical = h.Stopped = false;
@@ -171,10 +173,21 @@ void ConstrainHands(Scene &scene) {
       continue;
     }
     const glm::vec3 tracked = rp + rq * h.Grip.Position;
-    const glm::vec3 shoulder = head.Position + yaw * glm::vec3(i == 0 ? -0.18f : 0.18f, -0.22f, 0.08f);
+    // No further than the arm reaches: the player's own avatar's arm when it has one (its wrist
+    // no further from its shoulder than the arm is long), else the rig's ArmLength from about
+    // where a shoulder is.
+    glm::vec3 shoulder, wrist;
+    float reach;
     glm::vec3 target = tracked;
-    if (glm::distance(shoulder, target) > settings.ArmLength)
-      target = shoulder + glm::normalize(target - shoulder) * settings.ArmLength;
+    if (OwnAvatarArm(scene, i, rq * h.Grip.Rotation, shoulder, reach, wrist)) {
+      const glm::vec3 w = tracked + wrist;
+      if (glm::distance(shoulder, w) > reach)
+        target = shoulder + glm::normalize(w - shoulder) * reach - wrist;
+    } else {
+      shoulder = head.Position + yaw * glm::vec3(i == 0 ? -0.18f : 0.18f, -0.22f, 0.08f);
+      if (glm::distance(shoulder, target) > settings.ArmLength)
+        target = shoulder + glm::normalize(target - shoulder) * settings.ArmLength;
+    }
     // From last frame's place (a far jump, a teleport say, starts again from the shoulder: the
     // hand can't get to the far side of a wall).
     const glm::vec3 last = rp + rq * h.PhysicalPosition;

@@ -168,6 +168,7 @@ src/CatEngine/Core/UUID.cpp
 src/CatEngine/Core/Log.cpp
 src/CatEngine/Core/LoadingScreen.cpp
 src/CatEngine/Core/Application.cpp
+src/CatEngine/Core/JobSystem.cpp
 src/CatEngine/Core/DataPath.cpp
 src/CatEngine/Module/ModuleManager.cpp
 src/CatEngine/Editor/EditorExtensions.cpp
@@ -457,6 +458,28 @@ src/CatEngine/Prefab/PrefabManager.cpp
 ../vendor/stb/stb_truetype.h
 ../vendor/stb/stb_image.cpp
 ../vendor/stb/stb_truetype.cpp
+../vendor/meshoptimizer/allocator.cpp
+../vendor/meshoptimizer/clusterizer.cpp
+../vendor/meshoptimizer/indexanalyzer.cpp
+../vendor/meshoptimizer/indexcodec.cpp
+../vendor/meshoptimizer/indexgenerator.cpp
+../vendor/meshoptimizer/meshletcodec.cpp
+../vendor/meshoptimizer/meshletutils.cpp
+../vendor/meshoptimizer/opacitymap.cpp
+../vendor/meshoptimizer/overdrawoptimizer.cpp
+../vendor/meshoptimizer/partition.cpp
+../vendor/meshoptimizer/quantization.cpp
+../vendor/meshoptimizer/rasterizer.cpp
+../vendor/meshoptimizer/remesher.cpp
+../vendor/meshoptimizer/simplifier.cpp
+../vendor/meshoptimizer/spatialorder.cpp
+../vendor/meshoptimizer/stripifier.cpp
+../vendor/meshoptimizer/tangentspace.cpp
+../vendor/meshoptimizer/vcacheoptimizer.cpp
+../vendor/meshoptimizer/vertexcodec.cpp
+../vendor/meshoptimizer/vertexfilter.cpp
+../vendor/meshoptimizer/vfetchoptimizer.cpp
+../vendor/meshoptimizer/meshoptimizer.h
 ../vendor/entt/entt.hpp
 ../vendor/ImGuizmo/ImGradient.cpp
 ../vendor/ImGuizmo/GraphEditor.cpp
@@ -472,6 +495,9 @@ src/CatEngine/Prefab/PrefabManager.cpp
 )
 
 target_precompile_headers(CatEngine PUBLIC src/cepch.h)
+# (vendored C++ that doesn't include the engine's header)
+file(GLOB CE_MESHOPTIMIZER_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../vendor/meshoptimizer/*.cpp)
+set_source_files_properties(${CE_MESHOPTIMIZER_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # Networking: Valve's GameNetworkingSockets (static, inside the engine), with the system's
 # protobuf and OpenSSL.
@@ -547,6 +573,7 @@ src
 ../vendor/VulkanMemoryAllocator
 ../vendor/cgltf
 ../vendor/miniaudio
+../vendor/meshoptimizer
 )
 
 # ImGui whole, and only here: modules call parts of it the engine itself doesn't, and must use

@@ -102,6 +102,7 @@ void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
   g.Anchor[0] = g.Anchor[1] = 0;
   g.Along[0] = g.Along[1] = 0.0f;
   g.Tracking = false;
+  g.Untouched = 1.0f;
   if (g.HeldBodyType >= 0 && e.HasComponent<Rigidbody3DComponent>()) {
     // (back to the body it was: thrown if it moves on its own, else where it's put next)
     const auto type = (Rigidbody3DComponent::BodyType)g.HeldBodyType;
@@ -159,7 +160,11 @@ bool FollowPhysically(Scene &scene, Entity e, XRGrabbableComponent &g, const glm
   g.LastTarget = target;
   g.LastTargetRotation = {targetRotation.x, targetRotation.y, targetRotation.z, targetRotation.w};
   g.Tracking = true;
-  if (!Physics::Get().IsTouching(e)) {
+  // Touching nothing for a moment (and back close to the hand): exact again. Until then (a
+  // contact that comes and goes as it scrapes along something) it stays physical, so it doesn't
+  // flick between where the hand has it and where the physics left it.
+  g.Untouched = Physics::Get().IsTouching(e) ? 0.0f : g.Untouched + dt;
+  if (g.Untouched >= 0.12f && strain < 0.05f) {
     SetWorldPose(e, target, targetRotation);
     const float speed = glm::length(handLinear);
     Physics::Get().SetVelocity(e, speed > 30.0f ? handLinear * (30.0f / speed) : handLinear,
@@ -983,7 +988,96 @@ glm::mat4 Piece(const glm::vec3 &position, const glm::quat &rotation, const glm:
   return glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
 }
 
+// The XR Avatar following this headset, posed (null: none).
+Entity DrivenAvatar(Scene &scene, const AvatarRig *&rig) {
+  for (auto id : scene.GetAllComponentsWith<XRAvatarComponent>()) {
+    Entity e{id, &scene};
+    if (!e.GetComponent<XRAvatarComponent>().Driving)
+      continue;
+    if ((rig = scene.GetAvatarRig(e.GetUUID())))
+      return e;
+  }
+  return {};
+}
+
+// The avatar's hand turn from a grip's (as UpdateAvatar poses it).
+glm::quat AvatarHandTurn(const XRAvatarComponent &a, int h, const glm::quat &grip) {
+  const float side = h == 0 ? -1.0f : 1.0f;
+  return grip * glm::quat(glm::radians(glm::vec3(a.HandRotation.x, a.HandRotation.y * side, a.HandRotation.z * side)));
+}
 } // namespace
+
+namespace XRDetail {
+bool OwnAvatarArm(Scene &scene, int hand, const glm::quat &gripRotation, glm::vec3 &shoulder, float &reach, glm::vec3 &wristFromGrip) {
+  const AvatarRig *rig = nullptr;
+  Entity e = DrivenAvatar(scene, rig);
+  if (!e || !rig->Arm(e, hand == 0 ? -1 : 1, shoulder, reach))
+    return false;
+  // (posed last frame: carried to where the body stands now, should the rig have moved or turned
+  // since, as the avatar is placed each frame: under the eyes, turned as the rig is)
+  const XRPose head = ToWorld(Get().Head);
+  Entity rigEntity = Get().Rig ? scene.GetEntityByUUID(Get().Rig) : Entity{};
+  if (head.Valid && rigEntity) {
+    const glm::mat4 last = e.GetWorldTransform();
+    glm::vec3 floor;
+    glm::quat rigTurn;
+    WorldPose(rigEntity, floor, rigTurn);
+    const glm::vec3 size(glm::length(glm::vec3(last[0])), glm::length(glm::vec3(last[1])), glm::length(glm::vec3(last[2])));
+    const glm::mat4 now = glm::translate(glm::mat4(1.0f), glm::vec3(head.Position.x, floor.y, head.Position.z)) *
+                          glm::mat4_cast(rigTurn) * glm::scale(glm::mat4(1.0f), size);
+    shoulder = glm::vec3(now * glm::inverse(last) * glm::vec4(shoulder, 1.0f));
+  }
+  const auto &a = e.GetComponent<XRAvatarComponent>();
+  wristFromGrip = AvatarHandTurn(a, hand, gripRotation) * a.HandOffset;
+  return true;
+}
+} // namespace XRDetail
+
+bool XR::MeasureAvatar(const Entity &target, float &scale, float &armScale, bool &arms) {
+  arms = false;
+  Entity avatar = target;
+  if (!avatar || !avatar.HasComponent<XRAvatarComponent>() || !IsActive())
+    return false;
+  Scene &scene = *avatar.GetScene();
+  const AvatarRig *rig = scene.GetAvatarRig(avatar.GetUUID());
+  Entity rigEntity = Get().Rig ? scene.GetEntityByUUID(Get().Rig) : Entity{};
+  const XRPose head = ToWorld(Get().Head);
+  float headHeight, armReach, shoulders, shoulderHeight;
+  if (!rig || !rigEntity || !head.Valid || !rig->Measures(headHeight, armReach, shoulders, shoulderHeight))
+    return false;
+  const auto &a = avatar.GetComponent<XRAvatarComponent>();
+  glm::vec3 floor;
+  glm::quat rigTurn;
+  WorldPose(rigEntity, floor, rigTurn);
+  const glm::vec3 up = rigTurn * glm::vec3(0, 1, 0);
+  // Height: their eyes over the floor, against the avatar's (its head bone less the eyes' offset).
+  const float eyes = glm::dot(head.Position - floor, up);
+  const float madeEyes = headHeight - a.HeadOffset.y;
+  if (eyes < 0.3f || madeEyes < 0.1f)
+    return false;
+  scale = std::clamp(eyes / madeEyes, 0.5f, 1.6f);
+  armScale = 1.0f;
+  // Arms: a T, hands level with the shoulders and wide apart; shoulder to shoulder is the
+  // avatar's (scaled), each arm half of what's left of the span, less the hand (grip to wrist).
+  const HandState &l = Get().Hands[0], &r = Get().Hands[1];
+  if (!l.TrackedGrip.Valid || !r.TrackedGrip.Valid)
+    return true;
+  const XRPose lg = ToWorld(l.TrackedGrip), rg = ToWorld(r.TrackedGrip);
+  auto level = [&](const glm::vec3 &p) { return std::abs(glm::dot(p - floor, up) - shoulderHeight * scale) < 0.3f * scale; };
+  glm::vec3 across = rg.Position - lg.Position;
+  across -= up * glm::dot(across, up);
+  glm::vec3 forward = head.Rotation * glm::vec3(0, 0, -1);
+  forward -= up * glm::dot(forward, up);
+  const float span = glm::length(across);
+  const bool sideways = glm::length(forward) > 1e-3f && span > 1e-3f && std::abs(glm::dot(across / span, glm::normalize(forward))) < 0.5f;
+  if (!level(lg.Position) || !level(rg.Position) || !sideways || span < shoulders * scale + 0.6f * scale)
+    return true;
+  const float hand = glm::length(a.HandOffset);
+  const float arm = 0.5f * (span - shoulders * scale) - hand;
+  armScale = std::clamp(arm / std::max(armReach * scale, 1e-3f), 0.7f, 1.4f);
+  arms = true;
+  return true;
+}
 
 void XR::UpdateComponents(Scene &scene, float dt) {
   CE_PROFILE_FUNCTION();

@@ -28,6 +28,10 @@ struct AvatarTracking {
   // The thumb and index finger on their own (a point, a thumbs-up): 0 straight .. 1 closed;
   // below 0, as the grip.
   float LeftThumb = -1.0f, RightThumb = -1.0f, LeftIndex = -1.0f, RightIndex = -1.0f;
+  // The tracked person's size against the avatar as made: all of them (1: as made), and their
+  // arms on top of that (1: in proportion). The body is scaled to it, so its head and hands are
+  // where theirs are. (Sent with the rest, so everyone sees the same body.)
+  float Scale = 1.0f, ArmScale = 1.0f;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -65,6 +69,7 @@ struct AvatarComponent {
   // While playing (not saved): what it follows.
   AvatarTracking Tracking;
   bool Tracked = false; // (set once tracking has come, from a script or the network)
+  float AppliedScale = 1.0f, AppliedArmScale = 1.0f; // (the size its bones were last given: Tracking's)
 
   const std::string &BoneName(AvatarBone bone) const;
 };
