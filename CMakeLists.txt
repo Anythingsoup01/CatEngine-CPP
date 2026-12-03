@@ -15,7 +15,16 @@ add_subdirectory(CatPhysics)
 # Android (the NDK's toolchain: see build-android.sh): the player only, as libCatRuntime.so, the
 # engine inside it. No editor, modules or file dialogs; yaml-cpp from its source.
 if(ANDROID)
-  add_subdirectory(vendor/yaml)
+  # yaml-cpp from its source (build-android.sh downloads it), as a static library.
+  if(NOT CE_YAML_SOURCE_DIR OR NOT EXISTS "${CE_YAML_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "Android: set CE_YAML_SOURCE_DIR to yaml-cpp's source (build-android.sh does)")
+  endif()
+  set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
+  set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+  set(YAML_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  add_subdirectory("${CE_YAML_SOURCE_DIR}" yaml-cpp)
   add_subdirectory(vendor/Glad)
   add_subdirectory(vendor/imgui)
   add_subdirectory(vendor/Capybara)

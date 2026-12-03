@@ -9,7 +9,9 @@
 #
 # It needs the Android NDK, found like CatBuild-Android finds it: $ANDROID_NDK_HOME,
 # $ANDROID_NDK_ROOT, else the newest in <SDK>/ndk ($ANDROID_HOME, $ANDROID_SDK_ROOT, ~/Android/Sdk).
-# What the NDK hasn't (libffi) it downloads and builds once, into build-android/<abi>/deps.
+# What the NDK hasn't it downloads once into build-android/.sources: libffi (built into
+# build-android/<abi>/deps) and yaml-cpp (built with the engine; the desktop build uses the
+# system's).
 #
 # Options (or the environment variables after them):
 #   --debug         a debug build (default: release)
@@ -26,6 +28,7 @@ CLEAN=0
 ABIS=()
 MIN_SDK=29 # Android 10 (CatBuild-Android's minimum)
 FFI_VERSION=3.4.6
+YAML_VERSION=0.8.0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -97,6 +100,22 @@ build_ffi() {
   rm -rf "$work"
 }
 
+# ---- yaml-cpp (the engine reads and writes YAML with it): its source, built with the engine ----
+fetch_yaml() {
+  local src="$ROOT/build-android/.sources/yaml-cpp-$YAML_VERSION"
+  if [[ ! -f "$src/CMakeLists.txt" ]]; then
+    say "yaml-cpp $YAML_VERSION"
+    mkdir -p "$ROOT/build-android/.sources"
+    local tarball="$ROOT/build-android/.sources/yaml-cpp-$YAML_VERSION.tar.gz"
+    curl -fsSL -o "$tarball" "https://github.com/jbeder/yaml-cpp/archive/refs/tags/$YAML_VERSION.tar.gz" ||
+      fail "Couldn't download yaml-cpp"
+    rm -rf "$src"
+    tar -xzf "$tarball" -C "$ROOT/build-android/.sources" || fail "Couldn't unpack yaml-cpp"
+  fi
+  YAML_SOURCE="$src"
+}
+fetch_yaml
+
 # ---- The engine ----
 for abi in "${ABIS[@]}"; do
   out="$ROOT/build-android/$abi"
@@ -107,7 +126,8 @@ for abi in "${ABIS[@]}"; do
   cmake -S "$ROOT" -B "$out" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$MIN_SDK" -DANDROID_STL=c++_shared \
-    -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCAPYBARA_FFI_DIR="$out/deps" \
+    -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCAPYBARA_FFI_DIR="$out/deps" -DCE_YAML_SOURCE_DIR="$YAML_SOURCE" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCATPHYSICS_BUILD_TESTS=OFF >/dev/null
   cmake --build "$out" --target CatRuntime CatScriptCore -j"$JOBS"
   say "Built: $out/CatRuntime/libCatRuntime.so"
