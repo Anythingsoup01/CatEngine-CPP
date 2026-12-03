@@ -3411,8 +3411,8 @@ void EditorLayer::BuildGame(bool pickFolder, bool run) {
   const PlayerSettings &player = Project::GetConfig().Player;
   const GameBuilder::Result result =
       GameBuilder::Build(player.BuildPlatform, player.BuildArchitecture, player.BuildDevice, directory);
-  for (const std::string &step : result.Steps)
-    log("Build: " + step, false);
+  for (const std::string &step : result.Steps) // ("Error: ..." ones: the scripts' compile errors)
+    log("Build: " + step, step.rfind("Error: ", 0) == 0);
   if (!result.Succeeded) {
     log("Build failed: " + result.Error, true);
     return;

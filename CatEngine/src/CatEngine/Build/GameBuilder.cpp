@@ -333,12 +333,12 @@ bool BuildScriptsForTarget(const std::string &platform, const CatBuild::Target &
       if (d.Line > 0)
         where += ":" + std::to_string(d.Line);
       const std::string text = (where.empty() ? "" : where + ": ") + d.Message;
-      if (d.Level == Capybara::CompileDiagnostic::Severity::Error) {
-        ++errors;
-        CE_API_ERROR("Build ({}): {}", target.DisplayName, text);
-      } else {
-        CE_API_WARN("Build ({}): {}", target.DisplayName, text);
-      }
+      // Into the build's results: the editor shows them in the Console and Build Settings'
+      // Results ("Error: " ones as errors), the command line prints them. (Not CE_API_*: release
+      // builds drop it.)
+      const bool error = d.Level == Capybara::CompileDiagnostic::Severity::Error;
+      errors += error ? 1 : 0;
+      steps.push_back((error ? "Error: " : "Warning: ") + text + " (" + target.DisplayName + ")");
     }
     if (!status.empty())
       LoadingScreen::Status(status + " for " + target.DisplayName);
@@ -351,7 +351,7 @@ bool BuildScriptsForTarget(const std::string &platform, const CatBuild::Target &
   report();
   if (errors > 0 || jit.GetLastErrorCount() > 0 || !built) {
     error = "the scripts didn't build for " + target.DisplayName +
-            (errors > 0 ? " (" + std::to_string(errors) + " errors: see the Console)" : std::string());
+            (errors > 0 ? " (" + std::to_string(errors) + (errors == 1 ? " error" : " errors") + ", above)" : std::string());
     return false;
   }
   const fs::path library = dir / "CapyRuntimeLib.so";
@@ -453,7 +453,7 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
   Result result;
   auto fail = [&](const std::string &why) {
     result.Error = why;
-    CE_API_ERROR("Build: {}", why);
+    CE_CLI_ERROR("Build: {}", why); // (the editor shows it in the Console; not CE_API_*: release drops it)
     return result;
   };
   if (!Project::GetActive())
@@ -569,7 +569,7 @@ GameBuilder::Result GameBuilder::Build(const std::string &platformName, const st
   result.Succeeded = true;
   result.Folder = built.Folder;
   result.Launcher = built.Launcher;
-  CE_API_INFO("Build: {} ({}) -> {}", title, target->DisplayName, built.Folder.string());
+  CE_CLI_INFO("Build: {} ({}) -> {}", title, target->DisplayName, built.Folder.string());
   return result;
 }
 

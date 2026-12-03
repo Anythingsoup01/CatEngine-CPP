@@ -19,12 +19,14 @@ void Write(Level level, const std::string &message) {
       }
       return;
     }
+  // (the CLI log: the engine's own, CE_API_*, is compiled out of release builds, and this is
+  // what a shipped game's scripts print: on Android, logcat)
   switch (level) {
-    case Level::Trace: CE_API_TRACE("[Script] {}", message); break;
-    case Level::Warning: CE_API_WARN("[Script] {}", message); break;
-    case Level::Error: CE_API_ERROR("[Script] {}", message); break;
-    case Level::Critical: CE_API_CRITICAL("[Script] {}", message); break;
-    default: CE_API_INFO("[Script] {}", message); break;
+    case Level::Trace: CE_CLI_TRACE("[Script] {}", message); break;
+    case Level::Warning: CE_CLI_WARN("[Script] {}", message); break;
+    case Level::Error: CE_CLI_ERROR("[Script] {}", message); break;
+    case Level::Critical: CE_CLI_CRITICAL("[Script] {}", message); break;
+    default: CE_CLI_INFO("[Script] {}", message); break;
   }
 }
 
