@@ -1,6 +1,9 @@
 #include "cepch.h" // IWYU pragma: keep
 
 #include "SettingsPanel.h"
+#include "XRBindsPanel.h"
+
+#include "CatEngine/XR/XRTypes.h"
 
 #include "CatEngine/Scene/SceneManager.h"
 
@@ -99,6 +102,7 @@ void SettingsPanel::OnImGuiRender(bool &isOpen) {
       {"Layers", Section::Project, [this] { DrawLayersPage(); }, true, "Interaction layers (what collides) and render layers (what cameras draw)"},
       {"Scenes", Section::Project, [this] { DrawScenesPage(); }, true, "The scene the game starts in, and the scenes in the build, in order"},
       {"Player", Section::Project, [this] { DrawPlayerPage(); }, true, "The game's own window: its title, size, fullscreen"},
+      {"XR", Section::Project, [this] { DrawXRPage(); }, true, "Virtual reality: the headset the game is made for, the runtime's log, controller bindings"},
       {"Fonts", Section::Editor, [this] { DrawFontsPage(); }, false, ""},
   };
   for (const auto &extra : EditorExtensions::GetSettingsPages())
@@ -546,6 +550,45 @@ void SettingsPanel::DrawScenesPage() {
 
   if (changed)
     Project::SaveActive();
+}
+
+void SettingsPanel::DrawXRPage() {
+  CE_PROFILE_FUNCTION();
+  XRSettings &xr = Project::GetConfig().XR;
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextWrapped("Virtual reality (OpenXR): an XR Rig in the scene (Create > XR > XR Rig) runs the headset, "
+                     "or the simulator without one. Headsets need the Vulkan renderer (Graphics).");
+
+  SectionTitle("Headset");
+  int device = (int)XRDeviceFromName(xr.Device.c_str());
+  if (ImGuiDraw::Combo("Device", device, {XRDeviceName(XRDevice::StandardHMD), XRDeviceName(XRDevice::Quest2), XRDeviceName(XRDevice::Quest3)})) {
+    xr.Device = XRDeviceName((XRDevice)device);
+    Project::SaveActive();
+  }
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("The headset the game is made for. Standard HMD is plain OpenXR (head, controllers, hand "
+                      "tracking where the runtime has it) and works on any headset. Quest 2 / Quest 3 add "
+                      "passthrough and spatial anchors, where the runtime offers them.");
+  if (ImGuiDraw::CheckBox("Runtime Log", xr.RuntimeLog))
+    Project::SaveActive();
+  ImGui::TextDisabled("Lets the XR runtime (SteamVR) write its own log into the terminal. Off, what's written "
+                      "straight to the terminal while XR runs is dropped (the engine's log and the Console carry "
+                      "on). Turn it on to see why a headset doesn't connect.");
+  if (Project::GetConfig().Renderer != RenderAPI::API::Vulkan)
+    ImGui::TextColored(EditorTheme::Warning, "The renderer is OpenGL: only the simulator runs (Graphics > Renderer).");
+
+  SectionTitle("Controllers");
+  ImGui::TextDisabled(xr.Bindings.empty() ? "The XR Rig's own bindings." : "This project's own bindings.");
+  if (ImGui::Button("Edit Bindings..."))
+    XRBindsPanel::Open();
+  if (!xr.Bindings.empty()) {
+    ImGui::SameLine();
+    if (ImGui::Button("Use the Rig's Own")) {
+      xr.Bindings.clear();
+      Project::SaveActive();
+    }
+  }
+  ImGui::PopTextWrapPos();
 }
 
 void SettingsPanel::DrawGraphicsPage() {

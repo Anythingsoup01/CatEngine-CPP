@@ -1,5 +1,7 @@
 #include "EditorLayer.h"
 
+#include "CatEngine/XR/XR.h"
+#include "CatEngine/Editor/Panels/XRBindsPanel.h"
 #include "CatEngine/Scripting/ScriptRequirements.h"
 #include "CatEngine/Scene/SceneManager.h"
 #include "CatEngine/Editor/EditorLayouts.h"
@@ -97,6 +99,7 @@ void EditorLayer::OnAttach() {
   m_PanelManager->AddPanel<AnimationPanel>("AnimationPanel", false);
   m_PanelManager->AddPanel<AnimatorPanel>("AnimatorPanel", false);
   m_PanelManager->AddPanel<PackageManagerPanel>("PackageManagerPanel", false);
+  m_PanelManager->AddPanel<XRBindsPanel>("XRBindsPanel", false);
   {
     auto build = m_PanelManager->AddPanel<BuildPanel>("BuildPanel", false);
     build->OnBuild = [this](bool run) { BuildGame(/*pickFolder*/ false, run); };
@@ -1828,6 +1831,13 @@ void EditorLayer::UI_MenuBar() {
     ImGui::EndMenu();
   }
 
+  // ---- Tools (scripts' "Tools/..." items join it) ----
+  if (ImGui::BeginMenu("Tools", project)) {
+    if (ImGui::MenuItem("XR Interaction Binds"))
+      XRBindsPanel::Open();
+    ImGui::EndMenu();
+  }
+
   UI_ScriptMenus();
 
   // ---- Help ----
@@ -3282,7 +3292,7 @@ void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::
     out << YAML::Key << "LastLoadedAssetPath" << YAML::Value << (dir / "Assets").string();
     out << YAML::Key << "OpenScenes" << YAML::Value << YAML::BeginSeq << YAML::EndSeq;
     out << YAML::Key << "SceneCameras" << YAML::Value << YAML::BeginSeq << YAML::EndSeq;
-    if (type == ProjectTemplate::VR) // (OpenXR renders through Vulkan)
+    if (type == ProjectTemplate::VR) // (a headset is rendered for through Vulkan)
       out << YAML::Key << "Renderer" << YAML::Value << RenderAPI::GetName(RenderAPI::API::Vulkan);
     out << YAML::EndMap << YAML::EndMap;
     std::ofstream fout(projectFile);
@@ -3302,17 +3312,14 @@ void EditorLayer::CreateProject(const std::filesystem::path &parent, const std::
     return;
   SaveProject(); // the sample scene is now its open scene
   if (type == ProjectTemplate::VR) {
-    PackageManager::InstallLatest("OpenXR");
     m_PendingXRRig = true;
-    m_PendingXRRigFrames = 0;
   }
 }
 
-// A VR project's OpenXR package is in once its install finishes (PackageManager::Update): its
-// XR Rig then goes into the scene in place of the Main Camera (the rig's Head is the primary
-// camera), and the scene is saved (the next frame: the scene deletes entities at the end of one).
+// A VR project's first scene: the XR Rig in place of the Main Camera (the rig's Head is the
+// primary camera), then saved the frame after (the scene deletes entities at the end of one).
 void EditorLayer::PlaceXRRigWhenReady() {
-  if (m_SceneState != SceneState::Edit || PackageManager::IsBusy() || !m_EditorScene)
+  if (m_SceneState != SceneState::Edit || !m_EditorScene)
     return;
   if (m_XRRigPlaced) {
     m_PendingXRRig = m_XRRigPlaced = false;
@@ -3320,27 +3327,20 @@ void EditorLayer::PlaceXRRigWhenReady() {
     CE_CLI_INFO("VR project ready: the XR Rig is in the scene");
     return;
   }
-  bool installed = false;
-  for (const auto &item : PackageManager::GetCreateMenu()) {
-    if (item.Package != "OpenXR" || item.Menu != "XR/XR Rig")
-      continue;
-    installed = true;
-    if (!item.Prefab)
-      break; // (not imported yet)
-    if (Entity camera = m_EditorScene->FindEntityByName("Main Camera"); camera && camera.HasComponent<CameraComponent>())
-      m_EditorScene->DeleteEntity(camera);
-    if (m_EditorScene->InstantiatePrefab(item.Prefab)) {
-      m_XRRigPlaced = true;
-    } else {
-      m_PendingXRRig = false;
-      CE_CLI_WARN("Couldn't place the XR Rig: Create > XR > XR Rig in the Hierarchy adds it");
-    }
-    return;
+  // Where the camera stood (on the ground under it), facing its way.
+  glm::vec3 place(0.0f);
+  float yaw = 0.0f;
+  if (Entity camera = m_EditorScene->FindEntityByName("Main Camera"); camera && camera.HasComponent<CameraComponent>()) {
+    const auto &tc = camera.GetComponent<TransformComponent>();
+    place = {tc.LocalPosition.x, 0.0f, tc.LocalPosition.z};
+    const glm::vec3 forward = glm::quat(tc.LocalRotation) * glm::vec3(0.0f, 0.0f, -1.0f);
+    yaw = std::atan2(-forward.x, -forward.z);
+    m_EditorScene->DeleteEntity(camera);
   }
-  if (!installed || ++m_PendingXRRigFrames > 600) {
-    m_PendingXRRig = false;
-    CE_CLI_WARN("The OpenXR package didn't go in: add it from the Package Manager, then Create > XR > XR Rig");
-  }
+  Entity rig = XR::CreateRig(*m_EditorScene);
+  rig.GetComponent<TransformComponent>().LocalPosition = place;
+  rig.GetComponent<TransformComponent>().LocalRotation = {0.0f, yaw, 0.0f};
+  m_XRRigPlaced = true;
 }
 
 void EditorLayer::OnScenePlay() {

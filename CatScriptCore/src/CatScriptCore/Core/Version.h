@@ -27,4 +27,6 @@
 //  17: RenderTexture::GetTexture (what it renders, on a surface: mirrors); the Avatar component
 //      (full-body avatars posed from a head and two hands); render layers: Object::Get/SetRenderLayers,
 //      Camera::culling_mask, RenderTexture::SetRenderLayers; NetworkObject (HasComponent)
-#define CE_SCRIPT_API_VERSION 17
+//  18: XR built in (XR/XR.h: XR, XRAnchors, XRSimulator; the XR Rig, Grabbable, Locomotion, UI Pointer,
+//      Hand Model and Avatar components): the OpenXR package's API, run by the engine
+#define CE_SCRIPT_API_VERSION 18

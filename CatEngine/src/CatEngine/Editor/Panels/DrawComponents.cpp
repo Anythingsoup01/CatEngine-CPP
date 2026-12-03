@@ -494,6 +494,12 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"Animator", DrawAnimatorComponent, HasComponentOf<AnimatorComponent>},
       {"NetworkObject", DrawNetworkObjectComponent, HasComponentOf<NetworkObjectComponent>},
       {"Avatar", DrawAvatarComponent, HasComponentOf<AvatarComponent>},
+      {"XRRig", DrawXRRigComponent, HasComponentOf<XRRigComponent>},
+      {"XRGrabbable", DrawXRGrabbableComponent, HasComponentOf<XRGrabbableComponent>},
+      {"XRLocomotion", DrawXRLocomotionComponent, HasComponentOf<XRLocomotionComponent>},
+      {"XRUIPointer", DrawXRUIPointerComponent, HasComponentOf<XRUIPointerComponent>},
+      {"XRHandModel", DrawXRHandModelComponent, HasComponentOf<XRHandModelComponent>},
+      {"XRAvatar", DrawXRAvatarComponent, HasComponentOf<XRAvatarComponent>},
       {"Panel", DrawPanelComponent, HasComponentOf<PanelComponent>},
       {"Text", DrawTextComponent, HasComponentOf<TextComponent>},
       {"Slider", DrawSliderComponent, HasComponentOf<SliderComponent>},
@@ -1110,6 +1116,181 @@ bool DrawAvatarComponent(Entity selection) {
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Avatar");
+}
+
+bool DrawXRRigComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRRigComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRRigComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR Rig", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Moves its Head camera and Left / Right Hand children with the headset (Settings > XR).");
+    edited |= ImGuiDraw::Vec1("Resolution Scale", component.ResolutionScale, 0.05f, 0.25f, 2.0f);
+    edited |= ImGuiDraw::Vec1("Near Clip", component.NearClip, 0.005f, 0.001f, 10.0f);
+    edited |= ImGuiDraw::Vec1("Far Clip", component.FarClip, 1.0f, 1.0f, 100000.0f);
+    edited |= ImGuiDraw::CheckBox("Standing Space", component.StandingSpace);
+    edited |= ImGuiDraw::CheckBox("Hand Tracking", component.HandTracking);
+    edited |= ImGuiDraw::CheckBox("Show Hand Joints", component.ShowHandJoints);
+    edited |= ImGuiDraw::CheckBox("Hand Models With Controllers", component.HandModelsWithControllers);
+    {
+      int v = (int)component.Simulator;
+      if (ImGuiDraw::Combo("Simulator", v, {"Off", "When No Headset", "Always"})) {
+        component.Simulator = (XRSimulatorMode)v;
+        edited = true;
+      }
+    }
+    edited |= ImGuiDraw::Vec1("Simulated Height", component.SimulatedHeight, 0.01f, 0.3f, 2.5f);
+    edited |= ImGuiDraw::CheckBox("Passthrough", component.Passthrough);
+    edited |= ImGuiDraw::CheckBox("Chroma Key Passthrough", component.ChromaKeyPassthrough);
+    edited |= ImGuiDraw::ColorEdit3("Chroma Key Color", component.ChromaKeyColor);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR Rig");
+}
+
+bool DrawXRGrabbableComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRGrabbableComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRGrabbableComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR Grabbable", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Picked up with a hand's grip (or a fist); thrown with a Rigidbody 3D.");
+    edited |= ImGuiDraw::Vec1("Grab Radius", component.GrabRadius, 0.01f, 0.01f, 2.0f);
+    edited |= ImGuiDraw::CheckBox("Keep Offset", component.KeepOffset);
+    edited |= ImGuiDraw::Vec1("Throw Multiplier", component.ThrowMultiplier, 0.05f, 0.0f, 10.0f);
+    edited |= ImGuiDraw::CheckBox("Haptics", component.Haptics);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR Grabbable");
+}
+
+bool DrawXRLocomotionComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRLocomotionComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRLocomotionComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR Locomotion", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Moves the rig: walk with one stick, turn or teleport with the other.");
+    edited |= ImGuiDraw::CheckBox("Walk", component.Walk);
+    edited |= ImGuiDraw::Vec1("Move Speed", component.MoveSpeed, 0.05f, 0.0f, 20.0f);
+    {
+      int v = component.MoveHand + 0;
+      if (ImGuiDraw::Combo("Move Hand", v, {"Left", "Right"})) {
+        component.MoveHand = v - 0;
+        edited = true;
+      }
+    }
+    {
+      int v = (int)component.TurnMode;
+      if (ImGuiDraw::Combo("Turn Mode", v, {"Snap", "Smooth", "Off"})) {
+        component.TurnMode = (XRTurnMode)v;
+        edited = true;
+      }
+    }
+    edited |= ImGuiDraw::Vec1("Snap Angle", component.SnapAngle, 1.0f, 1.0f, 180.0f);
+    edited |= ImGuiDraw::Vec1("Turn Speed", component.TurnSpeed, 1.0f, 1.0f, 720.0f);
+    edited |= ImGuiDraw::CheckBox("Teleport", component.Teleport);
+    edited |= ImGuiDraw::Vec1("Teleport Reach", component.TeleportReach, 0.1f, 1.0f, 50.0f);
+    edited |= ImGuiDraw::Vec1("Max Ground Slope", component.MaxGroundSlope, 1.0f, 0.0f, 89.0f);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR Locomotion");
+}
+
+bool DrawXRUIPointerComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRUIPointerComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRUIPointerComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR UI Pointer", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Lasers and fingertips on world-space UI (needs an Event System).");
+    {
+      int v = component.Hand + 0;
+      if (ImGuiDraw::Combo("Hand", v, {"Left", "Right", "Either"})) {
+        component.Hand = v - 0;
+        edited = true;
+      }
+    }
+    edited |= ImGuiDraw::Vec1("Max Distance", component.MaxDistance, 0.1f, 0.1f, 100.0f);
+    edited |= ImGuiDraw::Vec1("Idle Length", component.IdleLength, 0.01f, 0.0f, 5.0f);
+    edited |= ImGuiDraw::CheckBox("Show Laser", component.ShowLaser);
+    edited |= ImGuiDraw::CheckBox("Haptics", component.Haptics);
+    edited |= ImGuiDraw::CheckBox("Touch", component.Touch);
+    edited |= ImGuiDraw::Vec1("Touch Hover", component.TouchHover, 0.001f, 0.0f, 0.5f);
+    edited |= ImGuiDraw::Vec1("Touch Press", component.TouchPress, 0.001f, -0.05f, 0.1f);
+    edited |= ImGuiDraw::Vec1("Touch Release", component.TouchRelease, 0.001f, -0.05f, 0.2f);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR UI Pointer");
+}
+
+bool DrawXRHandModelComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRHandModelComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRHandModelComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR Hand Model", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Drawn from the hand's joints while it shows as a hand.");
+    {
+      int v = component.Hand + 1;
+      if (ImGuiDraw::Combo("Hand", v, {"From Name", "Left", "Right"})) {
+        component.Hand = v - 1;
+        edited = true;
+      }
+    }
+    edited |= ImGuiDraw::ColorEdit4("Color", component.Color);
+    edited |= ImGuiDraw::Vec1("Thickness", component.Thickness, 0.001f, 0.002f, 0.1f);
+    edited |= ImGuiDraw::Vec1("Palm Thickness", component.PalmThickness, 0.001f, 0.002f, 0.1f);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR Hand Model");
+}
+
+bool DrawXRAvatarComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<XRAvatarComponent>())
+    return false;
+  auto &component = selection.GetComponent<XRAvatarComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "XR Avatar", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Puts the player in the Avatar on this object (their own copy only).");
+    {
+      int v = component.OwnHeadRenderLayer;
+      if (ImGuiDraw::Int1("Own Head Render Layer", v, 1, 1, 31)) {
+        component.OwnHeadRenderLayer = v;
+        edited = true;
+      }
+    }
+    edited |= ImGuiDraw::CheckBox("Hide Rig Hands", component.HideRigHands);
+    edited |= ImGuiDraw::Vec3("Head Offset", component.HeadOffset, 0.01f);
+    edited |= ImGuiDraw::Vec3("Hand Offset", component.HandOffset, 0.01f);
+    edited |= ImGuiDraw::Vec3("Hand Rotation", component.HandRotation, 1.0f);
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "XR Avatar");
 }
 
 bool DrawAnimatorComponent(Entity selection) {

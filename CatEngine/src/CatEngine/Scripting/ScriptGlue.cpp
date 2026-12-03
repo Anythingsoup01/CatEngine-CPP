@@ -14,6 +14,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "CatEngine/Scripting/ScriptConsole.h"
+#include "CatEngine/Animation/AvatarIK.h"
+#include "CatEngine/XR/XR.h"
+#include "CatEngine/XR/XRInternal.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
 
@@ -375,23 +378,141 @@ static Entity SceneEntityWith(UUID id, bool (*has)(Entity)) {
 static bool HasListener(Entity e) { return e.HasComponent<AudioListenerComponent>(); }
 // ---- Avatar ----
 static bool HasAvatar(Entity e) { return e.HasComponent<AvatarComponent>(); }
-// World poses -> the avatar's own space, as its tracking.
-static void SetAvatarTracking(Entity avatar, const glm::vec3 *positions, const glm::quat *rotations, const bool *given) {
-  auto &a = avatar.GetComponent<AvatarComponent>();
-  const glm::mat4 toAvatar = glm::inverse(avatar.GetWorldTransform());
-  glm::vec3 p, r, s;
-  Math::DecomposeTransform(avatar.GetWorldTransform(), p, r, s);
-  const glm::quat inverseTurn = glm::conjugate(glm::quat(r));
-  glm::vec3 *outP[3] = {&a.Tracking.HeadPosition, &a.Tracking.LeftPosition, &a.Tracking.RightPosition};
-  glm::quat *outR[3] = {&a.Tracking.HeadRotation, &a.Tracking.LeftRotation, &a.Tracking.RightRotation};
-  for (int i = 0; i < 3; ++i) {
-    if (!given[i])
-      continue;
-    *outP[i] = glm::vec3(toAvatar * glm::vec4(positions[i], 1.0f));
-    *outR[i] = glm::normalize(inverseTurn * rotations[i]);
-  }
-  a.Tracked = true;
+
+// ---- XR (the engine's: CatScriptCore/XR/XR.h) ----
+namespace {
+struct ScriptXRPose { // (the script core's XRPose: Vector3, Vector4 x y z w, bool)
+  float P[3];
+  float Q[4];
+  bool Valid;
+};
+ScriptXRPose ToScript(const XRPose &pose) {
+  return {{pose.Position.x, pose.Position.y, pose.Position.z},
+          {pose.Rotation.x, pose.Rotation.y, pose.Rotation.z, pose.Rotation.w},
+          pose.Valid};
 }
+XRPose FromScript(const void *data) {
+  const auto *s = static_cast<const ScriptXRPose *>(data);
+  return MakeXRPose({s->P[0], s->P[1], s->P[2]}, glm::quat(s->Q[3], s->Q[0], s->Q[1], s->Q[2]), s->Valid);
+}
+XRHand HandOf(int32_t hand) { return hand == 1 ? XRHand::Right : XRHand::Left; }
+} // namespace
+
+static int32_t XR_GetFlags() {
+  return (XR::IsRunning() ? 1 : 0) | (XR::IsSimulated() ? 2 : 0) | (XR::IsFocused() && XR::IsActive() ? 4 : 0) |
+         (XR::IsPassthroughWanted() ? 8 : 0);
+}
+static const char *XR_GetName(int32_t which) { return (which == 0 ? XR::GetRuntimeName() : XR::GetSystemName()).c_str(); }
+static uint64_t XR_GetRig() { return XR::GetRig(); }
+static void XR_GetPose(int32_t what, int32_t hand, int32_t joint, void *out) {
+  XRPose pose;
+  switch (what) {
+  case 0: pose = XR::GetHeadPose(); break;
+  case 1: pose = XR::GetHandPose(HandOf(hand)); break;
+  case 2: pose = XR::GetAimPose(HandOf(hand)); break;
+  default: pose = XR::GetJoint(HandOf(hand), (XRHandJoint)joint); break;
+  }
+  *static_cast<ScriptXRPose *>(out) = ToScript(pose);
+}
+static void XR_ToWorld(const void *in, void *out) { *static_cast<ScriptXRPose *>(out) = ToScript(XR::ToWorld(FromScript(in))); }
+static bool XR_GetRigTransform(glm::vec3 *position, glm::vec4 *rotation) {
+  glm::vec3 p;
+  glm::quat q;
+  if (!XRDetail::RigTransform(p, q))
+    return false;
+  *position = p;
+  *rotation = {q.x, q.y, q.z, q.w};
+  return true;
+}
+static void XR_GetHandVelocity(int32_t hand, glm::vec3 *out) { *out = XR::GetHandVelocity(HandOf(hand)); }
+static int32_t XR_GetHandInt(int32_t hand, int32_t what, int32_t index) {
+  const XRHand h = HandOf(hand);
+  switch (what) {
+  case 0: return (int32_t)XR::GetInputSource(h);
+  case 1: return XR::IsHandTracked(h);
+  case 2: return XR::HasHandJoints(h);
+  case 3: return (int32_t)(index ? XR::GetPreviousGesture(h) : XR::GetGesture(h));
+  case 4: return XR::IsPinching(h, (XRFinger)index);
+  case 5: return XR::WasPinching(h, (XRFinger)index);
+  case 6: return (int32_t)(index ? XR::GetPassthroughMode() : XR::GetPassthroughAvailable());
+  case 7: return (int32_t)XR::GetDevice();
+  case 8: return (int32_t)XR::GetPersistence();
+  default: return 0;
+  }
+}
+static float XR_GetHandFloat(int32_t hand, int32_t what, int32_t index) {
+  const XRHand h = HandOf(hand);
+  switch (what) {
+  case 0: return XR::GetTrigger(h);
+  case 1: return XR::GetGrip(h);
+  case 2: return XR::GetPinch(h);
+  case 3: return XR::GetFist(h);
+  case 4: return XR::GetJointRadius(h, (XRHandJoint)index);
+  case 5: return XR::GetFingerCurl(h, (XRFinger)index);
+  case 6: return XR::GetFingerPinch(h, (XRFinger)index);
+  default: return 0.0f;
+  }
+}
+static void XR_GetThumbstick(int32_t hand, glm::vec2 *out) { *out = XR::GetThumbstick(HandOf(hand)); }
+static bool XR_GetButton(int32_t hand, int32_t button, int32_t which) {
+  const XRHand h = HandOf(hand);
+  if (which == 2)
+    return XR::IsTouched(h, (XRTouch)button);
+  const bool down = XR::IsButtonDown(h, (XRButton)button);
+  if (which == 0)
+    return down;
+  return down ? !XR::WasPressed(h, (XRButton)button) : XR::WasReleased(h, (XRButton)button); // (last frame's)
+}
+static const char *XR_GetControllerProfile(int32_t hand) { return XR::GetControllerProfile(HandOf(hand)).c_str(); }
+static uint64_t XR_GetHeld(int32_t hand) { return XR::GetHeld(HandOf(hand)); }
+static void XR_Vibrate(int32_t hand, float amplitude, float duration) { XR::Vibrate(HandOf(hand), amplitude, duration); }
+static void XR_SetTouchOnly(uint64_t root, bool touchOnly) { XR::SetTouchOnly(root, touchOnly); }
+static bool XR_IsTouchOnly(uint64_t object) { return XR::IsTouchOnly(object); }
+static void XR_SetPassthrough(bool on) { XR::SetPassthrough(on); }
+static void XRAnchors_Save(const char *name, const void *pose) { XR::SaveAnchor(name ? name : "", FromScript(pose)); }
+static bool XRAnchors_Get(const char *name, void *out) {
+  XRPose pose;
+  if (!XR::GetAnchor(name ? name : "", pose))
+    return false;
+  *static_cast<ScriptXRPose *>(out) = ToScript(pose);
+  return true;
+}
+static bool XRAnchors_Query(const char *name, int32_t what) {
+  const std::string n = name ? name : "";
+  return what == 0 ? XR::HasAnchor(n) : XR::IsAnchored(n);
+}
+static void XRAnchors_Erase(const char *name) { XR::EraseAnchor(name ? name : ""); }
+static void XRSimulator_SetPose(int32_t what, int32_t hand, const void *a, const void *b) {
+  if (what == 0)
+    XR::SimulateHead(FromScript(a));
+  else
+    XR::SimulateHand(HandOf(hand), FromScript(a), FromScript(b));
+}
+static void XRSimulator_SetValue(int32_t what, int32_t hand, float x, float y) {
+  if (what == 0)
+    XR::SimulateTrigger(HandOf(hand), x);
+  else if (what == 1)
+    XR::SimulateGrip(HandOf(hand), x);
+  else
+    XR::SimulateThumbstick(HandOf(hand), {x, y});
+}
+static void XRSimulator_SetButton(int32_t hand, int32_t button, bool down) { XR::SimulateButton(HandOf(hand), (XRButton)button, down); }
+static void XRSimulator_SetHandTracking(int32_t hand, bool tracked, const float *curls, float pinch, int32_t finger) {
+  std::array<float, 5> c{};
+  if (curls)
+    std::copy(curls, curls + 5, c.begin());
+  XR::SimulateHandTracking(HandOf(hand), tracked, c, pinch, (XRFinger)std::clamp(finger, 0, (int32_t)XRFinger::Count - 1));
+}
+static void XRSimulator_Release() { XR::ReleaseSimulator(); }
+static int32_t XRGrabbable_GetHeldBy(UUID id) {
+  const Entity e = GetEntity(id);
+  return e && e.HasComponent<XRGrabbableComponent>() ? e.GetComponent<XRGrabbableComponent>().HeldBy : -1;
+}
+static bool XRAvatar_IsDriving(UUID id) {
+  const Entity e = GetEntity(id);
+  return e && e.HasComponent<XRAvatarComponent>() && e.GetComponent<XRAvatarComponent>().Driving;
+}
+
 static void Avatar_SetTracking(UUID id, glm::vec3 *positions, glm::vec3 *rotations) {
   Entity e = SceneEntityWith(id, HasAvatar);
   if (!e || !positions || !rotations)
@@ -1781,6 +1902,34 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(AnimationClip_IsLooping);
   CE_ADD_INTERNAL_CALL(Avatar_SetTracking);
   CE_ADD_INTERNAL_CALL(Avatar_SetTrackingFromObjects);
+  CE_ADD_INTERNAL_CALL(XR_GetFlags);
+  CE_ADD_INTERNAL_CALL(XR_GetName);
+  CE_ADD_INTERNAL_CALL(XR_GetRig);
+  CE_ADD_INTERNAL_CALL(XR_GetPose);
+  CE_ADD_INTERNAL_CALL(XR_ToWorld);
+  CE_ADD_INTERNAL_CALL(XR_GetRigTransform);
+  CE_ADD_INTERNAL_CALL(XR_GetHandVelocity);
+  CE_ADD_INTERNAL_CALL(XR_GetHandInt);
+  CE_ADD_INTERNAL_CALL(XR_GetHandFloat);
+  CE_ADD_INTERNAL_CALL(XR_GetThumbstick);
+  CE_ADD_INTERNAL_CALL(XR_GetButton);
+  CE_ADD_INTERNAL_CALL(XR_GetControllerProfile);
+  CE_ADD_INTERNAL_CALL(XR_GetHeld);
+  CE_ADD_INTERNAL_CALL(XR_Vibrate);
+  CE_ADD_INTERNAL_CALL(XR_SetTouchOnly);
+  CE_ADD_INTERNAL_CALL(XR_IsTouchOnly);
+  CE_ADD_INTERNAL_CALL(XR_SetPassthrough);
+  CE_ADD_INTERNAL_CALL(XRAnchors_Save);
+  CE_ADD_INTERNAL_CALL(XRAnchors_Get);
+  CE_ADD_INTERNAL_CALL(XRAnchors_Query);
+  CE_ADD_INTERNAL_CALL(XRAnchors_Erase);
+  CE_ADD_INTERNAL_CALL(XRSimulator_SetPose);
+  CE_ADD_INTERNAL_CALL(XRSimulator_SetValue);
+  CE_ADD_INTERNAL_CALL(XRSimulator_SetButton);
+  CE_ADD_INTERNAL_CALL(XRSimulator_SetHandTracking);
+  CE_ADD_INTERNAL_CALL(XRSimulator_Release);
+  CE_ADD_INTERNAL_CALL(XRGrabbable_GetHeldBy);
+  CE_ADD_INTERNAL_CALL(XRAvatar_IsDriving);
   CE_ADD_INTERNAL_CALL(Avatar_SetGrip);
   CE_ADD_INTERNAL_CALL(Avatar_IsTracked);
   CE_ADD_INTERNAL_CALL(Animator_SetFloat);

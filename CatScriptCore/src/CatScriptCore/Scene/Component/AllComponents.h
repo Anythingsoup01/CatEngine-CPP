@@ -11,6 +11,7 @@
 
 #include "Animator.h"
 #include "Avatar.h"
+#include "CatScriptCore/XR/XR.h"
 #include "NetworkObject.h"
 #include "AudioListener.h"
 #include "AudioSource.h"
@@ -66,6 +67,12 @@ namespace CatEngine {
     X(Animator)                  \
     X(Avatar)                    \
     X(NetworkObject)             \
+    X(XRRig)                    \
+    X(XRGrabbable)              \
+    X(XRLocomotion)             \
+    X(XRUIPointer)              \
+    X(XRHandModel)              \
+    X(XRAvatar)                 \
     X(EventSystem)
 
 

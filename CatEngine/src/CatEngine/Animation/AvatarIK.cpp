@@ -466,4 +466,21 @@ void AvatarRig::SolveLeg(Scene &scene, int side, const glm::vec3 &hip, const glm
   SetPose(scene, footB.ID, root, target, footTurn * footB.RestRotation);
 }
 
+void SetAvatarTracking(Entity avatar, const glm::vec3 *positions, const glm::quat *rotations, const bool *given) {
+  auto &a = avatar.GetComponent<AvatarComponent>();
+  const glm::mat4 toAvatar = glm::inverse(avatar.GetWorldTransform());
+  glm::vec3 p, r, s;
+  Math::DecomposeTransform(avatar.GetWorldTransform(), p, r, s);
+  const glm::quat inverseTurn = glm::conjugate(glm::quat(r));
+  glm::vec3 *outP[3] = {&a.Tracking.HeadPosition, &a.Tracking.LeftPosition, &a.Tracking.RightPosition};
+  glm::quat *outR[3] = {&a.Tracking.HeadRotation, &a.Tracking.LeftRotation, &a.Tracking.RightRotation};
+  for (int i = 0; i < 3; ++i) {
+    if (!given[i])
+      continue;
+    *outP[i] = glm::vec3(toAvatar * glm::vec4(positions[i], 1.0f));
+    *outR[i] = glm::normalize(inverseTurn * rotations[i]);
+  }
+  a.Tracked = true;
+}
+
 } // namespace CatEngine

@@ -1,0 +1,633 @@
+#include "cepch.h" // IWYU pragma: keep
+
+#include "CatEngine/XR/XR.h"
+#include "CatEngine/XR/XRInternal.h"
+
+#include "CatEngine/Animation/AvatarIK.h"
+#include "CatEngine/AssetManager/AssetManager.h"
+#include "CatEngine/Math/Math.h"
+#include "CatEngine/Network/Network.h"
+#include "CatEngine/Physics/Physics.h"
+#include "CatEngine/Renderer/Material.h"
+#include "CatEngine/Renderer/Mesh.h"
+#include "CatEngine/Scene/Components/Components.h"
+#include "CatEngine/Scene/Entity.h"
+#include "CatEngine/Scene/Scene.h"
+#include "CatEngine/Scene/UI/EventSystem.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <vector>
+
+// ---------------------------------------------------------------------------------------------
+// The XR components' work each frame (XR::UpdateComponents, after the scene's scripts): grabbing
+// (XRGrabbableComponent), moving the rig (XRLocomotionComponent), pointing at and touching UI
+// (XRUIPointerComponent) and the player's own body (XRAvatarComponent). Hand models
+// (XRHandModelComponent) are drawn from the hands' joints (XR::GetHandModelPieces).
+// ---------------------------------------------------------------------------------------------
+
+namespace CatEngine {
+
+using namespace XRDetail;
+
+namespace {
+
+bool Active(Entity e) { return e && e.GetComponent<ObjectStateComponent>().Active; }
+
+void WorldPose(Entity e, glm::vec3 &position, glm::quat &rotation) {
+  glm::vec3 euler, scale;
+  Math::DecomposeTransform(e.GetWorldTransform(), position, euler, scale);
+  rotation = glm::quat(euler);
+}
+
+// Places an object in the world (its parent's space worked out), keeping its own scale.
+void SetWorldPose(Entity e, const glm::vec3 &position, const glm::quat &rotation) {
+  auto &tc = e.GetComponent<TransformComponent>();
+  glm::mat4 parentWorld(1.0f);
+  if (const UUID parent = e.GetComponent<RelationshipComponent>().Parent)
+    if (Entity p = e.GetScene()->GetEntityByUUID(parent))
+      parentWorld = p.GetWorldTransform();
+  const glm::mat4 local = glm::inverse(parentWorld) * glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(glm::normalize(rotation));
+  glm::vec3 t, r, s;
+  Math::DecomposeTransform(local, t, r, s);
+  tc.LocalPosition = t;
+  tc.LocalRotation = r;
+}
+
+void SetWorldPosition(Entity e, const glm::vec3 &position) {
+  glm::vec3 p;
+  glm::quat q;
+  WorldPose(e, p, q);
+  SetWorldPose(e, position, q);
+}
+
+void Circle(Scene &scene, const glm::vec3 &center, const glm::vec3 &normal, float radius, const glm::vec4 &color, int segments) {
+  const glm::vec3 a = std::fabs(normal.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+  const glm::vec3 u = glm::normalize(glm::cross(normal, a)), v = glm::cross(normal, u);
+  glm::vec3 previous(0.0f);
+  for (int i = 0; i <= segments; ++i) {
+    const float t = (float)i / (float)segments * glm::two_pi<float>();
+    const glm::vec3 p = center + u * std::cos(t) * radius + v * std::sin(t) * radius;
+    if (i > 0)
+      scene.AddScriptLine(previous, p, color);
+    previous = p;
+  }
+}
+
+// A client playing online, and this a networked object: the server lends it to whoever holds it.
+bool Networked(Entity e) { return Network::IsClient() && e.HasComponent<NetworkObjectComponent>(); }
+bool IsOwner(UUID id) { return Network::GetOwner(id) == Network::GetLocalClientID(); }
+
+// ---- XR Grabbable ----
+
+void ReleaseGrab(Entity e, XRGrabbableComponent &g) {
+  HandState &hand = Get().Hands[g.HeldBy];
+  hand.Holding = 0;
+  if (e.HasComponent<Rigidbody3DComponent>())
+    Physics::Get().SetVelocity(e, hand.Velocity * g.ThrowMultiplier, glm::vec3(0.0f));
+  g.HeldBy = -1;
+  if (g.Taken) {
+    g.Taken = false;
+    Network::ReleaseOwnership(e.GetUUID()); // (the server carries on from here, as it's moving)
+  }
+}
+
+void UpdateGrabbables(Scene &scene) {
+  std::vector<Entity> all;
+  for (auto id : scene.GetAllComponentsWith<XRGrabbableComponent>())
+    if (Entity e{id, &scene}; Active(e))
+      all.push_back(e);
+  for (Entity e : all) {
+    auto &g = e.GetComponent<XRGrabbableComponent>();
+    if (!XR::IsActive()) {
+      if (g.HeldBy >= 0)
+        ReleaseGrab(e, g);
+      continue;
+    }
+    glm::vec3 me;
+    glm::quat myRotation;
+    WorldPose(e, me, myRotation);
+
+    if (g.HeldBy < 0) {
+      for (int h = 0; h < 2; ++h) {
+        HandState &hand = Get().Hands[h];
+        if (hand.Holding || !XR::WasPressed((XRHand)h, XRButton::Grip))
+          continue;
+        // (Someone else has it.)
+        if (Networked(e) && Network::GetOwner(e.GetUUID()) != Network::kServer && !IsOwner(e.GetUUID()))
+          continue;
+        const XRPose grip = XR::ToWorld(hand.Grip);
+        if (!grip.Valid)
+          continue;
+        const float distance = glm::distance(grip.Position, me);
+        if (distance > g.GrabRadius)
+          continue;
+        // The nearest grabbable to this hand takes it.
+        bool nearest = true;
+        for (Entity other : all) {
+          if (other == e)
+            continue;
+          const auto &og = other.GetComponent<XRGrabbableComponent>();
+          glm::vec3 op;
+          glm::quat oq;
+          WorldPose(other, op, oq);
+          const float d = glm::distance(grip.Position, op);
+          if (og.HeldBy < 0 && d < distance && d <= og.GrabRadius)
+            nearest = false;
+        }
+        if (!nearest)
+          continue;
+        g.HeldBy = h;
+        hand.Holding = e.GetUUID();
+        if (Networked(e))
+          g.Taken = Network::RequestOwnership(e.GetUUID());
+        const glm::quat offset = g.KeepOffset ? glm::inverse(grip.Rotation) * myRotation : glm::quat(1, 0, 0, 0);
+        g.OffsetRotation = {offset.x, offset.y, offset.z, offset.w};
+        g.OffsetPosition = g.KeepOffset ? glm::inverse(grip.Rotation) * (me - grip.Position) : glm::vec3(0.0f);
+        if (g.Haptics)
+          XR::Vibrate((XRHand)h, 0.5f, 0.05f);
+        break;
+      }
+      continue;
+    }
+
+    HandState &hand = Get().Hands[g.HeldBy];
+    if (g.Taken && !Network::IsClient())
+      g.Taken = false; // (the connection went: nothing to give back)
+    if (!XR::IsButtonDown((XRHand)g.HeldBy, XRButton::Grip) || hand.Holding != e.GetUUID()) {
+      ReleaseGrab(e, g);
+      continue;
+    }
+    if (g.Taken && !Network::HasAuthority(e.GetUUID())) {
+      // The server gave it to someone else first: let go of it.
+      g.Taken = false;
+      hand.Holding = 0;
+      g.HeldBy = -1;
+      continue;
+    }
+    // Held: where the hand puts it.
+    const XRPose grip = XR::ToWorld(hand.Grip);
+    if (!grip.Valid)
+      continue;
+    const glm::quat offset(g.OffsetRotation.w, g.OffsetRotation.x, g.OffsetRotation.y, g.OffsetRotation.z);
+    SetWorldPose(e, grip.Position + grip.Rotation * g.OffsetPosition, grip.Rotation * offset);
+    if (e.HasComponent<Rigidbody3DComponent>())
+      Physics::Get().SetVelocity(e, glm::vec3(0.0f), glm::vec3(0.0f)); // (the hand moves it, not gravity)
+  }
+  // A hand holding something that's gone lets go.
+  for (HandState &hand : Get().Hands)
+    if (hand.Holding && !scene.GetEntityByUUID(hand.Holding))
+      hand.Holding = 0;
+}
+
+// ---- XR Locomotion ----
+
+void TurnAroundHead(Entity rig, float degrees) {
+  glm::vec3 rigPos;
+  glm::quat rigRot;
+  WorldPose(rig, rigPos, rigRot);
+  const glm::vec3 head = XR::ToWorld(XR::GetHeadPose()).Position;
+  const glm::quat turn = glm::angleAxis(glm::radians(degrees), glm::vec3(0, 1, 0));
+  SetWorldPose(rig, head + turn * (rigPos - head), turn * rigRot); // (the head stays where it is)
+}
+
+void UpdateLocomotion(Scene &scene, Entity e, XRLocomotionComponent &l, float dt) {
+  const XRHand moveHand = l.MoveHand == 1 ? XRHand::Right : XRHand::Left;
+  const XRHand turnHand = moveHand == XRHand::Left ? XRHand::Right : XRHand::Left;
+  const XRPose head = XR::ToWorld(XR::GetHeadPose());
+
+  // Walking: on the ground plane, the way the head faces.
+  const glm::vec2 move = XR::GetThumbstick(moveHand);
+  if (l.Walk && head.Valid && glm::length(move) > 0.15f) {
+    glm::vec3 forward = head.Rotation * glm::vec3(0, 0, -1);
+    forward.y = 0.0f;
+    if (glm::length(forward) > 1e-4f) {
+      forward = glm::normalize(forward);
+      const glm::vec3 right = glm::cross(forward, glm::vec3(0, 1, 0));
+      glm::vec3 p;
+      glm::quat q;
+      WorldPose(e, p, q);
+      SetWorldPose(e, p + (forward * move.y + right * move.x) * l.MoveSpeed * dt, q);
+    }
+  }
+
+  const glm::vec2 turn = XR::GetThumbstick(turnHand);
+  HandState &aimingHand = Get().Hands[(size_t)turnHand];
+
+  // Teleport: forward on the stick aims, letting go jumps.
+  if (l.Teleport && !l.Aiming && turn.y > 0.7f && !aimingHand.Holding)
+    l.Aiming = true;
+  if (l.Aiming) {
+    aimingHand.Teleporting = true;
+    const XRPose aim = XR::ToWorld(XR::GetAimPose(turnHand));
+    l.TargetValid = false;
+    if (aim.Valid) {
+      glm::vec3 p = aim.Position;
+      glm::vec3 v = aim.Rotation * glm::vec3(0, 0, -1) * l.TeleportReach;
+      std::vector<glm::vec3> arc{p};
+      const float minNormalY = std::cos(glm::radians(l.MaxGroundSlope));
+      for (int i = 0; i < 90; ++i) {
+        const float step = 0.03f;
+        const glm::vec3 next = p + v * step;
+        v.y -= 9.81f * step;
+        UUID hitEntity = 0;
+        glm::vec3 point, normal;
+        if (Physics::Get().RayCast(CatPhysics::Dimension::Three, p, next, hitEntity, point, normal)) {
+          arc.push_back(point);
+          l.Target = point;
+          l.TargetValid = normal.y >= minNormalY;
+          break;
+        }
+        arc.push_back(next);
+        p = next;
+      }
+      const glm::vec4 color = l.TargetValid ? glm::vec4(0.3f, 1.0f, 0.5f, 1.0f) : glm::vec4(1.0f, 0.35f, 0.3f, 1.0f);
+      for (size_t i = 1; i < arc.size(); ++i)
+        scene.AddScriptLine(arc[i - 1], arc[i], color);
+      if (l.TargetValid) {
+        Circle(scene, l.Target + glm::vec3(0, 0.01f, 0), {0, 1, 0}, 0.3f, color, 32);
+        Circle(scene, l.Target + glm::vec3(0, 0.01f, 0), {0, 1, 0}, 0.05f, color, 12);
+      }
+    }
+    if (turn.y < 0.3f) { // let go: there (the head over the spot, the floor on the ground)
+      if (l.TargetValid && head.Valid) {
+        glm::vec3 rig;
+        glm::quat q;
+        WorldPose(e, rig, q);
+        SetWorldPosition(e, glm::vec3(rig.x + l.Target.x - head.Position.x, l.Target.y, rig.z + l.Target.z - head.Position.z));
+        XR::Vibrate(turnHand, 0.3f, 0.05f);
+      }
+      l.Aiming = false;
+      aimingHand.Teleporting = false;
+    }
+    return; // (no turning while aiming)
+  }
+
+  // Turning.
+  if (l.TurnMode == XRTurnMode::Snap) {
+    if (l.SnapReady && std::fabs(turn.x) > 0.7f) {
+      TurnAroundHead(e, turn.x > 0.0f ? -l.SnapAngle : l.SnapAngle);
+      l.SnapReady = false;
+    } else if (std::fabs(turn.x) < 0.3f) {
+      l.SnapReady = true;
+    }
+  } else if (l.TurnMode == XRTurnMode::Smooth && std::fabs(turn.x) > 0.15f) {
+    TurnAroundHead(e, -turn.x * l.TurnSpeed * dt);
+  }
+}
+
+// ---- XR UI Pointer ----
+
+constexpr float kBehind = 0.06f; // (the touch ray starts this far back along the finger)
+
+// Where a hand's fingertip is and which way the finger points: the index finger with tracked
+// hands, the front of the controller with controllers.
+bool Fingertip(XRHand hand, glm::vec3 &tip, glm::vec3 &direction) {
+  if (XR::IsHandTracked(hand)) {
+    const XRPose end = XR::ToWorld(XR::GetJoint(hand, XRHandJoint::IndexTip));
+    const XRPose before = XR::ToWorld(XR::GetJoint(hand, XRHandJoint::IndexIntermediate));
+    if (!end.Valid || !before.Valid)
+      return false;
+    tip = end.Position;
+    const glm::vec3 along = tip - before.Position;
+    if (glm::length(along) < 1e-4f)
+      return false;
+    direction = glm::normalize(along);
+    return true;
+  }
+  const XRPose aim = XR::ToWorld(XR::GetAimPose(hand));
+  if (!aim.Valid)
+    return false;
+  direction = aim.Rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+  tip = aim.Position + direction * 0.04f;
+  return true;
+}
+
+// A fingertip at a panel takes the pointer: its ray runs along the finger from just behind the
+// tip, pressing while the tip is at the surface. True when one has it this frame.
+bool UpdateTouch(Scene &scene, XRUIPointerComponent &p) {
+  if (!p.Touch) {
+    p.Touching = -1;
+    return false;
+  }
+  EventSystem &events = EventSystem::Get();
+  struct Candidate {
+    bool Hit = false;
+    float Depth = 0.0f; // the fingertip's distance in front of the surface (past it: < 0)
+    glm::vec3 Tip{0.0f}, Dir{0.0f};
+    UUID Entity = 0;
+  } hands[2];
+  for (int h = 0; h < 2; ++h) {
+    const HandState &state = Get().Hands[h];
+    glm::vec3 tip, dir;
+    if (state.Holding || state.Teleporting || !Fingertip((XRHand)h, tip, dir))
+      continue;
+    // (a pressing fingertip keeps pressing a little further out than it pressed from)
+    const float reach = kBehind + std::max(p.TouchHover, p.TouchRelease);
+    const EventSystem::RayHit hit = events.CastRay(tip - dir * kBehind, dir, reach);
+    if (hit.Hit)
+      hands[h] = {true, hit.Distance - kBehind, tip, dir, hit.Entity};
+  }
+  // The hand that has it keeps it while it's still at a panel; else the closest one.
+  int best = p.Touching >= 0 && hands[p.Touching].Hit ? p.Touching : -1;
+  if (best < 0)
+    for (int h = 0; h < 2; ++h)
+      if (hands[h].Hit && hands[h].Depth <= p.TouchHover && (best < 0 || hands[h].Depth < hands[best].Depth))
+        best = h;
+  if (best < 0) {
+    if (p.Touching >= 0 && p.TouchDown && p.Haptics)
+      XR::Vibrate((XRHand)p.Touching, 0.2f, 0.02f);
+    p.Touching = -1;
+    p.TouchDown = false;
+    return false;
+  }
+  const Candidate &c = hands[best];
+  if (best != p.Touching)
+    p.TouchDown = false;
+  p.Touching = best;
+  const bool wasDown = p.TouchDown;
+  p.TouchDown = wasDown ? c.Depth <= p.TouchRelease : c.Depth <= p.TouchPress;
+  if (p.Haptics && p.TouchDown != wasDown)
+    XR::Vibrate((XRHand)best, p.TouchDown ? 0.35f : 0.2f, 0.025f);
+  events.SetRay(c.Tip - c.Dir * kBehind, c.Dir, p.TouchDown, kBehind + p.TouchHover + p.TouchRelease);
+  if (p.ShowLaser) // (a dot where it touches)
+    Circle(scene, events.CastRay(c.Tip - c.Dir * kBehind, c.Dir, 1.0f).Point, -c.Dir, 0.006f,
+           p.TouchDown ? glm::vec4(0.3f, 1.0f, 0.5f, 1.0f) : glm::vec4(0.4f, 0.8f, 1.0f, 1.0f), 12);
+  p.LastHit = c.Entity;
+  return true;
+}
+
+void UpdateUIPointer(Scene &scene, XRUIPointerComponent &p) {
+  if (UpdateTouch(scene, p))
+    return;
+  // Which hand points: the one asked for, or whichever pulled its trigger last.
+  if (p.Hand == 0 || p.Hand == 1)
+    p.PointingHand = p.Hand;
+  else
+    for (int h = 0; h < 2; ++h)
+      if (XR::WasPressed((XRHand)h, XRButton::Trigger))
+        p.PointingHand = h;
+  const XRHand hand = (XRHand)std::clamp(p.PointingHand, 0, 1);
+  const HandState &state = Get().Hands[(size_t)hand];
+  if (state.Holding || state.Teleporting) // (that hand is busy)
+    return;
+  const XRPose aim = XR::ToWorld(XR::GetAimPose(hand));
+  if (!aim.Valid)
+    return;
+
+  EventSystem &events = EventSystem::Get();
+  const glm::vec3 origin = aim.Position;
+  const glm::vec3 direction = aim.Rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+  const bool pressed = XR::IsButtonDown(hand, XRButton::Trigger);
+  // Touch-only UI (XR::SetTouchOnly) isn't for lasers: the ray stops short of it.
+  float reach = p.MaxDistance;
+  const EventSystem::RayHit ahead = events.CastRay(origin, direction, p.MaxDistance);
+  const bool blocked = ahead.Hit && XR::IsTouchOnly(ahead.Entity);
+  if (blocked)
+    reach = std::max(ahead.Distance - 0.001f, 0.0f);
+  events.SetRay(origin, direction, pressed, reach);
+
+  // The laser: to what it hits (last frame's UI update), or a short stub (up to touch-only UI).
+  const EventSystem::RayHit hit = blocked ? EventSystem::RayHit{} : events.GetRayHit();
+  if (p.ShowLaser) {
+    const float length = hit.Hit ? hit.Distance : blocked ? std::min(p.IdleLength, ahead.Distance) : p.IdleLength;
+    const glm::vec4 color = !hit.Hit ? glm::vec4(1.0f, 1.0f, 1.0f, 0.5f) : pressed ? glm::vec4(0.3f, 1.0f, 0.5f, 1.0f) : glm::vec4(0.4f, 0.8f, 1.0f, 1.0f);
+    scene.AddScriptLine(origin, origin + direction * length, color);
+    if (hit.Hit)
+      Circle(scene, hit.Point, -direction, 0.008f + hit.Distance * 0.004f, color, 16);
+  }
+  if (p.Haptics) {
+    if (hit.Hit && (uint64_t)hit.Entity != p.LastHit)
+      XR::Vibrate(hand, 0.15f, 0.02f);
+    if (hit.Hit && XR::WasPressed(hand, XRButton::Trigger))
+      XR::Vibrate(hand, 0.4f, 0.04f);
+  }
+  p.LastHit = hit.Hit ? (uint64_t)hit.Entity : 0;
+}
+
+// ---- XR Avatar ----
+
+Entity FindChildNamed(Entity root, const std::string &name) {
+  for (UUID child : root.GetComponent<RelationshipComponent>().Children) {
+    Entity c = root.GetScene()->GetEntityByUUID(child);
+    if (!c)
+      continue;
+    if (c.GetName() == name)
+      return c;
+    if (Entity deeper = FindChildNamed(c, name))
+      return deeper;
+  }
+  return {};
+}
+
+void SetRenderLayers(Entity e, uint32_t mask) {
+  e.GetOrAddComponent<LayerComponent>().RenderLayers = mask;
+  for (UUID child : e.GetComponent<RelationshipComponent>().Children)
+    if (Entity c = e.GetScene()->GetEntityByUUID(child))
+      SetRenderLayers(c, mask);
+}
+
+void SetRigHandsShown(Entity rig, bool shown) {
+  for (const char *name : {"Left Hand", "Right Hand", "Left Hand Model", "Right Hand Model"})
+    if (Entity o = FindChildNamed(rig, name))
+      SetRenderLayers(o, shown ? 1u : 0u);
+}
+
+Entity RigHeadCamera(Entity rig) {
+  Entity head = FindChildNamed(rig, "Head");
+  return head && head.HasComponent<CameraComponent>() ? head : Entity{};
+}
+
+void StartDriving(Entity e, XRAvatarComponent &a, Entity rig) {
+  a.Driving = true;
+  CE_CLI_INFO("XR: avatar '{}' follows this headset", e.GetName());
+  const int layer = std::clamp(a.OwnHeadRenderLayer, 1, 31);
+  // Our head on its own layer, which the rig's camera (the eyes) leaves out.
+  if (Entity head = FindChildNamed(e, e.HasComponent<AvatarComponent>() ? e.GetComponent<AvatarComponent>().BoneName(AvatarBone::Head) : "Head")) {
+    a.HiddenMask = 1u << layer;
+    SetRenderLayers(head, a.HiddenMask);
+    if (Entity eyes = RigHeadCamera(rig))
+      eyes.GetComponent<CameraComponent>().CullingMask &= ~a.HiddenMask;
+  }
+  if (a.HideRigHands)
+    SetRigHandsShown(rig, false);
+}
+
+void StopDriving(Scene &scene, Entity e, XRAvatarComponent &a) {
+  if (!a.Driving)
+    return;
+  a.Driving = false;
+  Entity rig = XR::GetRig() ? scene.GetEntityByUUID(XR::GetRig()) : Entity{};
+  if (rig && a.HiddenMask)
+    if (Entity eyes = RigHeadCamera(rig))
+      eyes.GetComponent<CameraComponent>().CullingMask |= a.HiddenMask;
+  if (Entity head = FindChildNamed(e, e.HasComponent<AvatarComponent>() ? e.GetComponent<AvatarComponent>().BoneName(AvatarBone::Head) : "Head"))
+    SetRenderLayers(head, 1u);
+  a.HiddenMask = 0;
+  if (rig && a.HideRigHands)
+    SetRigHandsShown(rig, true);
+}
+
+void UpdateAvatar(Scene &scene, Entity e, XRAvatarComponent &a) {
+  // Only the player's own copy follows the headset (offline: always; a server: never).
+  const bool ours = Network::IsServer() ? false : Network::IsClient() ? IsOwner(e.GetUUID()) : true;
+  Entity rig = XR::GetRig() ? scene.GetEntityByUUID(XR::GetRig()) : Entity{};
+  if (!ours || !rig || !XR::IsActive() || !e.HasComponent<AvatarComponent>()) {
+    StopDriving(scene, e, a);
+    return;
+  }
+  const XRPose head = XR::ToWorld(XR::GetHeadPose());
+  if (!head.Valid)
+    return;
+  if (!a.Driving)
+    StartDriving(e, a, rig);
+
+  // Standing on the rig's floor, under the head, turned as the rig is.
+  const glm::vec3 eyes = head.Position;
+  const glm::quat look = head.Rotation;
+  glm::vec3 floor;
+  glm::quat rigTurn;
+  WorldPose(rig, floor, rigTurn);
+  SetWorldPose(e, glm::vec3(eyes.x, floor.y, eyes.z), rigTurn);
+
+  glm::vec3 positions[3];
+  glm::quat rotations[3];
+  positions[0] = eyes + look * a.HeadOffset;
+  rotations[0] = look;
+  for (int h = 0; h < 2; ++h) {
+    const XRPose grip = XR::ToWorld(XR::GetHandPose((XRHand)h));
+    if (grip.Valid) {
+      a.LastPosition[h] = grip.Position;
+      a.LastRotation[h] = {grip.Rotation.x, grip.Rotation.y, grip.Rotation.z, grip.Rotation.w};
+      a.LastValid[h] = true;
+    }
+    const float side = h == 0 ? -1.0f : 1.0f;
+    glm::quat q;
+    if (a.LastValid[h]) {
+      const glm::vec3 turn = glm::radians(glm::vec3(a.HandRotation.x, a.HandRotation.y * side, a.HandRotation.z * side));
+      q = glm::quat(a.LastRotation[h].w, a.LastRotation[h].x, a.LastRotation[h].y, a.LastRotation[h].z) * glm::quat(turn);
+      positions[1 + h] = a.LastPosition[h] + q * a.HandOffset;
+    } else {
+      // (Not tracked yet: hanging at the sides.)
+      q = glm::angleAxis(glm::eulerAngles(look).y, glm::vec3(0, 1, 0));
+      positions[1 + h] = glm::vec3(eyes.x, floor.y, eyes.z) + q * glm::vec3(side * 0.25f, 0.8f, 0.0f);
+    }
+    rotations[1 + h] = q;
+  }
+  const bool given[3] = {true, true, true};
+  SetAvatarTracking(e, positions, rotations, given);
+  auto &tracking = e.GetComponent<AvatarComponent>().Tracking;
+  tracking.LeftGrip = std::clamp(XR::GetGrip(XRHand::Left), 0.0f, 1.0f);
+  tracking.RightGrip = std::clamp(XR::GetGrip(XRHand::Right), 0.0f, 1.0f);
+}
+
+// ---- XR Hand Model ----
+
+// Each hand model's material: its colour, made while the game runs.
+std::unordered_map<UUID, std::pair<glm::vec4, AssetHandle>> s_HandMaterials;
+
+AssetHandle HandMaterial(UUID id, const glm::vec4 &color) {
+  auto it = s_HandMaterials.find(id);
+  if (it != s_HandMaterials.end() && it->second.first == color && AssetManager::GetRuntimeAsset(it->second.second))
+    return it->second.second;
+  if (it != s_HandMaterials.end())
+    AssetManager::RemoveRuntimeAsset(it->second.second);
+  Ref<Material> material = CreateRef<Material>();
+  material->BaseColor = color;
+  material->Roughness = 0.7f;
+  const AssetHandle handle = AssetManager::AddRuntimeAsset(material);
+  s_HandMaterials[id] = {color, handle};
+  return handle;
+}
+
+glm::mat4 Piece(const glm::vec3 &position, const glm::quat &rotation, const glm::vec3 &scale) {
+  return glm::translate(glm::mat4(1.0f), position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
+}
+
+} // namespace
+
+void XR::UpdateComponents(Scene &scene, float dt) {
+  CE_PROFILE_FUNCTION();
+  const bool active = IsActive() && Get().RigScene == &scene;
+  if (active) {
+    for (auto id : scene.GetAllComponentsWith<XRLocomotionComponent>())
+      if (Entity e{id, &scene}; Active(e))
+        UpdateLocomotion(scene, e, e.GetComponent<XRLocomotionComponent>(), dt);
+  }
+  UpdateGrabbables(scene); // (they let go when XR stops)
+  if (active) {
+    for (auto id : scene.GetAllComponentsWith<XRUIPointerComponent>())
+      if (Entity e{id, &scene}; Active(e))
+        UpdateUIPointer(scene, e.GetComponent<XRUIPointerComponent>());
+  }
+  for (auto id : scene.GetAllComponentsWith<XRAvatarComponent>()) {
+    Entity e{id, &scene};
+    auto &a = e.GetComponent<XRAvatarComponent>();
+    if (Active(e))
+      UpdateAvatar(scene, e, a);
+    else
+      StopDriving(scene, e, a);
+  }
+}
+
+void XR::GetHandModelPieces(Entity entity, std::vector<DrawPiece> &out) {
+  if (!entity || !entity.HasComponent<XRHandModelComponent>() || !IsActive())
+    return;
+  const auto &model = entity.GetComponent<XRHandModelComponent>();
+  int h = model.Hand;
+  if (h < 0) {
+    const std::string &name = entity.GetName();
+    h = name.find("Right") != std::string::npos || name.find("right") != std::string::npos ? 1 : 0;
+  }
+  const HandState &hand = Get().Hands[std::clamp(h, 0, 1)];
+  if (!hand.HasJoints)
+    return;
+  const AssetHandle material = HandMaterial(entity.GetUUID(), model.Color);
+  const AssetHandle cube = MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Cube);
+  const AssetHandle sphere = MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Sphere);
+  const AssetHandle cylinder = MeshLibrary::GetPrimitiveHandle(MeshPrimitive::Cylinder);
+  auto joint = [&](int j) { return ToWorld(hand.Joints[(size_t)j]); };
+
+  // The palm, fitted to this hand's joints: from the wrist to the knuckles (the fingers' first
+  // joints), as wide as the index and little knuckles are apart. So every finger starts on its
+  // front edge, whatever the hand's size.
+  {
+    const glm::vec3 wrist = joint((int)XRHandJoint::Wrist).Position;
+    const glm::vec3 index = joint((int)XRHandJoint::IndexProximal).Position;
+    const glm::vec3 little = joint((int)XRHandJoint::LittleProximal).Position;
+    const glm::vec3 knuckles = (index + little) * 0.5f;
+    const glm::vec3 forward = knuckles - wrist;
+    const float length = glm::length(forward);
+    if (length > 1e-4f) {
+      const glm::vec3 back = joint((int)XRHandJoint::Palm).Rotation * glm::vec3(0, 1, 0);
+      out.push_back({Piece((wrist + knuckles) * 0.5f, glm::quatLookAt(forward / length, back),
+                           glm::vec3(glm::distance(index, little) + model.Thickness, model.PalmThickness, length)),
+                     cube, material});
+    }
+  }
+  for (int f = 0; f < 5; ++f) {
+    // The thumb's bones start at its metacarpal; the fingers' at the knuckle (their metacarpals
+    // are inside the palm).
+    const int first = f == 0 ? (int)XRHandJoint::ThumbMetacarpal : (int)XRHandJoint::IndexProximal + (f - 1) * 5;
+    for (int b = 0; b < 3; ++b) {
+      const float width = model.Thickness * (1.0f - b * 0.1f);
+      const XRPose from = joint(first + b), to = joint(first + b + 1);
+      const glm::vec3 along = to.Position - from.Position;
+      const float length = glm::length(along);
+      if (length > 1e-4f) {
+        // A cylinder's axis is its Y: turned onto the bone (-Z along it), its back the joint's +Y.
+        const glm::quat look = glm::quatLookAt(along / length, from.Rotation * glm::vec3(0, 1, 0)) *
+                               glm::angleAxis(glm::radians(-90.0f), glm::vec3(1, 0, 0));
+        out.push_back({Piece((from.Position + to.Position) * 0.5f, look, glm::vec3(width, length, width)), cylinder, material});
+      }
+      const float ball = width * (b == 0 ? 1.08f : 1.0f);
+      out.push_back({Piece(from.Position, glm::quat(1, 0, 0, 0), glm::vec3(ball)), sphere, material});
+    }
+    out.push_back({Piece(joint(first + 3).Position, glm::quat(1, 0, 0, 0), glm::vec3(model.Thickness * 0.8f)), sphere, material});
+  }
+}
+
+} // namespace CatEngine

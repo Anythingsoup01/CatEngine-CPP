@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Application.h"
+#include "CatEngine/XR/XR.h"
 #include "CatEngine/Audio/AudioEngine.h"
 #include "CatEngine/Renderer/ExternalRendering.h"
 #include "CatEngine/Core/LoadingScreen.h"
@@ -80,6 +81,7 @@ Application::~Application() {
   // renderer, the script engine and physics, so those go after.
   m_LayerStack.Clear();
   Network::Shutdown();
+  XR::Shutdown(); // (the headset let go of before the renderer it drew with)
 
   Renderer::Shutdown();
   AudioEngine::Shutdown();
@@ -122,6 +124,8 @@ void Application::Run() {
     m_Window.OnUpdate();
 
     ExecuteMainThreadQueue();
+    if (!m_Minimized) // (minimized, nothing updates: a headset still on keeps its session)
+      XR::EndOfFrame();
     ++m_FrameCount;
     if (s_StopRequested) {
       CE_API_INFO("Stopping (signal)");

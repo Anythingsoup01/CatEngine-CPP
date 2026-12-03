@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Scene.h"
+#include "CatEngine/XR/XR.h"
 #include "CatEngine/Audio/AudioClip.h"
 #include "CatEngine/Audio/AudioEngine.h"
 #include "CatEngine/Renderer/ExternalRendering.h"
@@ -160,7 +161,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
     SelectableComponent,
     EventSystemComponent
     >(destEntityWrapper, srcEntityWrapper, false);
@@ -325,6 +326,10 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
   ExecuteSceneCommandQueue();
   m_ScriptLines.clear(); // (last frame's: drawn there, and into its render textures)
   Network::BeginFrame(*this); // (what arrived: spawns, owners, scripts' messages)
+  // The headset's frame: the rig's head and hands where they are now, for everything after.
+  XR::Update(*this, time.deltaTime());
+  if (XR::GetRig())
+    UpdateTransforms();
 
   float frameTime = time.deltaTime();
 
@@ -347,6 +352,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
     }
 
     ScriptEngine::GetMutable().OnUpdate(time.deltaTime());
+    XR::UpdateComponents(*this, frameTime); // (grabbing, moving, pointing: after scripts, before it's sent)
     UpdateAnimators(frameTime);
   }
 
@@ -354,6 +360,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
   if (!m_IsPaused)
     UpdateAvatars(frameTime);
   UpdateTransforms();
+  XR::Render(*this); // (the eyes, from where everything ended up)
   UpdateAudio();
 
   glm::vec2 viewSizeT = viewSize;
@@ -661,6 +668,7 @@ void Scene::OnRuntimeStop() {
   CE_PROFILE_FUNCTION();
   m_IsRunning = false;
   Network::OnSceneStop(*this);
+  XR::OnSceneStop(*this);
   OnPhysicsStop();
   ScriptEngine::GetMutable().OnRuntimeStop();
   StopAllAudio();
@@ -2597,7 +2605,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
   // Its scripts' field values (the component holds only which scripts: the values are kept by
@@ -2644,7 +2652,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         DropdownComponent,
         InputTextComponent,
         CanvasComponent,
-        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
+        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
         SelectableComponent
         >(cloned, srcEntity, false);
       if (srcEntity.HasComponent<ScriptComponentContainer>())
@@ -2708,7 +2716,8 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
   CE_PROFILE_FUNCTION();
   {
     auto meshes = m_Registry.view<MeshRendererComponent>();
-    if (meshes.begin() == meshes.end())
+    auto hands = m_Registry.view<XRHandModelComponent>();
+    if (meshes.begin() == meshes.end() && (hands.begin() == hands.end() || !m_IsRunning))
       return;
   }
 
@@ -2717,6 +2726,8 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     Entity E;
   };
   std::vector<Item> items;
+  std::vector<std::pair<XR::DrawPiece, int>> pieces; // (hand models' palms and fingers, with their object's id)
+  std::vector<XR::DrawPiece> handPieces;
   LightEnvironment lights;
   bool anyLight = false, directional = false;
   std::function<void(Entity, const glm::mat4 &)> visit = [&](Entity e, const glm::mat4 &parent) {
@@ -2725,6 +2736,12 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
     const glm::mat4 world = parent * e.GetComponent<TransformComponent>().GetLocalTransform();
     if (e.HasComponent<MeshRendererComponent>() && e.GetComponent<MeshRendererComponent>().Active && IsOnRenderMask(e))
       items.push_back({world, e});
+    if (m_IsRunning && e.HasComponent<XRHandModelComponent>() && IsOnRenderMask(e)) {
+      handPieces.clear();
+      XR::GetHandModelPieces(e, handPieces);
+      for (const XR::DrawPiece &piece : handPieces)
+        pieces.push_back({piece, (int)e.GetEntityID()});
+    }
     if (e.HasComponent<DirectionalLightComponent>()) {
       const auto &light = e.GetComponent<DirectionalLightComponent>();
       if (light.Active && !directional) { // the first one
@@ -2758,7 +2775,7 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
   };
   for (UUID root : GetRootEntities())
     visit(GetEntityByUUID(root), glm::mat4(1.0f));
-  if (items.empty())
+  if (items.empty() && pieces.empty())
     return;
   if (!anyLight)
     lights = LightEnvironment::Default(); // a scene without lights is still visible
@@ -2783,6 +2800,9 @@ void Scene::Render3D(const glm::mat4 &viewProjection, const glm::vec3 &cameraPos
                               : nullptr);
     Renderer3D::DrawMesh(item.World, mesh, materials, (int)item.E.GetEntityID());
   }
+  for (const auto &[piece, id] : pieces)
+    if (Ref<Mesh> mesh = MeshLibrary::Get(piece.Mesh))
+      Renderer3D::DrawMesh(piece.World, mesh, {AssetManager::GetAsset<Material>(piece.Material)}, id);
   Renderer3D::EndScene();
 }
 
@@ -3028,7 +3048,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity);
   } else {
@@ -3060,7 +3080,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent, XRRigComponent, XRGrabbableComponent, XRLocomotionComponent, XRUIPointerComponent, XRHandModelComponent, XRAvatarComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity, forceUpdate);
   }
@@ -3125,6 +3145,12 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<AnimatorComponent>();
   removeIfMissingOnPrefab.template operator()<NetworkObjectComponent>();
   removeIfMissingOnPrefab.template operator()<AvatarComponent>();
+  removeIfMissingOnPrefab.template operator()<XRRigComponent>();
+  removeIfMissingOnPrefab.template operator()<XRGrabbableComponent>();
+  removeIfMissingOnPrefab.template operator()<XRLocomotionComponent>();
+  removeIfMissingOnPrefab.template operator()<XRUIPointerComponent>();
+  removeIfMissingOnPrefab.template operator()<XRHandModelComponent>();
+  removeIfMissingOnPrefab.template operator()<XRAvatarComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
 }
 
@@ -3424,6 +3450,18 @@ template <>
 void Scene::OnComponentAdded<NetworkObjectComponent>(Entity entity, NetworkObjectComponent &component) { CE_PROFILE_FUNCTION(); }
 template <>
 void Scene::OnComponentAdded<AvatarComponent>(Entity entity, AvatarComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRRigComponent>(Entity entity, XRRigComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRGrabbableComponent>(Entity entity, XRGrabbableComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRLocomotionComponent>(Entity entity, XRLocomotionComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRUIPointerComponent>(Entity entity, XRUIPointerComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRHandModelComponent>(Entity entity, XRHandModelComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<XRAvatarComponent>(Entity entity, XRAvatarComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) { CE_PROFILE_FUNCTION(); }

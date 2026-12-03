@@ -45,6 +45,20 @@ struct GraphicsSettings {
   float ShadowSoftness = 0.5f;     // how blurred shadows' edges are, in shadow-map texels (0: crisp)
 };
 
+// Virtual reality (Settings > XR): what the XR Rig asks of the headset.
+struct XRSettings {
+  // The headset the game is made for: "Standard HMD" (plain OpenXR, any headset), "Quest 2" or
+  // "Quest 3" (their passthrough and spatial anchors besides, where the runtime has them).
+  std::string Device = "Standard HMD";
+  // Let the XR runtime (SteamVR) write its own log into the terminal. Off, everything written
+  // straight to the terminal while XR runs is dropped (the runtime's log, and the server it
+  // starts); the engine's own log and the Console carry on.
+  bool RuntimeLog = false;
+  // Which controller input drives which action, per controller type (Tools > XR Interaction
+  // Binds): XRBindings::Serialize's text, "" for the defaults.
+  std::string Bindings;
+};
+
 struct ProjectConfig {
   std::string Name = "Untitled";
   std::vector<AssetHandle> OpenScenes;
@@ -70,6 +84,7 @@ struct ProjectConfig {
   LayerSettings Layers;
   // The audio mixer: its buses (Window > Audio Mixer).
   AudioMixerSettings Audio;
+  XRSettings XR;
   // What installed packages let a project choose (each package's page in Settings, from its
   // package.yaml's Settings): package name -> setting name -> value. A setting not here has its
   // package's default. Scripts read them with Application::GetPackageSetting.

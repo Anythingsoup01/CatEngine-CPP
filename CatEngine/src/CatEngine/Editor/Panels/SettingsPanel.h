@@ -14,6 +14,7 @@ namespace CatEngine {
 //   Project (saved in the .catproj, applied at once):
 //     Scene View        gizmos for every object
 //     Graphics          the renderer (Vulkan / OpenGL); applies on restart ("Restart Now")
+//     XR                the headset the game is made for, the runtime's log, controller bindings
 //   Editor (yours, every project; EditorPreferences.yaml):
 //     Fonts             a Global font, and Editor UI / Code Editor / Shader Editor fonts that
 //                       follow it unless set
@@ -38,6 +39,7 @@ private:
   void DrawLayersPage();
   void DrawScenesPage();
   void DrawPlayerPage();
+  void DrawXRPage();
   void DrawModulesPage();
   void DrawFontsPage();
   void DrawPackagePage(const InstalledPackage &package);

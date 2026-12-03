@@ -62,6 +62,12 @@ bool ProjectSerializer::Serialize(const std::filesystem::path &filePath) {
   out << YAML::Key << "ShadowResolution" << YAML::Value << config.Graphics.ShadowResolution;
   out << YAML::Key << "ShadowSoftness" << YAML::Value << config.Graphics.ShadowSoftness;
   out << YAML::EndMap;
+  out << YAML::Key << "XR" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "Device" << YAML::Value << config.XR.Device;
+  out << YAML::Key << "RuntimeLog" << YAML::Value << config.XR.RuntimeLog;
+  if (!config.XR.Bindings.empty())
+    out << YAML::Key << "Bindings" << YAML::Value << YAML::Literal << config.XR.Bindings;
+  out << YAML::EndMap;
   if (!config.PackageSettings.empty()) {
     out << YAML::Key << "PackageSettings" << YAML::Value << YAML::BeginMap;
     for (const auto &[package, settings] : config.PackageSettings) {
@@ -287,6 +293,22 @@ bool ProjectSerializer::Deserialize(const std::filesystem::path &filePath) {
         for (const auto &setting : package.second)
           config.PackageSettings[package.first.as<std::string>("")][setting.first.as<std::string>("")] =
               setting.second.as<std::string>("");
+  config.XR = {};
+  if (auto xr = projectNode["XR"]) {
+    config.XR.Device = xr["Device"].as<std::string>(config.XR.Device);
+    config.XR.RuntimeLog = xr["RuntimeLog"].as<bool>(false);
+    config.XR.Bindings = xr["Bindings"].as<std::string>("");
+  } else if (auto openxr = config.PackageSettings.find("OpenXR"); openxr != config.PackageSettings.end()) {
+    // Made when XR was the OpenXR package: its settings are the engine's now.
+    const auto &s = openxr->second;
+    if (auto it = s.find("Device"); it != s.end())
+      config.XR.Device = it->second;
+    if (auto it = s.find("RuntimeLog"); it != s.end())
+      config.XR.RuntimeLog = it->second == "true";
+    if (auto it = s.find("Bindings"); it != s.end())
+      config.XR.Bindings = it->second;
+    config.PackageSettings.erase(openxr);
+  }
   if (auto renderer = projectNode["Renderer"]) {
     const RenderAPI::API api = RenderAPI::FromName(renderer.as<std::string>(""));
     if (api != RenderAPI::API::None)

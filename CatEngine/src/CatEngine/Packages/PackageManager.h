@@ -111,6 +111,9 @@ class PackageManager {
 public:
   static constexpr const char *kDefaultIndex = "https://github.com/Anythingsoup01/CatPackageIndexes";
   static int ScriptAPIVersion(); // this engine's (CE_SCRIPT_API_VERSION)
+  // Packages the engine now does itself ("OpenXR": XR is built in). The index doesn't offer them,
+  // a project that lists one doesn't fetch it, and a dependency on one is met; `why` says so.
+  static bool IsBuiltIn(const std::string &name, std::string *why = nullptr);
 
   // ---- The index ----
   // Fetched (cloned, then pulled) in the background into the user's cache.

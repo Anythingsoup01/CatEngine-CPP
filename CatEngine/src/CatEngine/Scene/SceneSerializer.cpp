@@ -338,6 +338,91 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     if (s_ClearEditFlags) a.EditDirty = false;
     out << YAML::EndMap;
   }
+  if (entity.HasComponent<XRRigComponent>()) {
+    auto &c = entity.GetComponent<XRRigComponent>();
+    out << YAML::Key << "XRRigComponent" << YAML::BeginMap;
+    out << YAML::Key << "ResolutionScale" << YAML::Value << c.ResolutionScale;
+    out << YAML::Key << "NearClip" << YAML::Value << c.NearClip;
+    out << YAML::Key << "FarClip" << YAML::Value << c.FarClip;
+    out << YAML::Key << "StandingSpace" << YAML::Value << c.StandingSpace;
+    out << YAML::Key << "HandTracking" << YAML::Value << c.HandTracking;
+    out << YAML::Key << "ShowHandJoints" << YAML::Value << c.ShowHandJoints;
+    out << YAML::Key << "HandModelsWithControllers" << YAML::Value << c.HandModelsWithControllers;
+    out << YAML::Key << "Simulator" << YAML::Value << (int)c.Simulator;
+    out << YAML::Key << "SimulatedHeight" << YAML::Value << c.SimulatedHeight;
+    out << YAML::Key << "Passthrough" << YAML::Value << c.Passthrough;
+    out << YAML::Key << "ChromaKeyPassthrough" << YAML::Value << c.ChromaKeyPassthrough;
+    out << YAML::Key << "ChromaKeyColor" << YAML::Value << c.ChromaKeyColor;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<XRGrabbableComponent>()) {
+    auto &c = entity.GetComponent<XRGrabbableComponent>();
+    out << YAML::Key << "XRGrabbableComponent" << YAML::BeginMap;
+    out << YAML::Key << "GrabRadius" << YAML::Value << c.GrabRadius;
+    out << YAML::Key << "KeepOffset" << YAML::Value << c.KeepOffset;
+    out << YAML::Key << "ThrowMultiplier" << YAML::Value << c.ThrowMultiplier;
+    out << YAML::Key << "Haptics" << YAML::Value << c.Haptics;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<XRLocomotionComponent>()) {
+    auto &c = entity.GetComponent<XRLocomotionComponent>();
+    out << YAML::Key << "XRLocomotionComponent" << YAML::BeginMap;
+    out << YAML::Key << "Walk" << YAML::Value << c.Walk;
+    out << YAML::Key << "MoveSpeed" << YAML::Value << c.MoveSpeed;
+    out << YAML::Key << "MoveHand" << YAML::Value << c.MoveHand;
+    out << YAML::Key << "TurnMode" << YAML::Value << (int)c.TurnMode;
+    out << YAML::Key << "SnapAngle" << YAML::Value << c.SnapAngle;
+    out << YAML::Key << "TurnSpeed" << YAML::Value << c.TurnSpeed;
+    out << YAML::Key << "Teleport" << YAML::Value << c.Teleport;
+    out << YAML::Key << "TeleportReach" << YAML::Value << c.TeleportReach;
+    out << YAML::Key << "MaxGroundSlope" << YAML::Value << c.MaxGroundSlope;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<XRUIPointerComponent>()) {
+    auto &c = entity.GetComponent<XRUIPointerComponent>();
+    out << YAML::Key << "XRUIPointerComponent" << YAML::BeginMap;
+    out << YAML::Key << "Hand" << YAML::Value << c.Hand;
+    out << YAML::Key << "MaxDistance" << YAML::Value << c.MaxDistance;
+    out << YAML::Key << "IdleLength" << YAML::Value << c.IdleLength;
+    out << YAML::Key << "ShowLaser" << YAML::Value << c.ShowLaser;
+    out << YAML::Key << "Haptics" << YAML::Value << c.Haptics;
+    out << YAML::Key << "Touch" << YAML::Value << c.Touch;
+    out << YAML::Key << "TouchHover" << YAML::Value << c.TouchHover;
+    out << YAML::Key << "TouchPress" << YAML::Value << c.TouchPress;
+    out << YAML::Key << "TouchRelease" << YAML::Value << c.TouchRelease;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<XRHandModelComponent>()) {
+    auto &c = entity.GetComponent<XRHandModelComponent>();
+    out << YAML::Key << "XRHandModelComponent" << YAML::BeginMap;
+    out << YAML::Key << "Hand" << YAML::Value << c.Hand;
+    out << YAML::Key << "Color" << YAML::Value << c.Color;
+    out << YAML::Key << "Thickness" << YAML::Value << c.Thickness;
+    out << YAML::Key << "PalmThickness" << YAML::Value << c.PalmThickness;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
+  if (entity.HasComponent<XRAvatarComponent>()) {
+    auto &c = entity.GetComponent<XRAvatarComponent>();
+    out << YAML::Key << "XRAvatarComponent" << YAML::BeginMap;
+    out << YAML::Key << "OwnHeadRenderLayer" << YAML::Value << c.OwnHeadRenderLayer;
+    out << YAML::Key << "HideRigHands" << YAML::Value << c.HideRigHands;
+    out << YAML::Key << "HeadOffset" << YAML::Value << c.HeadOffset;
+    out << YAML::Key << "HandOffset" << YAML::Value << c.HandOffset;
+    out << YAML::Key << "HandRotation" << YAML::Value << c.HandRotation;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
+    if (s_ClearEditFlags) c.EditDirty = false;
+    out << YAML::EndMap;
+  }
   if (entity.HasComponent<NetworkObjectComponent>()) {
     auto &n = entity.GetComponent<NetworkObjectComponent>();
     out << YAML::Key << "NetworkObjectComponent" << YAML::BeginMap;
@@ -1219,6 +1304,79 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     a.PalmDirection = node["PalmDirection"].as<glm::vec3>(defaults.PalmDirection);
     a.ElbowDirection = node["ElbowDirection"].as<glm::vec3>(defaults.ElbowDirection);
     a.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRRigComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRRigComponent>();
+    const XRRigComponent d;
+    c.ResolutionScale = node["ResolutionScale"].as<float>(d.ResolutionScale);
+    c.NearClip = node["NearClip"].as<float>(d.NearClip);
+    c.FarClip = node["FarClip"].as<float>(d.FarClip);
+    c.StandingSpace = node["StandingSpace"].as<bool>(d.StandingSpace);
+    c.HandTracking = node["HandTracking"].as<bool>(d.HandTracking);
+    c.ShowHandJoints = node["ShowHandJoints"].as<bool>(d.ShowHandJoints);
+    c.HandModelsWithControllers = node["HandModelsWithControllers"].as<bool>(d.HandModelsWithControllers);
+    c.Simulator = (XRSimulatorMode)std::clamp(node["Simulator"].as<int>((int)d.Simulator), 0, 2);
+    c.SimulatedHeight = node["SimulatedHeight"].as<float>(d.SimulatedHeight);
+    c.Passthrough = node["Passthrough"].as<bool>(d.Passthrough);
+    c.ChromaKeyPassthrough = node["ChromaKeyPassthrough"].as<bool>(d.ChromaKeyPassthrough);
+    c.ChromaKeyColor = node["ChromaKeyColor"].as<glm::vec3>(d.ChromaKeyColor);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRGrabbableComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRGrabbableComponent>();
+    const XRGrabbableComponent d;
+    c.GrabRadius = node["GrabRadius"].as<float>(d.GrabRadius);
+    c.KeepOffset = node["KeepOffset"].as<bool>(d.KeepOffset);
+    c.ThrowMultiplier = node["ThrowMultiplier"].as<float>(d.ThrowMultiplier);
+    c.Haptics = node["Haptics"].as<bool>(d.Haptics);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRLocomotionComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRLocomotionComponent>();
+    const XRLocomotionComponent d;
+    c.Walk = node["Walk"].as<bool>(d.Walk);
+    c.MoveSpeed = node["MoveSpeed"].as<float>(d.MoveSpeed);
+    c.MoveHand = node["MoveHand"].as<int32_t>(d.MoveHand);
+    c.TurnMode = (XRTurnMode)std::clamp(node["TurnMode"].as<int>((int)d.TurnMode), 0, 2);
+    c.SnapAngle = node["SnapAngle"].as<float>(d.SnapAngle);
+    c.TurnSpeed = node["TurnSpeed"].as<float>(d.TurnSpeed);
+    c.Teleport = node["Teleport"].as<bool>(d.Teleport);
+    c.TeleportReach = node["TeleportReach"].as<float>(d.TeleportReach);
+    c.MaxGroundSlope = node["MaxGroundSlope"].as<float>(d.MaxGroundSlope);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRUIPointerComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRUIPointerComponent>();
+    const XRUIPointerComponent d;
+    c.Hand = node["Hand"].as<int32_t>(d.Hand);
+    c.MaxDistance = node["MaxDistance"].as<float>(d.MaxDistance);
+    c.IdleLength = node["IdleLength"].as<float>(d.IdleLength);
+    c.ShowLaser = node["ShowLaser"].as<bool>(d.ShowLaser);
+    c.Haptics = node["Haptics"].as<bool>(d.Haptics);
+    c.Touch = node["Touch"].as<bool>(d.Touch);
+    c.TouchHover = node["TouchHover"].as<float>(d.TouchHover);
+    c.TouchPress = node["TouchPress"].as<float>(d.TouchPress);
+    c.TouchRelease = node["TouchRelease"].as<float>(d.TouchRelease);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRHandModelComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRHandModelComponent>();
+    const XRHandModelComponent d;
+    c.Hand = node["Hand"].as<int32_t>(d.Hand);
+    c.Color = node["Color"].as<glm::vec4>(d.Color);
+    c.Thickness = node["Thickness"].as<float>(d.Thickness);
+    c.PalmThickness = node["PalmThickness"].as<float>(d.PalmThickness);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["XRAvatarComponent"]) {
+    auto &c = deserializedEntity.GetOrAddComponent<XRAvatarComponent>();
+    const XRAvatarComponent d;
+    c.OwnHeadRenderLayer = node["OwnHeadRenderLayer"].as<int32_t>(d.OwnHeadRenderLayer);
+    c.HideRigHands = node["HideRigHands"].as<bool>(d.HideRigHands);
+    c.HeadOffset = node["HeadOffset"].as<glm::vec3>(d.HeadOffset);
+    c.HandOffset = node["HandOffset"].as<glm::vec3>(d.HandOffset);
+    c.HandRotation = node["HandRotation"].as<glm::vec3>(d.HandRotation);
+    c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["NetworkObjectComponent"]) {
     auto &n = deserializedEntity.GetOrAddComponent<NetworkObjectComponent>();

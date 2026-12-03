@@ -2,6 +2,8 @@
 
 #include "PackageManager.h"
 
+#include <set>
+
 #include "CatEngine/AssetManager/AssetTypeInfo.h"
 #include "CatEngine/AssetManager/EditorAssetManager.h"
 #include "CatEngine/Core/Process.h"
@@ -25,6 +27,15 @@ namespace CatEngine {
 namespace fs = std::filesystem;
 
 int PackageManager::ScriptAPIVersion() { return CE_SCRIPT_API_VERSION; }
+
+bool PackageManager::IsBuiltIn(const std::string &name, std::string *why) {
+  if (name != "OpenXR")
+    return false;
+  if (why)
+    *why = "XR is built into this engine (the XR Rig and XR components, CatScriptCore/XR/XR.h): the OpenXR "
+           "package isn't needed";
+  return true;
+}
 
 // ---- Helpers ----------------------------------------------------------------------------------
 
@@ -270,6 +281,8 @@ static std::vector<PackageIndexEntry> ReadIndex(const fs::path &dir) {
       const YAML::Node n = YAML::LoadFile(file.path().string());
       PackageIndexEntry e;
       e.Name = n["Name"].as<std::string>("");
+      if (PackageManager::IsBuiltIn(e.Name))
+        continue; // (the engine does it now)
       e.DisplayName = n["DisplayName"].as<std::string>(e.Name);
       e.Description = n["Description"].as<std::string>("");
       e.Author = n["Author"].as<std::string>("");
@@ -354,6 +367,13 @@ std::vector<InstalledPackage> PackageManager::GetInstalled() {
     if (!dir.is_directory() || !PackageManifest::Load(dir.path() / "package.yaml", p.Manifest, error))
       continue;
     p.Folder = dir.path();
+    if (std::string why; IsBuiltIn(p.Manifest.Name, &why)) {
+      // (a copy from before: its scripts clash with the engine's own. Said once a project.)
+      static std::set<std::string> s_Warned;
+      if (s_Warned.insert(p.Folder.string()).second)
+        CE_CLI_WARN("Packages: {}. Remove its copy (Window > Package Manager > {} > Remove): its scripts clash with the "
+                    "engine's.", why, p.Manifest.Name);
+    }
     for (const auto &e : entries)
       if (e.Name == p.Manifest.Name)
         p.Source = e.Source;
@@ -419,7 +439,7 @@ std::vector<ProjectPackageEntry> PackageManager::GetMissing() {
   std::vector<ProjectPackageEntry> missing;
   const auto installed = GetInstalled();
   for (const auto &e : GetProjectEntries())
-    if (std::none_of(installed.begin(), installed.end(), [&](const auto &p) { return p.Manifest.Name == e.Name; }))
+    if (!IsBuiltIn(e.Name) && std::none_of(installed.begin(), installed.end(), [&](const auto &p) { return p.Manifest.Name == e.Name; }))
       missing.push_back(e);
   return missing;
 }
@@ -482,6 +502,11 @@ bool PackageManager::Fetch(const ProjectPackageEntry &request, std::vector<Fetch
   fs::create_directories(work, ec);
 
   ProjectPackageEntry entry = request;
+  if (std::string why; entry.Source == "index" && IsBuiltIn(entry.Name, &why)) {
+    if (chain.empty())
+      Message(why + ".");
+    return !chain.empty(); // (asked for: nothing to do; a dependency: met)
+  }
   fs::path root; // the package folder, once fetched
   std::string log;
   if (entry.Source == "index") {
@@ -534,6 +559,10 @@ bool PackageManager::Fetch(const ProjectPackageEntry &request, std::vector<Fetch
   if (!fs::exists(root / "package.yaml") || !PackageManifest::Load(root / "package.yaml", manifest, error)) {
     Message("Not a package (no valid package.yaml): " + (error.empty() ? root.string() : error));
     return false;
+  }
+  if (std::string why; IsBuiltIn(manifest.Name, &why)) {
+    Message(why + ".");
+    return !chain.empty();
   }
   if (manifest.ScriptAPI > ScriptAPIVersion()) {
     Message("'" + manifest.Name + "' needs script API " + std::to_string(manifest.ScriptAPI) + "; this engine has " +

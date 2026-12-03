@@ -18,6 +18,7 @@ src/CatScriptCore/Core/Formatter.cpp
 target_include_directories(CatScriptCore PRIVATE
 src
 ../CatPhysics/include # (scripts may implement a CatPhysics engine)
+../vendor/glm # (XR/XR.h's pose maths; scripts get it too)
 )
 
 target_compile_options(CatScriptCore PRIVATE

@@ -1595,6 +1595,14 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
   if (!hasWorld2D)
     component(std::type_identity<AvatarComponent>{}, "Avatar", "Animation");
   if (!hasWorld2D) {
+    component(std::type_identity<XRRigComponent>{}, "XR Rig", "XR");
+    component(std::type_identity<XRGrabbableComponent>{}, "XR Grabbable", "XR");
+    component(std::type_identity<XRLocomotionComponent>{}, "XR Locomotion", "XR");
+    component(std::type_identity<XRUIPointerComponent>{}, "XR UI Pointer", "XR");
+    component(std::type_identity<XRHandModelComponent>{}, "XR Hand Model", "XR");
+    component(std::type_identity<XRAvatarComponent>{}, "XR Avatar", "XR");
+  }
+  if (!hasWorld2D) {
     component(std::type_identity<CanvasComponent>{}, "Canvas", "UI");
     component(std::type_identity<CanvasGroupComponent>{}, "Canvas Group", "UI");
     component(std::type_identity<GridLayoutComponent>{}, "Grid Layout", "UI");

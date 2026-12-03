@@ -70,6 +70,7 @@ src/CatEngine/Editor/Panels/InspectorAssets3D.cpp
 src/CatEngine/Editor/Panels/DrawComponents.cpp
 src/CatEngine/Editor/Panels/DebugComponents.cpp
 src/CatEngine/Editor/Panels/SettingsPanel.cpp
+src/CatEngine/Editor/Panels/XRBindsPanel.cpp
 src/CatEngine/Editor/ImGui/EditorFonts.cpp
 src/CatEngine/Editor/EditorPreferences.cpp
 src/CatEngine/Editor/ThumbnailCache.cpp
@@ -130,6 +131,12 @@ src/CatEngine/Audio/MiniAudio.cpp
 src/CatEngine/Animation/AnimationClip.cpp
 src/CatEngine/Animation/AnimatorController.cpp
 src/CatEngine/Animation/AvatarIK.cpp
+src/CatEngine/XR/XR.cpp
+src/CatEngine/XR/XRBindings.cpp
+src/CatEngine/XR/XRHands.cpp
+src/CatEngine/XR/XRInteraction.cpp
+src/CatEngine/XR/XRSession.cpp
+src/CatEngine/XR/XRSimulator.cpp
 src/CatEngine/Editor/Panels/AudioMixerPanel.cpp
 src/CatEngine/Packages/PackageManager.cpp
 src/CatEngine/Renderer/ExternalRendering.cpp
@@ -483,6 +490,26 @@ if(NOT ANDROID)
 else()
   # (Not built for Android yet: Offline, and starting a server or connecting says so.)
   target_sources(CatEngine PRIVATE src/CatEngine/Network/NetworkUnavailable.cpp)
+endif()
+
+# OpenXR (XR/): Khronos's loader finds the headset's runtime (SteamVR, Monado, WiVRn, a Quest's
+# own). The desktop uses the system's (the openxr package); Android the one build-android.sh puts
+# in deps/openxr, which the APK ships beside the engine.
+if(ANDROID)
+  set(CE_OPENXR_DIR "${CMAKE_BINARY_DIR}/deps/openxr")
+  if(NOT EXISTS "${CE_OPENXR_DIR}/include/openxr/openxr.h")
+    message(FATAL_ERROR "No OpenXR loader in ${CE_OPENXR_DIR}: build for Android with build-android.sh")
+  endif()
+  target_include_directories(CatEngine PRIVATE "${CE_OPENXR_DIR}/include")
+  target_link_libraries(CatEngine PRIVATE "${CE_OPENXR_DIR}/lib/libopenxr_loader.so")
+else()
+  find_path(CE_OPENXR_INCLUDE_DIR openxr/openxr.h)
+  find_library(CE_OPENXR_LOADER openxr_loader)
+  if(NOT CE_OPENXR_INCLUDE_DIR OR NOT CE_OPENXR_LOADER)
+    message(FATAL_ERROR "The OpenXR loader isn't installed (Arch: openxr; Debian/Ubuntu: libopenxr-dev; Fedora: openxr-devel; openSUSE: openxr-devel). install.sh installs it.")
+  endif()
+  target_include_directories(CatEngine PRIVATE "${CE_OPENXR_INCLUDE_DIR}")
+  target_link_libraries(CatEngine PRIVATE "${CE_OPENXR_LOADER}")
 endif()
 
 # (only for the script core's version: CatScriptCore/Core/Version.h)

@@ -19,6 +19,10 @@ class Scene;
 // Everything is solved in the avatar's own space (its root's), so moving, turning or scaling the
 // avatar's object carries the whole body; planted feet stay where they are in the world.
 // ---------------------------------------------------------------------------------------------
+// World poses (head, left hand, right hand; only those `given`) as the avatar's tracking: in its own
+// space, and marked tracked.
+void SetAvatarTracking(Entity avatar, const glm::vec3 *positions, const glm::quat *rotations, const bool *given);
+
 class AvatarRig {
 public:
   // Finds the bones and records how they were made. False (and the avatar left alone) when the

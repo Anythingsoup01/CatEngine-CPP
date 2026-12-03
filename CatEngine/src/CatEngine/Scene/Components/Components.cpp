@@ -48,6 +48,12 @@ namespace CatEngine
     REGISTER_COMPONENT_TYPE(AnimatorComponent);
     REGISTER_COMPONENT_TYPE(NetworkObjectComponent);
     REGISTER_COMPONENT_TYPE(AvatarComponent);
+    REGISTER_COMPONENT_TYPE(XRRigComponent);
+    REGISTER_COMPONENT_TYPE(XRGrabbableComponent);
+    REGISTER_COMPONENT_TYPE(XRLocomotionComponent);
+    REGISTER_COMPONENT_TYPE(XRUIPointerComponent);
+    REGISTER_COMPONENT_TYPE(XRHandModelComponent);
+    REGISTER_COMPONENT_TYPE(XRAvatarComponent);
 
 
 }

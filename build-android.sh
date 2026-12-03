@@ -13,7 +13,7 @@
 # build-android/<abi>/deps), yaml-cpp (built with the engine; the desktop build uses the
 # system's), GLFW's headers (the engine's GLFW calls are answered by its Android shim), and
 # Khronos's OpenXR loader for Android with its headers (build-android/<abi>/deps/openxr: what the
-# OpenXR package's scripts build and link against for Meta Quest, and what the APK ships).
+# engine's XR builds and links against for Meta Quest, and what the APK ships).
 #
 # Options (or the environment variables after them):
 #   --debug         a debug build (default: release)

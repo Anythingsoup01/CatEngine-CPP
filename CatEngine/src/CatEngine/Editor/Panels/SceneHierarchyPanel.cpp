@@ -1,4 +1,5 @@
 #include "cepch.h" // IWYU pragma: keep
+#include "CatEngine/XR/XR.h"
 #include "CatEngine/Editor/ImGui/CEImGui.h"
 #include "SceneHierarchyPanel.h"
 
@@ -759,6 +760,12 @@ void SceneHierarchyPanel::DrawCreateMenuItems(UUID parent) {
 
   if (ImGui::MenuItem("Camera"))
     make("Camera", [](Entity e) { e.AddComponent<CameraComponent>().Primary = false; });
+
+  if (ImGui::BeginMenu("XR")) {
+    if (ImGui::MenuItem("XR Rig"))
+      FinishCreate(XR::CreateRig(*m_Context, parent), parent);
+    ImGui::EndMenu();
+  }
 
   // What installed packages add ("XR/XR Rig": an XR menu with an XR Rig item), placing a prefab.
   // (Read once each time the menu opens.)
