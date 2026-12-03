@@ -15,6 +15,7 @@
 #include "CatEngine/AssetManager/Assets/Fonts/TextLayout.h"
 #include "CatEngine/Editor/PanelManager.h"
 #include "CatEngine/Editor/Panels/ConsolePanel.h"
+#include "CatEngine/Network/Network.h"
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Prefab/Prefab.h"
 #include "CatEngine/Prefab/PrefabManager.h"
@@ -159,7 +160,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
     SelectableComponent,
     EventSystemComponent
     >(destEntityWrapper, srcEntityWrapper, false);
@@ -314,6 +315,7 @@ void Scene::OnRuntimeStart() {
   m_AudioStarted.clear();
   m_AudioPaused = false;
   m_Animators.clear();
+  Network::OnSceneStart(*this); // (before scripts: their OnStart may start a server)
   OnPhysicsStart();
   OnScriptStart();
 }
@@ -322,6 +324,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
   CE_PROFILE_FUNCTION();
   ExecuteSceneCommandQueue();
   m_ScriptLines.clear(); // (last frame's: drawn there, and into its render textures)
+  Network::BeginFrame(*this); // (what arrived: spawns, owners, scripts' messages)
 
   float frameTime = time.deltaTime();
 
@@ -347,6 +350,7 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
     UpdateAnimators(frameTime);
   }
 
+  Network::EndFrame(*this); // (remote objects placed; this tick's transforms sent)
   UpdateTransforms();
   UpdateAudio();
 
@@ -605,6 +609,7 @@ void Scene::ShutdownRuntime() {
     return;
   }
   m_IsRunning = false;
+  Network::OnSceneStop(*this);
   ScriptEngine::GetMutable().OnRuntimeStop();
   StopAllAudio();
 
@@ -629,6 +634,7 @@ void Scene::ShutdownRuntime() {
 void Scene::OnRuntimeStop() {
   CE_PROFILE_FUNCTION();
   m_IsRunning = false;
+  Network::OnSceneStop(*this);
   OnPhysicsStop();
   ScriptEngine::GetMutable().OnRuntimeStop();
   StopAllAudio();
@@ -2563,7 +2569,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
   // Its scripts' field values (the component holds only which scripts: the values are kept by
@@ -2610,7 +2616,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         DropdownComponent,
         InputTextComponent,
         CanvasComponent,
-        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
+        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
         SelectableComponent
         >(cloned, srcEntity, false);
       if (srcEntity.HasComponent<ScriptComponentContainer>())
@@ -2994,7 +3000,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity);
   } else {
@@ -3026,7 +3032,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity, forceUpdate);
   }
@@ -3089,6 +3095,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<AudioSourceComponent>();
   removeIfMissingOnPrefab.template operator()<AudioListenerComponent>();
   removeIfMissingOnPrefab.template operator()<AnimatorComponent>();
+  removeIfMissingOnPrefab.template operator()<NetworkObjectComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
 }
 
@@ -3384,6 +3391,8 @@ template <>
 void Scene::OnComponentAdded<AudioListenerComponent>(Entity entity, AudioListenerComponent &component) { CE_PROFILE_FUNCTION(); }
 template <>
 void Scene::OnComponentAdded<AnimatorComponent>(Entity entity, AnimatorComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<NetworkObjectComponent>(Entity entity, NetworkObjectComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) { CE_PROFILE_FUNCTION(); }

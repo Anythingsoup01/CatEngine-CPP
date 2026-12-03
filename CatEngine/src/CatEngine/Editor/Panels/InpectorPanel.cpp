@@ -1591,6 +1591,7 @@ void InspectorPanel::DrawAddComponentPopup(bool isUI, bool hasWorld2D) {
   component(std::type_identity<AudioSourceComponent>{}, "Audio Source", "Audio");
   component(std::type_identity<AudioListenerComponent>{}, "Audio Listener", "Audio");
   component(std::type_identity<AnimatorComponent>{}, "Animator", "Animation");
+  component(std::type_identity<NetworkObjectComponent>{}, "Network Object", "Network");
   if (!hasWorld2D) {
     component(std::type_identity<CanvasComponent>{}, "Canvas", "UI");
     component(std::type_identity<CanvasGroupComponent>{}, "Canvas Group", "UI");

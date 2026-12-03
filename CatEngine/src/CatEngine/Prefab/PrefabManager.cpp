@@ -77,6 +77,7 @@ using PrefabComponents = ComponentGroup<
     AudioSourceComponent,
     AudioListenerComponent,
     AnimatorComponent,
+    NetworkObjectComponent,
     PanelComponent,
     TextComponent,
     SliderComponent,

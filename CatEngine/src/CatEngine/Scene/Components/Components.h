@@ -26,6 +26,7 @@
 #include "UI/CanvasGroupComponent.h"
 #include "UI/GridLayoutComponent.h"
 #include "Audio/AudioComponents.h"
+#include "Network/NetworkObjectComponent.h"
 #include "Animation/AnimatorComponent.h"
 #include "UI/EventListenerComponent.h"
 #include "UI/PanelComponent.h"
@@ -48,7 +49,7 @@ using AllComponents = ComponentGroup<
     Rigidbody3DComponent, BoxCollider3DComponent, SphereCollider3DComponent, CapsuleCollider3DComponent, MeshCollider3DComponent,
     ScriptComponentContainer, PrefabLinkComponent, RectTransformComponent,
     ButtonVisualComponent, PanelComponent, TextComponent, SliderComponent, DropdownComponent, InputTextComponent, CanvasComponent, CanvasGroupComponent, GridLayoutComponent,
-    EventSystemComponent, SelectableComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent>;
+    EventSystemComponent, SelectableComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent>;
 
 template <typename T> const char *ComponentToString() { return "NULL"; }
 
@@ -90,6 +91,7 @@ template <> const char *ComponentToString<SelectableComponent>();
 template <> const char *ComponentToString<AudioSourceComponent>();
 template <> const char *ComponentToString<AudioListenerComponent>();
 template <> const char *ComponentToString<AnimatorComponent>();
+template <> const char *ComponentToString<NetworkObjectComponent>();
 
 template <> const char *ComponentToString<ScriptComponent>();
 

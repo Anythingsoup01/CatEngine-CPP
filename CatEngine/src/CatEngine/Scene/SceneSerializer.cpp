@@ -318,6 +318,17 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     if (s_ClearEditFlags) a.EditDirty = false;
     out << YAML::EndMap;
   }
+  if (entity.HasComponent<NetworkObjectComponent>()) {
+    auto &n = entity.GetComponent<NetworkObjectComponent>();
+    out << YAML::Key << "NetworkObjectComponent" << YAML::BeginMap;
+    out << YAML::Key << "SyncTransform" << YAML::Value << n.SyncTransform;
+    out << YAML::Key << "SyncScale" << YAML::Value << n.SyncScale;
+    out << YAML::Key << "Authority" << YAML::Value << (n.Authority == NetworkAuthority::Owner ? "Owner" : "Server");
+    out << YAML::Key << "Interpolate" << YAML::Value << n.Interpolate;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << n.PrefabDirty;
+    if (s_ClearEditFlags) n.EditDirty = false;
+    out << YAML::EndMap;
+  }
   if (entity.HasComponent<AudioListenerComponent>()) {
     auto &l = entity.GetComponent<AudioListenerComponent>();
     out << YAML::Key << "AudioListenerComponent" << YAML::BeginMap;
@@ -1168,6 +1179,14 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     a.Controller = node["Controller"].as<AssetHandle>(AssetHandle(0));
     a.Speed = node["Speed"].as<float>(1.0f);
     a.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["NetworkObjectComponent"]) {
+    auto &n = deserializedEntity.GetOrAddComponent<NetworkObjectComponent>();
+    n.SyncTransform = node["SyncTransform"].as<bool>(true);
+    n.SyncScale = node["SyncScale"].as<bool>(false);
+    n.Authority = node["Authority"].as<std::string>("Server") == "Owner" ? NetworkAuthority::Owner : NetworkAuthority::Server;
+    n.Interpolate = node["Interpolate"].as<bool>(true);
+    n.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["AudioListenerComponent"]) {
     auto &l = deserializedEntity.GetOrAddComponent<AudioListenerComponent>();

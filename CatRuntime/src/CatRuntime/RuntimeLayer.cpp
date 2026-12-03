@@ -3,6 +3,7 @@
 #include "CatEngine/AssetManager/AssetManager.h"
 #include "CatEngine/Core/Input.h"
 #include "CatEngine/Core/LoadingScreen.h"
+#include "CatEngine/Network/Network.h"
 #include "CatEngine/Scene/SceneManager.h"
 #include "CatEngine/Scripting/ScriptEngine.h"
 
@@ -11,7 +12,7 @@
 namespace CatEngine {
 
 RuntimeLayer::RuntimeLayer(std::filesystem::path project, const ApplicationCommandLineArgs &args)
-    : Layer("RuntimeLayer"), m_ProjectPath(std::move(project)) {
+    : Layer("RuntimeLayer"), m_ProjectPath(std::move(project)), m_Args(args) {
   for (int i = 1; i + 1 < args.Count; ++i)
     if (std::string(args[i]) == "--scene")
       m_SceneArgument = args[i + 1];
@@ -57,6 +58,8 @@ void RuntimeLayer::OnAttach() {
     return;
   }
   ChangeScene(first);
+  // --server / --connect (once the scene is playing: its objects are what the network keeps).
+  Network::StartFromCommandLine(m_Args.Count, m_Args.Args);
 }
 
 AssetHandle RuntimeLayer::ChooseFirstScene() const {

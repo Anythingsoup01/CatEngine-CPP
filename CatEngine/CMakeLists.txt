@@ -462,6 +462,27 @@ src/CatEngine/Prefab/PrefabManager.cpp
 
 target_precompile_headers(CatEngine PUBLIC src/cepch.h)
 
+# Networking: Valve's GameNetworkingSockets (static, inside the engine), with the system's
+# protobuf and OpenSSL.
+if(NOT ANDROID)
+  include(FetchContent)
+  set(BUILD_STATIC_LIB ON CACHE BOOL "" FORCE)
+  set(BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  set(ENABLE_ICE OFF CACHE BOOL "" FORCE) # (no peer-to-peer: clients talk to servers)
+  FetchContent_Declare(GameNetworkingSockets
+    GIT_REPOSITORY https://github.com/ValveSoftware/GameNetworkingSockets
+    GIT_TAG v1.6.1
+    GIT_SHALLOW ON)
+  FetchContent_MakeAvailable(GameNetworkingSockets)
+  target_sources(CatEngine PRIVATE src/CatEngine/Network/Network.cpp)
+else()
+  # (Not built for Android yet: Offline, and starting a server or connecting says so.)
+  target_sources(CatEngine PRIVATE src/CatEngine/Network/NetworkUnavailable.cpp)
+endif()
+
 # (only for the script core's version: CatScriptCore/Core/Version.h)
 target_include_directories(CatEngine PRIVATE ../CatScriptCore/src)
 
@@ -519,6 +540,7 @@ ffi      # (Capybara's headers call it inline: whoever includes them needs it)
 CatPhysicsAPI # (the physics engines are CatPhysics backends, loaded at run time; Physics.h uses its types)
 )
 target_link_libraries(CatEngine PRIVATE
+GameNetworkingSockets::static
 glfw
 Glad
 nfd

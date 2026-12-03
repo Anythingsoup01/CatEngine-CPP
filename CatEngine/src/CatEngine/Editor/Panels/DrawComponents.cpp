@@ -492,6 +492,7 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"AudioSource", DrawAudioSourceComponent, HasComponentOf<AudioSourceComponent>},
       {"AudioListener", DrawAudioListenerComponent, HasComponentOf<AudioListenerComponent>},
       {"Animator", DrawAnimatorComponent, HasComponentOf<AnimatorComponent>},
+      {"NetworkObject", DrawNetworkObjectComponent, HasComponentOf<NetworkObjectComponent>},
       {"Panel", DrawPanelComponent, HasComponentOf<PanelComponent>},
       {"Text", DrawTextComponent, HasComponentOf<TextComponent>},
       {"Slider", DrawSliderComponent, HasComponentOf<SliderComponent>},
@@ -1040,6 +1041,34 @@ bool DrawAudioListenerComponent(Entity selection) {
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Audio Listener");
+}
+
+bool DrawNetworkObjectComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<NetworkObjectComponent>())
+    return false;
+  auto &component = selection.GetComponent<NetworkObjectComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "NetworkObject", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    edited |= ImGuiDraw::CheckBox("Sync Transform", component.SyncTransform);
+    if (component.SyncTransform) {
+      edited |= ImGuiDraw::CheckBox("Sync Scale", component.SyncScale);
+      int authority = (int)component.Authority;
+      if (DrawEnumCombo("Authority", authority, {"Server", "Owner"})) {
+        component.Authority = (NetworkAuthority)authority;
+        edited = true;
+      }
+      edited |= ImGuiDraw::CheckBox("Interpolate", component.Interpolate);
+    }
+    ImGui::TextDisabled(component.Authority == NetworkAuthority::Owner
+                            ? "The client that owns it moves it; the server passes it on."
+                            : "The server moves it; clients show it.");
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Network Object");
 }
 
 bool DrawAnimatorComponent(Entity selection) {

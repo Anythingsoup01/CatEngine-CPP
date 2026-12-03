@@ -17,7 +17,7 @@ and adds a `cateditor` command and a desktop entry:
 
     curl -fsSL https://raw.githubusercontent.com/Anythingsoup01/CatEngine-CPP/main/install.sh | bash
 
-The system packages it needs (a C++20 compiler, CMake, GLFW, yaml-cpp, libffi, Vulkan, shaderc, OpenGL, GTK 3):
+The system packages it needs (a C++20 compiler, CMake, GLFW, yaml-cpp, libffi, protobuf, OpenSSL, Vulkan, shaderc, OpenGL, GTK 3):
 
     ~/.local/share/CatEngine/source/install.sh deps
 

@@ -8,6 +8,7 @@
 #include "CatEngine/Renderer/Renderer.h"
 
 #include "CatEngine/Scripting/ScriptEngine.h"
+#include "CatEngine/Network/Network.h"
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Core/Input.h"
 #include "CatEngine/Event/KeyEvent.h"
@@ -60,6 +61,7 @@ Application::~Application() {
   // The layers first: they own scenes (a game still running, say) whose teardown uses the
   // renderer, the script engine and physics, so those go after.
   m_LayerStack.Clear();
+  Network::Shutdown();
 
   Renderer::Shutdown();
   AudioEngine::Shutdown();

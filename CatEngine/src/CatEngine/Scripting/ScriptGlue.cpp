@@ -26,6 +26,7 @@
 #include "ScriptEngine.h"
 #include "EditorScripting.h"
 
+#include "CatEngine/Network/Network.h"
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Packages/PackageManager.h"
@@ -1459,6 +1460,71 @@ static void Editor_ConsoleLog(int logLevel, const char *message) {
 
 #pragma endregion
 
+#pragma region Network
+
+static bool Network_StartServer(uint16_t port, uint32_t maxClients) { return Network::StartServer(port, maxClients); }
+static bool Network_Connect(const char *address) { return address && Network::Connect(address); }
+static void Network_Stop() { Network::Stop(); }
+static int32_t Network_GetMode() { return (int32_t)Network::GetMode(); }
+static bool Network_IsConnected() { return Network::IsConnected(); }
+static uint32_t Network_GetLocalClientID() { return Network::GetLocalClientID(); }
+// Up to `capacity` client IDs into `out`; returns how many there are.
+static int32_t Network_GetClients(uint32_t *out, int32_t capacity) {
+  const std::vector<uint32_t> clients = Network::GetClients();
+  for (int32_t i = 0; i < capacity && i < (int32_t)clients.size(); ++i)
+    out[i] = clients[i];
+  return (int32_t)clients.size();
+}
+static void Network_Disconnect(uint32_t client) { Network::Disconnect(client); }
+static void Network_SetTickRate(int32_t rate) { Network::SetTickRate(rate); }
+static int32_t Network_GetTickRate() { return Network::GetTickRate(); }
+// (The event / message handed out stays here until the next call: scripts copy it.)
+static Network::Event s_NetworkEvent;
+static bool Network_PollEvent(int32_t *type, uint32_t *client, const char **reason) {
+  if (!Network::PollEvent(s_NetworkEvent))
+    return false;
+  *type = (int32_t)s_NetworkEvent.Type;
+  *client = s_NetworkEvent.Client;
+  *reason = s_NetworkEvent.Reason.c_str();
+  return true;
+}
+static bool Network_Send(uint32_t to, const char *name, const void *data, uint64_t size, bool reliable) {
+  return name && Network::Send(to, name, data, (size_t)size, reliable);
+}
+static bool Network_SendToAll(const char *name, const void *data, uint64_t size, bool reliable, uint32_t except) {
+  return name && Network::SendToAll(name, data, (size_t)size, reliable, except);
+}
+static Network::Message s_NetworkMessage;
+static bool Network_Receive(uint32_t *sender, const char **name, const void **data, uint64_t *size) {
+  if (!Network::Receive(s_NetworkMessage))
+    return false;
+  *sender = s_NetworkMessage.Sender;
+  *name = s_NetworkMessage.Name.c_str();
+  *data = s_NetworkMessage.Data.data();
+  *size = s_NetworkMessage.Data.size();
+  return true;
+}
+// (The script core's Vector3: three floats, like glm::vec3.)
+static uint64_t Network_Spawn(uint64_t prefab, glm::vec3 *position, glm::vec3 *rotation, uint32_t owner) {
+  return Network::Spawn(prefab, position ? *position : glm::vec3(0.0f), rotation ? *rotation : glm::vec3(0.0f), owner);
+}
+static void Network_SetOwner(uint64_t object, uint32_t owner) { Network::SetOwner(object, owner); }
+static uint32_t Network_GetOwner(uint64_t object) { return Network::GetOwner(object); }
+static bool Network_HasAuthority(uint64_t object) { return Network::HasAuthority(object); }
+static uint64_t Network_GetNetworkID(uint64_t object) { return Network::GetNetworkID(object); }
+static uint64_t Network_FindByNetworkID(uint64_t id) { return Network::FindByNetworkID(id); }
+static void Network_GetStats(float *out) {
+  const Network::Stats stats = Network::GetStats();
+  out[0] = (float)stats.PingMs;
+  out[1] = stats.InBytesPerSecond;
+  out[2] = stats.OutBytesPerSecond;
+  out[3] = stats.Quality;
+  out[4] = (float)stats.Clients;
+  out[5] = (float)stats.Objects;
+}
+
+#pragma endregion
+
 #pragma region Scene
 
 static void Scene_InstantiatePrefab(AssetHandle assetID, UUID *outParent) {
@@ -1626,6 +1692,27 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Application_GetAssetsPath);
   CE_ADD_INTERNAL_CALL(Application_OpenURL);
   CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate);
+  CE_ADD_INTERNAL_CALL(Network_StartServer);
+  CE_ADD_INTERNAL_CALL(Network_Connect);
+  CE_ADD_INTERNAL_CALL(Network_Stop);
+  CE_ADD_INTERNAL_CALL(Network_GetMode);
+  CE_ADD_INTERNAL_CALL(Network_IsConnected);
+  CE_ADD_INTERNAL_CALL(Network_GetLocalClientID);
+  CE_ADD_INTERNAL_CALL(Network_GetClients);
+  CE_ADD_INTERNAL_CALL(Network_Disconnect);
+  CE_ADD_INTERNAL_CALL(Network_SetTickRate);
+  CE_ADD_INTERNAL_CALL(Network_GetTickRate);
+  CE_ADD_INTERNAL_CALL(Network_PollEvent);
+  CE_ADD_INTERNAL_CALL(Network_Send);
+  CE_ADD_INTERNAL_CALL(Network_SendToAll);
+  CE_ADD_INTERNAL_CALL(Network_Receive);
+  CE_ADD_INTERNAL_CALL(Network_Spawn);
+  CE_ADD_INTERNAL_CALL(Network_SetOwner);
+  CE_ADD_INTERNAL_CALL(Network_GetOwner);
+  CE_ADD_INTERNAL_CALL(Network_HasAuthority);
+  CE_ADD_INTERNAL_CALL(Network_GetNetworkID);
+  CE_ADD_INTERNAL_CALL(Network_FindByNetworkID);
+  CE_ADD_INTERNAL_CALL(Network_GetStats);
   CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByName);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByIndex);

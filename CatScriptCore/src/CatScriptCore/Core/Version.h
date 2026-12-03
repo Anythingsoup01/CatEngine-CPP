@@ -19,4 +19,5 @@
 //      Selectable::IsHovered, IsPressed, IsSelected
 //  12: InputText::SetOnScreenKeyboard (presses on it don't end typing)
 //  13: Application::GetAndroidContext (the Java VM and activity: OpenXR's Android loader)
-#define CE_SCRIPT_API_VERSION 13
+//  14: Network (servers, clients, messages, spawning, owners: Core/Network.h)
+#define CE_SCRIPT_API_VERSION 14

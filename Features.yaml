@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 13
+ScriptAPI: 14
 BuildPlatformAPI: 4
 
 BuildPlatforms:
@@ -74,6 +74,11 @@ Features:
   Animation:
     - {Id: Animation.Clips, Description: "Animation clips of any component's values"}
     - {Id: Animation.Animator, Description: "Animators: state machines of clips with transitions and parameters"}
+
+  Network:
+    - {Id: Network.ClientServer, Description: "Multiplayer over UDP (Valve's GameNetworkingSockets, encrypted): one server, many clients; started by scripts or the player's command line (--server [--port N] [--max-clients N], --connect host[:port]); connection events; the editor stops it with Play"}
+    - {Id: Network.Objects, Description: "Network Object component: transforms kept the same on every peer, moved by the server or by the client that owns the object, smoothed on clients; prefab instances the server makes appear on every client (networked children included) and go when destroyed; a client leaving takes its objects with it"}
+    - {Id: Network.Messages, Description: "Scripts send each other named messages, reliable or not (Network::Send, SendToAll, Receive, NetworkWriter / NetworkReader; script API 14)"}
 
   Input:
     - {Id: Input.KeyboardMouse, Description: "Keyboard, mouse, wheel, typed text, cursor shapes, the clipboard"}

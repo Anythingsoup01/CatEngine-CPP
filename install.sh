@@ -68,13 +68,13 @@ fail() { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 # The system packages, by distribution family.
 packages() {
   if command -v pacman >/dev/null; then
-    echo "pacman -S --needed base-devel cmake git pkgconf glfw yaml-cpp libffi vulkan-headers vulkan-icd-loader shaderc mesa gtk3"
+    echo "pacman -S --needed base-devel cmake git pkgconf glfw yaml-cpp libffi protobuf openssl vulkan-headers vulkan-icd-loader shaderc mesa gtk3"
   elif command -v apt-get >/dev/null; then
-    echo "apt-get install -y build-essential cmake git pkg-config libglfw3-dev libyaml-cpp-dev libffi-dev libvulkan-dev libshaderc-dev libgl-dev libgtk-3-dev"
+    echo "apt-get install -y build-essential cmake git pkg-config libglfw3-dev libyaml-cpp-dev libffi-dev libprotobuf-dev protobuf-compiler libssl-dev libvulkan-dev libshaderc-dev libgl-dev libgtk-3-dev"
   elif command -v dnf >/dev/null; then
-    echo "dnf install -y gcc-c++ cmake git pkgconf glfw-devel yaml-cpp-devel libffi-devel vulkan-loader-devel vulkan-headers libshaderc-devel mesa-libGL-devel gtk3-devel"
+    echo "dnf install -y gcc-c++ cmake git pkgconf glfw-devel yaml-cpp-devel libffi-devel protobuf-devel protobuf-compiler openssl-devel vulkan-loader-devel vulkan-headers libshaderc-devel mesa-libGL-devel gtk3-devel"
   elif command -v zypper >/dev/null; then
-    echo "zypper install -y gcc-c++ cmake git pkg-config libglfw-devel yaml-cpp-devel libffi-devel vulkan-devel shaderc-devel Mesa-libGL-devel gtk3-devel"
+    echo "zypper install -y gcc-c++ cmake git pkg-config libglfw-devel yaml-cpp-devel libffi-devel protobuf-devel libopenssl-devel vulkan-devel shaderc-devel Mesa-libGL-devel gtk3-devel"
   fi
 }
 
@@ -100,7 +100,7 @@ check_tools() {
 
 install_deps() {
   local cmd; cmd="$(packages)"
-  [[ -z "$cmd" ]] && fail "I don't know this distribution's package manager: install a C++20 compiler, CMake, git, pkg-config, GLFW, yaml-cpp, libffi, Vulkan (headers and loader), shaderc, OpenGL and GTK 3 yourself."
+  [[ -z "$cmd" ]] && fail "I don't know this distribution's package manager: install a C++20 compiler, CMake, git, pkg-config, GLFW, yaml-cpp, libffi, protobuf, OpenSSL, Vulkan (headers and loader), shaderc, OpenGL and GTK 3 yourself."
   say "Installing the system packages (sudo $cmd)"
   # shellcheck disable=SC2086
   sudo $cmd
