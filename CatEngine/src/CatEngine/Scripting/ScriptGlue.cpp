@@ -33,6 +33,10 @@
 #include "CatEngine/Scene/Components/Components.h"
 
 #include <cxxabi.h>
+#ifdef CE_PLATFORM_ANDROID
+#include "CatEngine/Platform/Android/AndroidApp.h"
+#include <android_native_app_glue.h>
+#endif
 
 namespace CatEngine {
 
@@ -494,6 +498,22 @@ static std::string s_AssetsPath;
 static const char *Application_GetAssetsPath() {
   s_AssetsPath = Project::GetActive() ? std::filesystem::absolute(Project::GetAssetDirectory()).lexically_normal().string() : std::string();
   return s_AssetsPath.c_str();
+}
+// The Java VM and activity, on Android (NativeActivity's).
+static bool Application_GetAndroidContext(void **javaVM, void **activity) {
+#ifdef CE_PLATFORM_ANDROID
+  if (android_app *app = Android::GetApp(); app && app->activity) {
+    if (javaVM)
+      *javaVM = app->activity->vm;
+    if (activity)
+      *activity = app->activity->clazz;
+    return true;
+  }
+#else
+  (void)javaVM;
+  (void)activity;
+#endif
+  return false;
 }
 // A package's setting for the project (null: neither set nor declared by an installed package).
 static std::string s_PackageSetting;
@@ -1602,6 +1622,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Application_GetFrameCount);
   CE_ADD_INTERNAL_CALL(Application_GetProductName);
   CE_ADD_INTERNAL_CALL(Application_GetPackageSetting);
+  CE_ADD_INTERNAL_CALL(Application_GetAndroidContext);
   CE_ADD_INTERNAL_CALL(Application_GetAssetsPath);
   CE_ADD_INTERNAL_CALL(Application_OpenURL);
   CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate);

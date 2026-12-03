@@ -78,6 +78,7 @@ CE_INITIALIZE_INTERNAL_CALL(Application_GetTime);
 CE_INITIALIZE_INTERNAL_CALL(Application_GetFrameCount);
 CE_INITIALIZE_INTERNAL_CALL(Application_GetProductName);
 CE_INITIALIZE_INTERNAL_CALL(Application_GetPackageSetting);
+CE_INITIALIZE_INTERNAL_CALL(Application_GetAndroidContext);
 CE_INITIALIZE_INTERNAL_CALL(Application_GetAssetsPath);
 CE_INITIALIZE_INTERNAL_CALL(DynamicTexture_Create);
 CE_INITIALIZE_INTERNAL_CALL(DynamicTexture_SetPixels);

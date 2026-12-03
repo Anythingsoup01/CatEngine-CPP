@@ -424,14 +424,16 @@ std::vector<ProjectPackageEntry> PackageManager::GetMissing() {
   return missing;
 }
 
-void PackageManager::ApplyScriptBuildFlags() {
+std::vector<std::string> PackageManager::GetScriptLinkFlags() {
   std::vector<std::string> flags;
   for (const auto &p : GetInstalled())
     for (const std::string &lib : p.Manifest.Link)
       if (std::find(flags.begin(), flags.end(), "-l" + lib) == flags.end())
         flags.push_back("-l" + lib);
-  Capybara::Capybara::SetExtraLinkFlags(flags);
+  return flags;
 }
+
+void PackageManager::ApplyScriptBuildFlags() { Capybara::Capybara::SetExtraLinkFlags(GetScriptLinkFlags()); }
 
 // ---- Background work --------------------------------------------------------------------------
 

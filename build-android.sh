@@ -11,7 +11,9 @@
 # $ANDROID_NDK_ROOT, else the newest in <SDK>/ndk ($ANDROID_HOME, $ANDROID_SDK_ROOT, ~/Android/Sdk).
 # What the NDK hasn't it downloads once into build-android/.sources: libffi (built into
 # build-android/<abi>/deps), yaml-cpp (built with the engine; the desktop build uses the
-# system's) and GLFW's headers (the engine's GLFW calls are answered by its Android shim).
+# system's), GLFW's headers (the engine's GLFW calls are answered by its Android shim), and
+# Khronos's OpenXR loader for Android with its headers (build-android/<abi>/deps/openxr: what the
+# OpenXR package's scripts build and link against for Meta Quest, and what the APK ships).
 #
 # Options (or the environment variables after them):
 #   --debug         a debug build (default: release)
@@ -30,6 +32,7 @@ MIN_SDK=29 # Android 10 (CatBuild-Android's minimum)
 FFI_VERSION=3.4.6
 YAML_VERSION=0.8.0
 GLFW_VERSION=3.4
+OPENXR_VERSION=1.1.65
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -68,6 +71,7 @@ case "$(uname -s)" in
 esac
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG"
 command -v cmake >/dev/null || fail "cmake isn't installed"
+command -v unzip >/dev/null || fail "unzip isn't installed (the OpenXR loader comes as an archive)"
 say "NDK: $NDK"
 
 triple() { case "$1" in arm64-v8a) echo aarch64-linux-android ;; x86_64) echo x86_64-linux-android ;; esac; }
@@ -133,12 +137,35 @@ fetch_glfw() {
 }
 fetch_glfw
 
+# ---- The OpenXR loader for Android (Khronos's, from Maven Central) ----
+fetch_openxr() {
+  local src="$ROOT/build-android/.sources/openxr-$OPENXR_VERSION"
+  if [[ ! -f "$src/prefab/modules/headers/include/openxr/openxr.h" ]]; then
+    say "OpenXR loader $OPENXR_VERSION"
+    mkdir -p "$src"
+    local aar="$ROOT/build-android/.sources/openxr_loader_for_android-$OPENXR_VERSION.aar"
+    curl -fsSL -o "$aar" "https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$OPENXR_VERSION/openxr_loader_for_android-$OPENXR_VERSION.aar" ||
+      fail "Couldn't download the OpenXR loader"
+    (cd "$src" && unzip -qo "$aar" 'prefab/modules/headers/include/*' 'prefab/modules/openxr_loader/libs/*') ||
+      fail "Couldn't unpack the OpenXR loader"
+  fi
+  OPENXR_SOURCE="$src"
+}
+fetch_openxr
+install_openxr() {
+  local abi="$1" to="$2"
+  mkdir -p "$to/include" "$to/lib"
+  cp -r "$OPENXR_SOURCE/prefab/modules/headers/include/openxr" "$to/include/"
+  cp "$OPENXR_SOURCE/prefab/modules/openxr_loader/libs/android.$abi/libopenxr_loader.so" "$to/lib/"
+}
+
 # ---- The engine ----
 for abi in "${ABIS[@]}"; do
   out="$ROOT/build-android/$abi"
   [[ $CLEAN -eq 1 ]] && rm -rf "$out"
   mkdir -p "$out"
   build_ffi "$abi" "$out/deps"
+  install_openxr "$abi" "$out/deps/openxr"
   say "CatEngine for Android $abi ($BUILD_TYPE)"
   cmake -S "$ROOT" -B "$out" \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \

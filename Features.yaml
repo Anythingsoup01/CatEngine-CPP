@@ -15,12 +15,12 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 12
+ScriptAPI: 13
 BuildPlatformAPI: 4
 
 BuildPlatforms:
   - {Name: Linux, Repository: https://github.com/Anythingsoup01/CatBuild-Linux, Ref: c992c1d, Description: "Games for Linux (x86_64, aarch64)"}
-  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: 2c57068, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
+  - {Name: Android, Repository: https://github.com/Anythingsoup01/CatBuild-Android, Ref: 57a679d, Description: "Games for Android phones and tablets, and Meta Quest (an APK)"}
 
 Features:
   Rendering:
@@ -100,6 +100,7 @@ Features:
     - {Id: Build.PlatformSwitch, Description: "Switching platform, target or to a new version of the platform fits the project to it (its renderer) and restarts the editor with everything compiled and loaded again"}
     - {Id: Build.ScriptToolchains, Description: "A target can build scripts with its own compiler (build platform API 4): the editor compiles them with it, shows their errors in the Console, and reads their classes into a layouts file the player loads them with"}
     - {Id: Build.Platform.Android.Scripts, Description: "Android games run their scripts: built with the NDK's clang against the engine's Android script core (build-android.sh builds it)"}
+    - {Id: Build.Platform.Android.OpenXR, Description: "Meta Quest builds of projects with the OpenXR package: build-android.sh downloads Khronos's OpenXR loader for Android, scripts build and link against it, and the APK ships it; Application::GetAndroidContext (script API 13) gives the loader the Java VM and activity"}
     - {Id: Build.TargetRequirements, Description: "Build platforms say each target's renderers, whether scripts build for it, and what a device needs (build platform API 3)"}
 
   Hub:

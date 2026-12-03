@@ -10,6 +10,7 @@
 #include "CatEngine/Build/BuildPlatformAPI.h"
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Core/LoadingScreen.h"
+#include "CatEngine/Packages/PackageManager.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Renderer/Renderer2D.h"
 #include "CatEngine/Renderer/Renderer3D.h"
@@ -18,6 +19,8 @@
 #include <Capybara/JIT/JIT.h>
 
 #include <fstream>
+#include <future>
+#include <mutex>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -294,25 +297,58 @@ bool BuildScriptsForTarget(const std::string &platform, const CatBuild::Target &
   Capybara::JitCompiler jit;
   jit.SetToolchain(toolchain);
   jit.SetExternalLibrary(tc.ScriptCore, request.ScriptCoreHeaders);
-  jit.SetExtraIncludeDirectories({request.EngineRoot / "CatPhysics/include"});
+  // (glm too: on the desktop scripts find the system's; the target's compiler has none)
+  jit.SetExtraIncludeDirectories({request.EngineRoot / "CatPhysics/include", request.EngineRoot / "vendor/glm"});
+  // The libraries packages' scripts link (-lopenxr_loader): the target's toolchain says where
+  // its builds of them are (its LinkFlags: -L...), and its platform ships them.
+  jit.SetExtraLinkFlags(PackageManager::GetScriptLinkFlags());
   jit.SetBuildDirectory(dir);
   jit.SetSourcePath(request.AssetDirectory);
-  int errors = 0;
+  // Compiles run on worker threads, which report there: what they say is kept here, and this
+  // thread draws the loading screen and writes the Console (neither may be used from another).
+  struct Reports {
+    std::mutex Mutex;
+    std::string Status;
+    std::vector<Capybara::CompileDiagnostic> Diagnostics;
+  } reports;
   jit.SetDiagnosticCallback([&](const Capybara::CompileDiagnostic &d) {
-    std::string where = d.File.empty() ? std::string() : d.File.filename().string();
-    if (d.Line > 0)
-      where += ":" + std::to_string(d.Line);
-    const std::string text = (where.empty() ? "" : where + ": ") + d.Message;
-    if (d.Level == Capybara::CompileDiagnostic::Severity::Error) {
-      ++errors;
-      CE_API_ERROR("Build ({}): {}", target.DisplayName, text);
-    } else {
-      CE_API_WARN("Build ({}): {}", target.DisplayName, text);
-    }
+    std::scoped_lock lock(reports.Mutex);
+    reports.Diagnostics.push_back(d);
   });
-  jit.SetProgressCallback([&](const std::string &what) { LoadingScreen::Status(what + " for " + target.DisplayName); });
+  jit.SetProgressCallback([&](const std::string &what) {
+    std::scoped_lock lock(reports.Mutex);
+    reports.Status = what;
+  });
+  int errors = 0;
+  auto report = [&] {
+    std::vector<Capybara::CompileDiagnostic> diagnostics;
+    std::string status;
+    {
+      std::scoped_lock lock(reports.Mutex);
+      diagnostics.swap(reports.Diagnostics);
+      status.swap(reports.Status);
+    }
+    for (const Capybara::CompileDiagnostic &d : diagnostics) {
+      std::string where = d.File.empty() ? std::string() : d.File.filename().string();
+      if (d.Line > 0)
+        where += ":" + std::to_string(d.Line);
+      const std::string text = (where.empty() ? "" : where + ": ") + d.Message;
+      if (d.Level == Capybara::CompileDiagnostic::Severity::Error) {
+        ++errors;
+        CE_API_ERROR("Build ({}): {}", target.DisplayName, text);
+      } else {
+        CE_API_WARN("Build ({}): {}", target.DisplayName, text);
+      }
+    }
+    if (!status.empty())
+      LoadingScreen::Status(status + " for " + target.DisplayName);
+  };
 
-  const bool built = jit.CompileOutdated();
+  auto compile = std::async(std::launch::async, [&jit] { return jit.CompileOutdated(); });
+  while (compile.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
+    report();
+  const bool built = compile.get();
+  report();
   if (errors > 0 || jit.GetLastErrorCount() > 0 || !built) {
     error = "the scripts didn't build for " + target.DisplayName +
             (errors > 0 ? " (" + std::to_string(errors) + " errors: see the Console)" : std::string());

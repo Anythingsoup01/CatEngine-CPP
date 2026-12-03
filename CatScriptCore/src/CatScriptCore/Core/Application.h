@@ -44,6 +44,14 @@ public:
     return value ? std::string(value) : fallback;
   }
 
+  // On Android: the app's Java VM (a JavaVM *) and its activity (a jobject), which libraries that
+  // talk to Java need (OpenXR's loader: XrLoaderInitInfoAndroidKHR). False elsewhere, or before
+  // API 13.
+  static bool GetAndroidContext(void *&javaVM, void *&activity) {
+    javaVM = activity = nullptr;
+    return Application_GetAndroidContext && Application_GetAndroidContext(&javaVM, &activity);
+  }
+
   // ---- The screen ----
   // What the game draws into, in pixels (the window; in the editor, the game view).
   static Vector2 GetScreenSize() {

@@ -49,6 +49,7 @@ CE_ADD_INTERNAL_CALL(Application_GetTime, float);
 CE_ADD_INTERNAL_CALL(Application_GetFrameCount, int64_t);
 CE_ADD_INTERNAL_CALL(Application_GetProductName, const char *);
 CE_ADD_INTERNAL_CALL(Application_GetPackageSetting, const char *, const char *, const char *);
+CE_ADD_INTERNAL_CALL(Application_GetAndroidContext, bool, void **, void **);
 CE_ADD_INTERNAL_CALL(Application_GetAssetsPath, const char *);
 CE_ADD_INTERNAL_CALL(Application_OpenURL, void, const char *);
 CE_ADD_INTERNAL_CALL(Application_SetTargetFrameRate, void, int32_t);

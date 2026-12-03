@@ -144,6 +144,8 @@ public:
   static std::vector<std::string> TakeMessages(); // results and errors to show
 
   // Tells the script compiler what installed packages link to. On project open and after changes.
+  // The libraries installed packages' scripts link ("-lopenxr_loader"), as compiler flags.
+  static std::vector<std::string> GetScriptLinkFlags();
   static void ApplyScriptBuildFlags();
   // The installed packages' Create menu entries, with their prefabs' handles (0: not imported).
   struct CreateMenuEntry {
