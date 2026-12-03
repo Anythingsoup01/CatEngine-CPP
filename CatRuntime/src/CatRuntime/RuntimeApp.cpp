@@ -1,5 +1,6 @@
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Core/Entrypoint.h"
+#include "CatEngine/Network/Network.h"
 
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Project/ProjectSerializer.h"
@@ -115,6 +116,11 @@ Application *CreateApplication(const ApplicationCommandLineArgs &args) {
       if (auto renderer = ProjectSerializer::ReadRenderer(project))
         RenderAPI::SetPreferred(*renderer);
   }
+
+  // A dedicated server: --headless, or a server config (whose Headless is true unless it says not).
+  spec.Headless = Network::ParseCommandLine(args.Count, args.Args).Headless;
+  if (spec.Headless)
+    spec.Name += " (server)";
 
   Application *app = new Application(spec);
   app->PushLayer(new RuntimeLayer(project, args));

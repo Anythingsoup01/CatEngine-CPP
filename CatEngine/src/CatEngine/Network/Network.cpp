@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Network.h"
+#include "NetworkTransport.h"
 
 #include "CatEngine/Core/Application.h"
 #include "CatEngine/Physics/Physics.h"
@@ -7,24 +8,20 @@
 #include "CatEngine/Scene/Entity.h"
 #include "CatEngine/Scene/Scene.h"
 
+#include <imgui.h>
+#include <yaml-cpp/yaml.h>
+
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtc/quaternion.hpp>
-
-#include <steam/isteamnetworkingutils.h>
-#include <steam/steamnetworkingsockets.h>
 
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
-
-#ifndef _WIN32
-#include <netdb.h>
-#include <sys/socket.h>
-#endif
 
 namespace CatEngine {
 
@@ -144,23 +141,22 @@ struct SpawnedObject {
 };
 
 struct State {
-  bool Initialized = false;
   Network::Mode Mode = Network::Mode::Offline;
-  ISteamNetworkingSockets *Sockets = nullptr;
+  NetworkTransportFactory Factory; // (empty: the engine's, GameNetworkingSockets)
+  Scope<NetworkTransport> Transport;
   int TickRate = 30;
   double NextTick = 0.0;
   Scene *Context = nullptr; // the scene playing
+  using Connection = NetworkTransport::Connection;
 
   // Server
-  HSteamListenSocket Listen = k_HSteamListenSocket_Invalid;
-  HSteamNetPollGroup Group = k_HSteamNetPollGroup_Invalid;
   uint32_t MaxClients = 64;
   uint32_t NextClientID = 1;
-  std::map<uint32_t, HSteamNetConnection> Clients;            // connected (welcomed)
-  std::unordered_map<HSteamNetConnection, uint32_t> ClientOf; // every accepted connection
-  std::unordered_set<uint64_t> SceneObjects;                  // Network Objects the scene started with
-  std::unordered_set<uint64_t> Known;                         // objects the clients know about
-  std::unordered_map<uint64_t, SpawnedObject> Spawned;        // by root ID
+  std::map<uint32_t, Connection> Clients;            // connected (welcomed)
+  std::unordered_map<Connection, uint32_t> ClientOf; // every accepted connection
+  std::unordered_set<uint64_t> SceneObjects;         // Network Objects the scene started with
+  std::unordered_set<uint64_t> Known;                // objects the clients know about
+  std::unordered_map<uint64_t, SpawnedObject> Spawned; // by root ID
   struct Sent { Pose Value; double Changed = -1e9; };
   std::unordered_map<uint64_t, Sent> LastSent;
   double LastFull = -1e9;
@@ -168,7 +164,7 @@ struct State {
   std::unordered_set<uint64_t> WarnedUnspawnable;
 
   // Client
-  HSteamNetConnection Server = k_HSteamNetConnection_Invalid;
+  Connection Server = NetworkTransport::kNone;
   bool Connected = false; // (welcomed)
   uint32_t LocalID = 0;
   std::unordered_map<uint64_t, uint64_t> LocalOf;  // server's ID -> this client's entity
@@ -180,6 +176,9 @@ struct State {
 
   std::deque<Network::Event> Events;
   std::deque<Network::Message> Messages;
+
+  bool StatsOverlay = false;
+  double NextStatsLog = 0.0;
 };
 
 State s;
@@ -190,12 +189,10 @@ void Queue(Network::Event e) {
   s.Events.push_back(std::move(e));
 }
 
-void SendRaw(HSteamNetConnection conn, const std::vector<uint8_t> &data, bool reliable) {
-  if (conn == k_HSteamNetConnection_Invalid || !s.Sockets)
+void SendRaw(State::Connection conn, const std::vector<uint8_t> &data, bool reliable) {
+  if (conn == NetworkTransport::kNone || !s.Transport)
     return;
-  s.Sockets->SendMessageToConnection(conn, data.data(), (uint32_t)data.size(),
-                                     reliable ? k_nSteamNetworkingSend_Reliable : k_nSteamNetworkingSend_UnreliableNoNagle,
-                                     nullptr);
+  s.Transport->Send(conn, data.data(), data.size(), reliable);
 }
 
 void SendToClients(const std::vector<uint8_t> &data, bool reliable, uint32_t except = 0) {
@@ -204,28 +201,15 @@ void SendToClients(const std::vector<uint8_t> &data, bool reliable, uint32_t exc
       SendRaw(conn, data, reliable);
 }
 
-void DebugOutput(ESteamNetworkingSocketsDebugOutputType type, const char *message) {
-  if (type <= k_ESteamNetworkingSocketsDebugOutputType_Error)
-    CE_CLI_ERROR("Network: {}", message);
-  else if (type == k_ESteamNetworkingSocketsDebugOutputType_Warning)
-    CE_CLI_WARN("Network: {}", message);
-}
-
-bool Init() {
-  if (s.Initialized)
+// The transport, made the first time it's needed (and kept: closing connections linger).
+bool EnsureTransport() {
+  if (s.Transport)
     return true;
-  SteamDatagramErrMsg error;
-  if (!GameNetworkingSockets_Init(nullptr, error)) {
-    CE_CLI_ERROR("Network: couldn't start: {}", error);
-    return false;
-  }
-  SteamNetworkingUtils()->SetDebugOutputFunction(k_ESteamNetworkingSocketsDebugOutputType_Warning, DebugOutput);
-  s.Sockets = SteamNetworkingSockets();
-  s.Initialized = true;
-  return true;
+  s.Transport = s.Factory ? s.Factory() : CreateGameNetworkingSocketsTransport();
+  if (!s.Transport)
+    CE_CLI_ERROR("Network: no transport to run on");
+  return s.Transport != nullptr;
 }
-
-// ---- Objects ----
 
 Entity FindLocal(uint64_t networkID) {
   if (!s.Context)
@@ -681,7 +665,7 @@ void HandleServerMessage(Scene *scene, uint32_t client, const uint8_t *data, siz
   }
 }
 
-void Welcome(uint32_t client, HSteamNetConnection conn) {
+void Welcome(uint32_t client, State::Connection conn) {
   Writer w(Msg::Welcome);
   w.U32(client);
   w.U16((uint16_t)s.TickRate);
@@ -727,145 +711,71 @@ void ServerClientLeft(uint32_t client) {
     s.Context->DeleteEntity(e);
 }
 
-void OnConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t *info) {
-  const auto state = info->m_info.m_eState;
-  const HSteamNetConnection conn = info->m_hConn;
+void HandleEvent(const NetworkTransport::Event &e) {
+  using Type = NetworkTransport::EventType;
   if (s.Mode == Network::Mode::Server) {
-    switch (state) {
-    case k_ESteamNetworkingConnectionState_Connecting: {
+    switch (e.Type) {
+    case Type::Incoming:
       if (s.ClientOf.size() >= s.MaxClients) {
-        s.Sockets->CloseConnection(conn, k_ESteamNetConnectionEnd_App_Min + 1, "The server is full", false);
+        s.Transport->Close(e.Conn, "The server is full", false);
         return;
       }
-      if (s.Sockets->AcceptConnection(conn) != k_EResultOK) {
-        s.Sockets->CloseConnection(conn, 0, nullptr, false);
+      if (!s.Transport->Accept(e.Conn)) {
+        s.Transport->Close(e.Conn, {}, false);
         return;
       }
-      s.Sockets->SetConnectionPollGroup(conn, s.Group);
-      s.ClientOf[conn] = s.NextClientID++;
+      s.ClientOf[e.Conn] = s.NextClientID++;
       break;
-    }
-    case k_ESteamNetworkingConnectionState_Connected: {
-      auto it = s.ClientOf.find(conn);
+    case Type::Connected: {
+      auto it = s.ClientOf.find(e.Conn);
       if (it == s.ClientOf.end())
         return;
-      s.Clients[it->second] = conn;
-      CE_CLI_INFO("Network: client {} connected ({})", it->second, info->m_info.m_szConnectionDescription);
-      Welcome(it->second, conn);
+      s.Clients[it->second] = e.Conn;
+      CE_CLI_INFO("Network: client {} connected ({})", it->second, e.Description);
+      Welcome(it->second, e.Conn);
       Queue({Network::EventType::Connected, it->second, {}});
       break;
     }
-    case k_ESteamNetworkingConnectionState_ClosedByPeer:
-    case k_ESteamNetworkingConnectionState_ProblemDetectedLocally: {
-      auto it = s.ClientOf.find(conn);
-      if (it != s.ClientOf.end()) {
-        const uint32_t client = it->second;
-        const bool welcomed = s.Clients.erase(client) > 0;
-        s.ClientOf.erase(it);
-        if (welcomed) {
-          CE_CLI_INFO("Network: client {} left ({})", client, info->m_info.m_szEndDebug);
-          Queue({Network::EventType::Disconnected, client, info->m_info.m_szEndDebug});
-          ServerClientLeft(client);
-        }
+    case Type::Closed: {
+      auto it = s.ClientOf.find(e.Conn);
+      if (it == s.ClientOf.end())
+        return;
+      const uint32_t client = it->second;
+      const bool welcomed = s.Clients.erase(client) > 0;
+      s.ClientOf.erase(it);
+      if (welcomed) {
+        CE_CLI_INFO("Network: client {} left ({})", client, e.Reason);
+        Queue({Network::EventType::Disconnected, client, e.Reason});
+        ServerClientLeft(client);
       }
-      s.Sockets->CloseConnection(conn, 0, nullptr, false);
       break;
     }
-    default:
-      break;
     }
     return;
   }
-  if (s.Mode == Network::Mode::Client && conn == s.Server) {
-    if (state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-        state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
-      const std::string reason = info->m_info.m_szEndDebug;
-      CE_CLI_WARN("Network: {} the server: {}", s.Connected ? "lost" : "couldn't reach", reason);
-      s.Sockets->CloseConnection(conn, 0, nullptr, false);
-      s.Server = k_HSteamNetConnection_Invalid;
-      s.Connected = false;
-      s.Mode = Network::Mode::Offline;
-      ClearObjects();
-      Queue({Network::EventType::Disconnected, 0, reason});
-    }
+  if (s.Mode == Network::Mode::Client && e.Conn == s.Server && e.Type == Type::Closed) {
+    CE_CLI_WARN("Network: {} the server: {}", s.Connected ? "lost" : "couldn't reach", e.Reason);
+    s.Server = NetworkTransport::kNone;
+    s.Connected = false;
+    s.Mode = Network::Mode::Offline;
+    ClearObjects();
+    Queue({Network::EventType::Disconnected, 0, e.Reason});
+  }
+}
+
+void HandleMessage(State::Connection conn, const uint8_t *data, size_t size) {
+  if (s.Mode == Network::Mode::Server) {
+    auto it = s.ClientOf.find(conn);
+    if (it != s.ClientOf.end() && s.Clients.contains(it->second))
+      HandleServerMessage(s.Context, it->second, data, size);
+  } else if (s.Mode == Network::Mode::Client && conn == s.Server) {
+    HandleClientMessage(s.Context, data, size);
   }
 }
 
 void ReceiveAll() {
-  if (!s.Sockets)
-    return;
-  s.Sockets->RunCallbacks();
-  SteamNetworkingMessage_t *messages[64];
-  for (;;) {
-    int count = 0;
-    if (s.Mode == Network::Mode::Server && s.Group != k_HSteamNetPollGroup_Invalid)
-      count = s.Sockets->ReceiveMessagesOnPollGroup(s.Group, messages, 64);
-    else if (s.Mode == Network::Mode::Client && s.Server != k_HSteamNetConnection_Invalid)
-      count = s.Sockets->ReceiveMessagesOnConnection(s.Server, messages, 64);
-    if (count <= 0)
-      break;
-    for (int i = 0; i < count; ++i) {
-      SteamNetworkingMessage_t *m = messages[i];
-      if (s.Mode == Network::Mode::Server) {
-        auto it = s.ClientOf.find(m->m_conn);
-        if (it != s.ClientOf.end() && s.Clients.contains(it->second))
-          HandleServerMessage(s.Context, it->second, (const uint8_t *)m->m_pData, m->m_cbSize);
-      } else if (s.Mode == Network::Mode::Client) {
-        HandleClientMessage(s.Context, (const uint8_t *)m->m_pData, m->m_cbSize);
-      }
-      m->Release();
-    }
-    if (count < 64)
-      break;
-  }
-}
-
-bool ParseAddress(const std::string &text, SteamNetworkingIPAddr &out) {
-  out.Clear();
-  if (out.ParseString(text.c_str())) {
-    if (out.m_port == 0)
-      out.m_port = Network::kDefaultPort;
-    return true;
-  }
-  // A host name, maybe with a port.
-  std::string host = text, port = std::to_string(Network::kDefaultPort);
-  if (const size_t colon = text.rfind(':'); colon != std::string::npos && text.find(':') == colon) {
-    host = text.substr(0, colon);
-    port = text.substr(colon + 1);
-  }
-  if (out.ParseString(host.c_str())) { // (an address with the default port)
-    out.m_port = (uint16_t)std::stoi(port);
-    return true;
-  }
-#ifndef _WIN32
-  addrinfo hints{}, *found = nullptr;
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_DGRAM;
-  if (getaddrinfo(host.c_str(), port.c_str(), &hints, &found) != 0 || !found)
-    return false;
-  bool ok = false;
-  for (addrinfo *a = found; a && !ok; a = a->ai_next) {
-    if (a->ai_family == AF_INET) {
-      const auto *in = (const sockaddr_in *)a->ai_addr;
-      out.SetIPv4(ntohl(in->sin_addr.s_addr), ntohs(in->sin_port));
-      ok = true;
-    } else if (a->ai_family == AF_INET6) {
-      const auto *in6 = (const sockaddr_in6 *)a->ai_addr;
-      out.SetIPv6(in6->sin6_addr.s6_addr, ntohs(in6->sin6_port));
-      ok = true;
-    }
-  }
-  freeaddrinfo(found);
-  return ok;
-#else
-  return false;
-#endif
-}
-
-SteamNetworkingConfigValue_t StatusCallbackOption() {
-  SteamNetworkingConfigValue_t option;
-  option.SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged, (void *)OnConnectionStatusChanged);
-  return option;
+  if (s.Transport)
+    s.Transport->Poll(HandleEvent, HandleMessage);
 }
 
 } // namespace
@@ -877,30 +787,27 @@ bool Network::StartServer(uint16_t port, uint32_t maxClients) {
     CE_CLI_WARN("Network: already {}: stop it first", s.Mode == Mode::Server ? "a server" : "a client");
     return false;
   }
-  if (!Init())
+  if (!EnsureTransport())
     return false;
-  SteamNetworkingIPAddr address;
-  address.Clear();
-  address.m_port = port;
-  const SteamNetworkingConfigValue_t option = StatusCallbackOption();
-  s.Mode = Mode::Server; // (before: callbacks can come at once)
-  s.Listen = s.Sockets->CreateListenSocketIP(address, 1, &option);
-  if (s.Listen == k_HSteamListenSocket_Invalid) {
+  s.Mode = Mode::Server;
+  if (!s.Transport->Listen(port)) {
     CE_CLI_ERROR("Network: couldn't listen on port {} (in use?)", port);
     s.Mode = Mode::Offline;
     return false;
   }
-  s.Group = s.Sockets->CreatePollGroup();
   s.MaxClients = std::max(1u, maxClients);
   s.NextClientID = 1;
   s.FullNext = true;
-  // What's in the scene now is everyone's already.
   s.Known.clear();
-  if (s.Context)
-    for (auto handle : s.Context->GetAllComponentsWith<NetworkObjectComponent>())
-      s.SceneObjects.insert((uint64_t)Entity{handle, s.Context}.GetUUID());
-  CE_CLI_INFO("Network: server listening on port {} (up to {} clients)", port, s.MaxClients);
+  CE_CLI_INFO("Network: server listening on port {} (up to {} clients, {} ticks a second, {})", port, s.MaxClients,
+              s.TickRate, s.Transport->GetName());
   return true;
+}
+
+bool Network::StartServer(const ServerConfig &config) {
+  if (s.Mode == Mode::Offline)
+    SetTickRate(config.TickRate);
+  return StartServer(config.Port, config.MaxClients);
 }
 
 bool Network::Connect(const std::string &address) {
@@ -908,65 +815,60 @@ bool Network::Connect(const std::string &address) {
     CE_CLI_WARN("Network: already {}: stop it first", s.Mode == Mode::Server ? "a server" : "a client");
     return false;
   }
-  if (!Init())
+  if (!EnsureTransport())
     return false;
-  SteamNetworkingIPAddr server;
-  if (!ParseAddress(address, server)) {
-    CE_CLI_ERROR("Network: can't find '{}'", address);
-    return false;
-  }
-  const SteamNetworkingConfigValue_t option = StatusCallbackOption();
   s.Mode = Mode::Client;
   s.Connected = false;
   s.LocalID = 0;
   s.HaveClock = false;
-  s.Server = s.Sockets->ConnectByIPAddress(server, 1, &option);
-  if (s.Server == k_HSteamNetConnection_Invalid) {
-    CE_CLI_ERROR("Network: couldn't connect to {}", address);
+  s.Server = s.Transport->Connect(address, kDefaultPort);
+  if (s.Server == NetworkTransport::kNone) {
+    CE_CLI_ERROR("Network: can't reach '{}' (unknown address?)", address);
     s.Mode = Mode::Offline;
     return false;
   }
-  char text[SteamNetworkingIPAddr::k_cchMaxString];
-  server.ToString(text, sizeof(text), true);
-  CE_CLI_INFO("Network: connecting to {}", text);
+  CE_CLI_INFO("Network: connecting to {}", address);
   return true;
 }
 
 void Network::Stop() {
-  if (s.Mode == Mode::Offline || !s.Sockets)
+  if (s.Mode == Mode::Offline || !s.Transport)
     return;
   if (s.Mode == Mode::Server) {
     for (auto &[conn, client] : s.ClientOf)
-      s.Sockets->CloseConnection(conn, 0, "The server stopped", true);
-    s.Sockets->CloseListenSocket(s.Listen);
-    s.Sockets->DestroyPollGroup(s.Group);
-    s.Listen = k_HSteamListenSocket_Invalid;
-    s.Group = k_HSteamNetPollGroup_Invalid;
+      s.Transport->Close(conn, "The server stopped", true);
+    s.Transport->StopListening();
     s.Clients.clear();
     s.ClientOf.clear();
     CE_CLI_INFO("Network: server stopped");
   } else {
-    s.Sockets->CloseConnection(s.Server, 0, "Left", true);
-    s.Server = k_HSteamNetConnection_Invalid;
+    s.Transport->Close(s.Server, "Left", true);
+    s.Server = NetworkTransport::kNone;
     s.Connected = false;
     s.LocalID = 0;
     CE_CLI_INFO("Network: disconnected");
   }
   s.Mode = Mode::Offline;
   ClearObjects();
-  s.SceneObjects.clear();
   s.Events.clear();
   s.Messages.clear();
 }
 
 void Network::Shutdown() {
   Stop();
-  if (s.Initialized) {
-    GameNetworkingSockets_Kill();
-    s.Initialized = false;
-    s.Sockets = nullptr;
-  }
+  s.Transport.reset();
 }
+
+void Network::SetTransportFactory(NetworkTransportFactory factory) {
+  if (s.Mode != Mode::Offline) {
+    CE_CLI_WARN("Network: stop it before changing its transport");
+    return;
+  }
+  s.Factory = std::move(factory);
+  s.Transport.reset(); // (the next start makes the new one)
+}
+
+const char *Network::GetTransportName() { return s.Transport ? s.Transport->GetName() : ""; }
 
 Network::Mode Network::GetMode() { return s.Mode; }
 bool Network::IsConnected() { return s.Mode == Mode::Server || (s.Mode == Mode::Client && s.Connected); }
@@ -985,10 +887,10 @@ void Network::Disconnect(uint32_t client) {
   auto it = s.Clients.find(client);
   if (it == s.Clients.end())
     return;
-  const HSteamNetConnection conn = it->second;
+  const State::Connection conn = it->second;
   s.Clients.erase(it);
   s.ClientOf.erase(conn);
-  s.Sockets->CloseConnection(conn, 0, "Disconnected by the server", true);
+  s.Transport->Close(conn, "Disconnected by the server", true);
   Queue({EventType::Disconnected, client, "Disconnected by the server"});
   ServerClientLeft(client);
 }
@@ -1124,7 +1026,6 @@ UUID Network::FindByNetworkID(UUID networkID) {
   Entity e = FindLocal(networkID);
   return e ? e.GetUUID() : UUID(0);
 }
-
 Network::Stats Network::GetStats() {
   Stats stats;
   if (s.Context)
@@ -1132,28 +1033,104 @@ Network::Stats Network::GetStats() {
       (void)handle;
       ++stats.Objects;
     }
-  if (!s.Sockets)
+  if (!s.Transport)
     return stats;
-  std::vector<HSteamNetConnection> conns;
-  if (s.Mode == Mode::Client && s.Server != k_HSteamNetConnection_Invalid)
+  std::vector<State::Connection> conns;
+  if (s.Mode == Mode::Client && s.Server != NetworkTransport::kNone)
     conns.push_back(s.Server);
   for (auto &[id, conn] : s.Clients)
     conns.push_back(conn);
   stats.Clients = (uint32_t)s.Clients.size();
   int pings = 0;
-  for (HSteamNetConnection conn : conns) {
-    SteamNetConnectionRealTimeStatus_t status;
-    if (s.Sockets->GetConnectionRealTimeStatus(conn, &status, 0, nullptr) != k_EResultOK)
-      continue;
-    pings += status.m_nPing;
-    stats.InBytesPerSecond += status.m_flInBytesPerSec;
-    stats.OutBytesPerSecond += status.m_flOutBytesPerSec;
-    if (status.m_flConnectionQualityLocal >= 0.0f)
-      stats.Quality = std::min(stats.Quality, status.m_flConnectionQualityLocal);
+  for (State::Connection conn : conns) {
+    const NetworkTransport::ConnectionStats c = s.Transport->GetStats(conn);
+    pings += c.PingMs;
+    stats.InBytesPerSecond += c.InBytesPerSecond;
+    stats.OutBytesPerSecond += c.OutBytesPerSecond;
+    if (c.Quality >= 0.0f)
+      stats.Quality = std::min(stats.Quality, c.Quality);
   }
   if (!conns.empty())
     stats.PingMs = pings / (int)conns.size();
   return stats;
+}
+
+Network::Stats Network::GetClientStats(uint32_t client) {
+  Stats stats;
+  auto it = s.Clients.find(client);
+  if (it == s.Clients.end() || !s.Transport)
+    return stats;
+  const NetworkTransport::ConnectionStats c = s.Transport->GetStats(it->second);
+  stats.PingMs = c.PingMs;
+  stats.InBytesPerSecond = c.InBytesPerSecond;
+  stats.OutBytesPerSecond = c.OutBytesPerSecond;
+  stats.Quality = c.Quality >= 0.0f ? c.Quality : 1.0f;
+  stats.Clients = 1;
+  return stats;
+}
+
+void Network::SetStatsOverlay(bool visible) { s.StatsOverlay = visible; }
+bool Network::IsStatsOverlayVisible() { return s.StatsOverlay; }
+
+static std::string Rate(float bytesPerSecond) {
+  char text[32];
+  if (bytesPerSecond >= 1024.0f * 1024.0f)
+    std::snprintf(text, sizeof(text), "%.2f MB/s", bytesPerSecond / (1024.0f * 1024.0f));
+  else
+    std::snprintf(text, sizeof(text), "%.1f KB/s", bytesPerSecond / 1024.0f);
+  return text;
+}
+
+static const char *ModeText() {
+  switch (s.Mode) {
+  case Network::Mode::Server: return "Server";
+  case Network::Mode::Client: return s.Connected ? "Client" : "Client (connecting)";
+  default: return "Offline";
+  }
+}
+
+void Network::DrawStatsOverlay() {
+  if (!s.StatsOverlay || !ImGui::GetCurrentContext())
+    return;
+  const Stats stats = GetStats();
+  ImGuiViewport *viewport = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + 10.0f, viewport->WorkPos.y + 10.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowBgAlpha(0.6f);
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
+  if (ImGui::Begin("##NetworkStats", nullptr, flags)) {
+    ImGui::Text("Network: %s", ModeText());
+    if (s.Mode == Mode::Client && s.Connected)
+      ImGui::Text("Client %u", s.LocalID);
+    if (s.Mode != Mode::Offline) {
+      ImGui::Text("Ping: %d ms", stats.PingMs);
+      ImGui::Text("In: %s   Out: %s", Rate(stats.InBytesPerSecond).c_str(), Rate(stats.OutBytesPerSecond).c_str());
+      ImGui::Text("Packet loss: %.1f%%", (1.0f - stats.Quality) * 100.0f);
+      ImGui::Text("Tick rate: %d/s   Objects: %u", s.TickRate, stats.Objects);
+    }
+    if (s.Mode == Mode::Server) {
+      ImGui::Text("Clients: %u / %u", stats.Clients, s.MaxClients);
+      for (auto &[id, conn] : s.Clients) {
+        const Stats c = GetClientStats(id);
+        ImGui::Text("  %u: %d ms, %.1f%% loss, out %s", id, c.PingMs, (1.0f - c.Quality) * 100.0f, Rate(c.OutBytesPerSecond).c_str());
+      }
+    }
+  }
+  ImGui::End();
+}
+
+// (No window to draw on: the same in the log, every few seconds.)
+static void LogStatsIfHeadless() {
+  if (!s.StatsOverlay || s.Mode == Network::Mode::Offline || Application::Get().HasWindow())
+    return;
+  const double now = Now();
+  if (now < s.NextStatsLog)
+    return;
+  s.NextStatsLog = now + 5.0;
+  const Network::Stats stats = Network::GetStats();
+  CE_CLI_INFO("Network: {} | ping {} ms | in {} out {} | loss {:.1f}% | {} clients | {} objects", ModeText(), stats.PingMs,
+              Rate(stats.InBytesPerSecond), Rate(stats.OutBytesPerSecond), (1.0f - stats.Quality) * 100.0f, stats.Clients,
+              stats.Objects);
 }
 
 // ---- The engine's ----
@@ -1191,6 +1168,7 @@ void Network::BeginFrame(Scene &scene) {
 void Network::EndFrame(Scene &scene) {
   if (s.Mode == Mode::Offline)
     return;
+  LogStatsIfHeadless();
   if (s.Mode == Mode::Client)
     ClientPlaceRemote(scene);
   const double now = Now();
@@ -1206,26 +1184,93 @@ void Network::EndFrame(Scene &scene) {
   }
 }
 
-void Network::StartFromCommandLine(int argc, char **argv) {
-  std::string connect;
-  bool server = false;
-  int port = kDefaultPort, maxClients = 64;
+bool Network::LoadServerConfig(const std::filesystem::path &path, ServerConfig &out) {
+  try {
+    const YAML::Node root = YAML::LoadFile(path.string());
+    out.Port = (uint16_t)root["Port"].as<int>(out.Port);
+    out.MaxClients = (uint32_t)std::max(1, root["MaxClients"].as<int>((int)out.MaxClients));
+    out.TickRate = std::clamp(root["TickRate"].as<int>(out.TickRate), 1, 120);
+    out.Scene = root["Scene"].as<std::string>(out.Scene);
+    out.Headless = root["Headless"].as<bool>(out.Headless);
+    return true;
+  } catch (const std::exception &e) {
+    CE_CLI_ERROR("Network: couldn't read the server config {}: {}", path.string(), e.what());
+    return false;
+  }
+}
+
+bool Network::SaveServerConfig(const std::filesystem::path &path, const ServerConfig &config) {
+  YAML::Emitter out;
+  out << YAML::BeginMap;
+  out << YAML::Key << "Port" << YAML::Value << (int)config.Port;
+  out << YAML::Key << "MaxClients" << YAML::Value << config.MaxClients;
+  out << YAML::Key << "TickRate" << YAML::Value << config.TickRate;
+  out << YAML::Key << "Scene" << YAML::Value << config.Scene;
+  out << YAML::Key << "Headless" << YAML::Value << config.Headless;
+  out << YAML::EndMap;
+  std::ofstream file(path);
+  file << "# A CatEngine dedicated server: CatRuntime --server-config " << path.filename().string() << "\n"
+       << "# Port: the UDP port clients connect to. Scene: the scene it plays (empty: the start scene).\n"
+       << "# Headless: no window (a dedicated server).\n"
+       << out.c_str() << "\n";
+  return (bool)file;
+}
+
+Network::LaunchRequest Network::ParseCommandLine(int argc, char **argv) {
+  LaunchRequest request;
+  bool portGiven = false, maxGiven = false, tickGiven = false;
+  ServerConfig overrides;
   for (int i = 1; i < argc; ++i) {
     const std::string_view arg = argv[i];
     const bool hasValue = i + 1 < argc;
-    if (arg == "--server")
-      server = true;
-    else if (arg == "--port" && hasValue)
-      port = std::atoi(argv[++i]);
-    else if (arg == "--max-clients" && hasValue)
-      maxClients = std::atoi(argv[++i]);
-    else if (arg == "--connect" && hasValue)
-      connect = argv[++i];
+    if (arg == "--server") {
+      request.Server = true;
+    } else if (arg == "--server-config" && hasValue) {
+      request.Server = true;
+      request.ConfigPath = argv[++i];
+    } else if (arg == "--port" && hasValue) {
+      overrides.Port = (uint16_t)std::atoi(argv[++i]);
+      portGiven = true;
+    } else if (arg == "--max-clients" && hasValue) {
+      overrides.MaxClients = (uint32_t)std::max(1, std::atoi(argv[++i]));
+      maxGiven = true;
+    } else if (arg == "--tick-rate" && hasValue) {
+      overrides.TickRate = std::clamp(std::atoi(argv[++i]), 1, 120);
+      tickGiven = true;
+    } else if (arg == "--connect" && hasValue) {
+      request.Connect = argv[++i];
+    } else if (arg == "--net-stats") {
+      request.StatsOverlay = true;
+    } else if (arg == "--headless") {
+      request.Headless = true;
+    }
   }
-  if (server)
-    StartServer((uint16_t)port, (uint32_t)std::max(1, maxClients));
-  else if (!connect.empty())
-    Connect(connect);
+  if (!request.ConfigPath.empty()) {
+    request.ConfigLoaded = LoadServerConfig(request.ConfigPath, request.Config);
+    request.Headless |= request.ConfigLoaded && request.Config.Headless;
+  }
+  // The command line wins over the file.
+  if (portGiven)
+    request.Config.Port = overrides.Port;
+  if (maxGiven)
+    request.Config.MaxClients = overrides.MaxClients;
+  if (tickGiven)
+    request.Config.TickRate = overrides.TickRate;
+  return request;
 }
+
+void Network::Start(const LaunchRequest &request) {
+  if (request.StatsOverlay)
+    SetStatsOverlay(true);
+  if (request.Server) {
+    if (!request.ConfigPath.empty() && !request.ConfigLoaded)
+      return; // (said why)
+    StartServer(request.Config);
+  } else if (!request.Connect.empty()) {
+    Connect(request.Connect);
+  }
+}
+
+void Network::StartFromCommandLine(int argc, char **argv) { Start(ParseCommandLine(argc, argv)); }
 
 } // namespace CatEngine

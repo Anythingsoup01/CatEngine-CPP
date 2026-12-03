@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "GraphicsContext.h"
 
 #include "RenderAPI.h"
@@ -16,7 +17,8 @@ namespace CatEngine
         {
             case RenderAPI::API::OpenGL:  return CreateScope<OpenGLGraphicsContext>();
             case RenderAPI::API::Vulkan:  return CreateScope<VulkanContext>();
-            default: CE_API_ASSERT(false, "CatEngine Headless not supported!"); return nullptr;
+            default: // (no screen: RenderAPI::API::None)
+    return CreateScope<NullGraphicsContext>();
         }
     }
 }

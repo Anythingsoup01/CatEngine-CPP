@@ -20,4 +20,6 @@
 //  12: InputText::SetOnScreenKeyboard (presses on it don't end typing)
 //  13: Application::GetAndroidContext (the Java VM and activity: OpenXR's Android loader)
 //  14: Network (servers, clients, messages, spawning, owners: Core/Network.h)
-#define CE_SCRIPT_API_VERSION 14
+//  15: Network stats overlay, GetClientStats, RunsServerCode / RunsClientCode;
+//      Application::IsHeadless (dedicated servers)
+#define CE_SCRIPT_API_VERSION 15

@@ -477,7 +477,7 @@ if(NOT ANDROID)
     GIT_TAG v1.6.1
     GIT_SHALLOW ON)
   FetchContent_MakeAvailable(GameNetworkingSockets)
-  target_sources(CatEngine PRIVATE src/CatEngine/Network/Network.cpp)
+  target_sources(CatEngine PRIVATE src/CatEngine/Network/Network.cpp src/CatEngine/Network/GameNetworkingSocketsTransport.cpp)
 else()
   # (Not built for Android yet: Offline, and starting a server or connecting says so.)
   target_sources(CatEngine PRIVATE src/CatEngine/Network/NetworkUnavailable.cpp)

@@ -461,6 +461,7 @@ static void Animator_SetController(UUID id, uint64_t controller) {
 
 static void Application_Quit() { Application::Get().RequestQuit(); }
 static bool Application_IsEditor() { return Application::Get().IsEditor(); }
+static bool Application_IsHeadless() { return Application::Get().IsHeadless(); }
 static bool Application_IsPlaying() {
   Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
   return scene && scene->IsRunning();
@@ -1513,8 +1514,7 @@ static uint32_t Network_GetOwner(uint64_t object) { return Network::GetOwner(obj
 static bool Network_HasAuthority(uint64_t object) { return Network::HasAuthority(object); }
 static uint64_t Network_GetNetworkID(uint64_t object) { return Network::GetNetworkID(object); }
 static uint64_t Network_FindByNetworkID(uint64_t id) { return Network::FindByNetworkID(id); }
-static void Network_GetStats(float *out) {
-  const Network::Stats stats = Network::GetStats();
+static void WriteNetworkStats(const Network::Stats &stats, float *out) {
   out[0] = (float)stats.PingMs;
   out[1] = stats.InBytesPerSecond;
   out[2] = stats.OutBytesPerSecond;
@@ -1522,6 +1522,10 @@ static void Network_GetStats(float *out) {
   out[4] = (float)stats.Clients;
   out[5] = (float)stats.Objects;
 }
+static void Network_GetStats(float *out) { WriteNetworkStats(Network::GetStats(), out); }
+static void Network_GetClientStats(uint32_t client, float *out) { WriteNetworkStats(Network::GetClientStats(client), out); }
+static void Network_SetStatsOverlay(bool visible) { Network::SetStatsOverlay(visible); }
+static bool Network_IsStatsOverlayVisible() { return Network::IsStatsOverlayVisible(); }
 
 #pragma endregion
 
@@ -1680,6 +1684,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Application_Quit);
   CE_ADD_INTERNAL_CALL(Application_IsEditor);
   CE_ADD_INTERNAL_CALL(Application_IsPlaying);
+  CE_ADD_INTERNAL_CALL(Application_IsHeadless);
   CE_ADD_INTERNAL_CALL(Application_GetScreenSize);
   CE_ADD_INTERNAL_CALL(Application_SetFullscreen);
   CE_ADD_INTERNAL_CALL(Application_IsFullscreen);
@@ -1713,6 +1718,9 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Network_GetNetworkID);
   CE_ADD_INTERNAL_CALL(Network_FindByNetworkID);
   CE_ADD_INTERNAL_CALL(Network_GetStats);
+  CE_ADD_INTERNAL_CALL(Network_GetClientStats);
+  CE_ADD_INTERNAL_CALL(Network_SetStatsOverlay);
+  CE_ADD_INTERNAL_CALL(Network_IsStatsOverlayVisible);
   CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByName);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByIndex);

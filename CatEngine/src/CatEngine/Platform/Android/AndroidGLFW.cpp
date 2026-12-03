@@ -328,6 +328,8 @@ double glfwGetTime() {
   return (double)(now.tv_sec - s.Start.tv_sec) + (double)(now.tv_nsec - s.Start.tv_nsec) * 1e-9;
 }
 
+void glfwInitHint(int, int) {} // (one platform here: Android's)
+
 // ---- Window ----
 
 void glfwDefaultWindowHints() { s.ClientApi = GLFW_OPENGL_API; }

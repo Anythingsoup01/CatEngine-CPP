@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "VertexArray.h"
 
 #include "RenderAPI.h"
@@ -15,9 +16,8 @@ Ref<VertexArray> VertexArray::Create() {
     return CreateRef<OpenGLVertexArray>();
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanVertexArray>();
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless is unsupported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullVertexArray>();
   }
 }
 } // namespace CatEngine

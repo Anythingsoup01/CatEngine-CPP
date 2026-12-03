@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "Texture.h"
 
 #include "RenderAPI.h"
@@ -20,9 +21,8 @@ Ref<Texture2D> Texture2D::Create(const TextureSpecification &specification,
     return CreateRef<OpenGLTexture2D>(specification, data);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanTexture2D>(specification, data);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullTexture2D>(specification, data);
   }
 }
 

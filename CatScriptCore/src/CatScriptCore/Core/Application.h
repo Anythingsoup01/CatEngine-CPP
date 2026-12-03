@@ -26,6 +26,9 @@ public:
 
   static bool IsEditor() { return Application_IsEditor && Application_IsEditor(); }
   static bool IsPlaying() { return Application_IsPlaying && Application_IsPlaying(); }
+  // No window, screen or UI: a dedicated server (CatRuntime --headless or --server-config).
+  // Skip what only a player sees there (UI, effects, sound). (API 15)
+  static bool IsHeadless() { return Application_IsHeadless && Application_IsHeadless(); }
   static std::string GetProductName() {
     const char *name = Application_GetProductName ? Application_GetProductName() : nullptr;
     return name ? std::string(name) : std::string();

@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "Shader.h"
 
 #include "RenderAPI.h"
@@ -79,9 +80,8 @@ Ref<Shader> Shader::Create(const std::string &name,
     return CreateRef<OpenGLShader>(name, vertShaderPath, fragShaderPath);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanShader>(name, vertShaderPath, fragShaderPath);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullShader>(name);
   }
 }
 
@@ -93,9 +93,8 @@ Ref<Shader> Shader::CreateFromSource(const std::string &name, const std::string 
     return CreateRef<OpenGLShader>(name, vertexSource, fragmentSource, OpenGLShader::FromSource{});
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanShader>(name, vertexSource, fragmentSource, VulkanShader::FromSource{});
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullShader>(name);
   }
 }
 

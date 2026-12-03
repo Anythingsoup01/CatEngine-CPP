@@ -2,6 +2,8 @@
 
 #include "RenderAPI.h"
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
+
 #include "CatEngine/Platform/OpenGL/OpenGLRenderAPI.h"
 #include "CatEngine/Platform/Vulkan/VulkanContext.h"
 #include "CatEngine/Platform/Vulkan/VulkanRenderAPI.h"
@@ -14,9 +16,8 @@ Scope<RenderAPI> RenderAPI::Create() {
     return CreateScope<OpenGLRenderAPI>();
   case API::Vulkan:
     return CreateScope<VulkanRenderAPI>();
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless is unsupported!");
-    return nullptr;
+  default: // (no screen: a dedicated server)
+    return CreateScope<NullRenderAPI>();
   }
 }
 const char *RenderAPI::GetName(API api) {

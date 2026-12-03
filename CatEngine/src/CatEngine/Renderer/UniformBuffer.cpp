@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "UniformBuffer.h"
 
 #include "RenderAPI.h"
@@ -16,9 +17,8 @@ Ref<UniformBuffer> UniformBuffer::Create(uint32_t size, uint32_t binding) {
     return CreateRef<OpenGLUniformBuffer>(size, binding);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanUniformBuffer>(size, binding);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless is not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullUniformBuffer>();
   }
 }
 } // namespace CatEngine

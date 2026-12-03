@@ -2,10 +2,12 @@
 
 #include "CatEngine/AssetManager/Asset.h"
 #include "CatEngine/Core/UUID.h"
+#include "CatEngine/Network/NetworkTransport.h"
 
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -27,8 +29,17 @@ class Scene;
 //     or any instantiate of a prefab whose root is a Network Object), and go when destroyed.
 //   - Messages: named bytes, from scripts, reliable or not (Network::Send...; Network::Receive).
 //
-// Started by scripts, or by the player's command line: CatRuntime --server [--port 27015]
-// [--max-clients 64], CatRuntime --connect host[:port]. The editor stops it when Play stops.
+// Started by scripts, or by the player's command line. The editor stops it when Play stops.
+//
+//   CatRuntime Game.catproj --server [--port 27015] [--max-clients 64] [--tick-rate 30]
+//   CatRuntime Game.catproj --server-config server.yaml     (a dedicated server: ServerConfig)
+//   CatRuntime Game.catproj --connect host[:port]
+//   (any of them) --net-stats: the stats overlay (DrawStatsOverlay)
+//   (any of them) --headless: no window (a server config's Headless, true unless it says not)
+//
+// Servers are self-hosted: run one on your own machine or host and clients connect to its address.
+// What carries the bytes is a NetworkTransport (GameNetworkingSockets unless SetTransportFactory
+// says otherwise).
 // ---------------------------------------------------------------------------------------------
 class Network {
 public:
@@ -36,12 +47,28 @@ public:
   static constexpr uint16_t kDefaultPort = 27015;
   static constexpr uint32_t kServer = 0; // the server's client ID (a message's sender, an owner)
 
+  // A dedicated server's settings, kept in a YAML file (Port, MaxClients, TickRate, Scene).
+  struct ServerConfig {
+    uint16_t Port = kDefaultPort;
+    uint32_t MaxClients = 64;
+    int TickRate = 30;
+    std::string Scene; // the scene it plays (a name in the project); empty: the start scene
+    bool Headless = true; // no window (a player started with this config)
+  };
+  static bool LoadServerConfig(const std::filesystem::path &path, ServerConfig &out);
+  static bool SaveServerConfig(const std::filesystem::path &path, const ServerConfig &config);
+
   // ---- Starting and stopping ----
   static bool StartServer(uint16_t port = kDefaultPort, uint32_t maxClients = 64);
+  static bool StartServer(const ServerConfig &config);
   // "host", "host:port", "1.2.3.4:port" or "[::1]:port". Connecting happens in the background:
   // see IsConnected and the Connected event.
   static bool Connect(const std::string &address);
   static void Stop();
+
+  // The transport new sessions run on (while offline). Empty: GameNetworkingSockets.
+  static void SetTransportFactory(NetworkTransportFactory factory);
+  static const char *GetTransportName(); // ("" before the first session)
 
   static Mode GetMode();
   static bool IsServer() { return GetMode() == Mode::Server; }
@@ -107,6 +134,15 @@ public:
     uint32_t Objects = 0;        // Network Objects in the scene
   };
   static Stats GetStats();
+  // The server: one client's connection (zeros if it isn't connected).
+  static Stats GetClientStats(uint32_t client);
+
+  // The stats overlay: a corner of the game's window with the mode, ping, bandwidth, packet loss
+  // and (server) each client's. Shown by scripts or the player's --net-stats. A player with no
+  // window (a dedicated server) writes the same to its log every few seconds instead.
+  static void SetStatsOverlay(bool visible);
+  static bool IsStatsOverlayVisible();
+  static void DrawStatsOverlay(); // (the player's ImGui frame; nothing when hidden)
 
   // ---- The engine's (Scene::OnUpdateRuntime, OnRuntimeStart/Stop) ----
   static void OnSceneStart(Scene &scene);
@@ -116,7 +152,19 @@ public:
   // After them, before transforms are worked out: remote objects placed (smoothed); this tick's
   // transforms sent.
   static void EndFrame(Scene &scene);
-  // The command line: --server [--port N] [--max-clients N], --connect host[:port].
+  // The command line: what it asks for (a server, with its config file read; or a connection),
+  // then started. A player reads it before choosing its first scene (a config's Scene).
+  struct LaunchRequest {
+    bool Server = false;
+    ServerConfig Config;
+    std::filesystem::path ConfigPath;
+    bool ConfigLoaded = false;
+    std::string Connect; // the address to connect to
+    bool StatsOverlay = false; // --net-stats
+    bool Headless = false;     // --headless, or a server config that says so
+  };
+  static LaunchRequest ParseCommandLine(int argc, char **argv);
+  static void Start(const LaunchRequest &request);
   static void StartFromCommandLine(int argc, char **argv);
   static void Shutdown(); // (the app closing)
 };

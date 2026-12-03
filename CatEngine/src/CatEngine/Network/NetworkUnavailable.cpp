@@ -8,6 +8,12 @@ namespace CatEngine {
 static void Unavailable() { CE_CLI_ERROR("Network: not available on this platform yet"); }
 
 bool Network::StartServer(uint16_t, uint32_t) { Unavailable(); return false; }
+bool Network::StartServer(const ServerConfig &) { Unavailable(); return false; }
+bool Network::LoadServerConfig(const std::filesystem::path &, ServerConfig &) { return false; }
+bool Network::SaveServerConfig(const std::filesystem::path &, const ServerConfig &) { return false; }
+void Network::SetTransportFactory(NetworkTransportFactory) {}
+const char *Network::GetTransportName() { return ""; }
+Scope<NetworkTransport> CreateGameNetworkingSocketsTransport() { return nullptr; }
 bool Network::Connect(const std::string &) { Unavailable(); return false; }
 void Network::Stop() {}
 Network::Mode Network::GetMode() { return Mode::Offline; }
@@ -28,15 +34,30 @@ bool Network::HasAuthority(UUID) { return true; }
 UUID Network::GetNetworkID(UUID object) { return object; }
 UUID Network::FindByNetworkID(UUID networkID) { return networkID; }
 Network::Stats Network::GetStats() { return {}; }
+Network::Stats Network::GetClientStats(uint32_t) { return {}; }
+void Network::SetStatsOverlay(bool) {}
+bool Network::IsStatsOverlayVisible() { return false; }
+void Network::DrawStatsOverlay() {}
 void Network::OnSceneStart(Scene &) {}
 void Network::OnSceneStop(Scene &) {}
 void Network::BeginFrame(Scene &) {}
 void Network::EndFrame(Scene &) {}
-void Network::StartFromCommandLine(int argc, char **argv) {
-  for (int i = 1; i < argc; ++i)
-    if (std::string_view(argv[i]) == "--server" || std::string_view(argv[i]) == "--connect")
-      Unavailable();
+Network::LaunchRequest Network::ParseCommandLine(int argc, char **argv) {
+  LaunchRequest request;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg = argv[i];
+    request.Server |= arg == "--server" || arg == "--server-config";
+    request.Headless |= arg == "--headless";
+    if (arg == "--connect" && i + 1 < argc)
+      request.Connect = argv[++i];
+  }
+  return request;
 }
+void Network::Start(const LaunchRequest &request) {
+  if (request.Server || !request.Connect.empty())
+    Unavailable();
+}
+void Network::StartFromCommandLine(int argc, char **argv) { Start(ParseCommandLine(argc, argv)); }
 void Network::Shutdown() {}
 
 } // namespace CatEngine

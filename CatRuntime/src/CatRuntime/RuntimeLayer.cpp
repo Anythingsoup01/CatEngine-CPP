@@ -12,16 +12,21 @@
 namespace CatEngine {
 
 RuntimeLayer::RuntimeLayer(std::filesystem::path project, const ApplicationCommandLineArgs &args)
-    : Layer("RuntimeLayer"), m_ProjectPath(std::move(project)), m_Args(args) {
+    : Layer("RuntimeLayer"), m_ProjectPath(std::move(project)) {
   for (int i = 1; i + 1 < args.Count; ++i)
     if (std::string(args[i]) == "--scene")
       m_SceneArgument = args[i + 1];
+  // A server or a connection the command line asks for (a server config can name the scene).
+  m_Launch = Network::ParseCommandLine(args.Count, args.Args);
+  if (m_Launch.Server && m_SceneArgument.empty() && !m_Launch.Config.Scene.empty())
+    m_SceneArgument = m_Launch.Config.Scene;
 }
 
 void RuntimeLayer::OnAttach() {
   CE_PROFILE_FUNCTION();
   // A game keeps no UI layout (and mustn't write over the editor's imgui.ini beside it).
-  ImGui::GetIO().IniFilename = nullptr;
+  if (ImGui::GetCurrentContext()) // (none when headless)
+    ImGui::GetIO().IniFilename = nullptr;
 
   if (m_ProjectPath.empty()) {
     m_Error = "No project to play: CatRuntime <Project.catproj>, or put the game's .catproj beside it.";
@@ -58,8 +63,9 @@ void RuntimeLayer::OnAttach() {
     return;
   }
   ChangeScene(first);
-  // --server / --connect (once the scene is playing: its objects are what the network keeps).
-  Network::StartFromCommandLine(m_Args.Count, m_Args.Args);
+  // --server / --server-config / --connect (once the scene is playing: its objects are what the
+  // network keeps).
+  Network::Start(m_Launch);
 }
 
 AssetHandle RuntimeLayer::ChooseFirstScene() const {
@@ -178,6 +184,7 @@ void RuntimeLayer::OnImGuiDraw() {
     // The game's image over the whole window (stored bottom row first: flipped).
     draw->AddImage((ImTextureID)m_Framebuffer->GetColorAttachmentImGuiID(0), viewport->Pos,
                    ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y), ImVec2(0, 1), ImVec2(1, 0));
+    Network::DrawStatsOverlay();
     return;
   }
   // Nothing to play: say why.

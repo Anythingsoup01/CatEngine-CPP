@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CatScriptCore/Asset/Prefab.h"
+#include "CatScriptCore/Core/Application.h"
 #include "CatScriptCore/InternalCalls/InternalCalls.h"
 #include "CatScriptCore/Scene/Component/Object.h"
 #include "CatScriptCore/Types/Vector.h"
@@ -127,8 +128,9 @@ struct NetworkStats {
 // prefab whose root is a Network Object) appear on every client and go when destroyed; a client
 // leaving destroys the objects it owned.
 //
-// The game's command line can start it too: --server [--port N] [--max-clients N], or
-// --connect host[:port]. Before script API 14 every call does nothing (Offline).
+// The game's command line can start it too: --server [--port N] [--max-clients N] [--tick-rate N],
+// --server-config server.yaml (a dedicated server, headless), or --connect host[:port]; and
+// --net-stats for the stats overlay. Before script API 14 every call does nothing (Offline).
 // ---------------------------------------------------------------------------------------------
 class Network {
 public:
@@ -244,11 +246,39 @@ public:
     return Network_FindByNetworkID ? Object(Network_FindByNetworkID(networkID)) : Object();
   }
 
+  // This peer's connection(s): a client's to the server; the server's to all its clients.
   static NetworkStats GetStats() {
-    NetworkStats stats;
     float values[6] = {0, 0, 0, 1, 0, 0};
     if (Network_GetStats)
       Network_GetStats(values);
+    return StatsFrom(values);
+  }
+  // The server: one client's connection (API 15).
+  static NetworkStats GetClientStats(uint32_t client) {
+    float values[6] = {0, 0, 0, 1, 0, 0};
+    if (Network_GetClientStats)
+      Network_GetClientStats(client, values);
+    return StatsFrom(values);
+  }
+  // A corner of the screen with the mode, ping, bandwidth and packet loss (a headless server
+  // logs it every few seconds instead). The player's --net-stats shows it too. (API 15)
+  static void SetStatsOverlay(bool visible) {
+    if (Network_SetStatsOverlay)
+      Network_SetStatsOverlay(visible);
+  }
+  static bool IsStatsOverlayVisible() { return Network_IsStatsOverlayVisible && Network_IsStatsOverlayVisible(); }
+
+  // ---- Server-only and client-only code ----
+  // Run a block only where it belongs; offline (a single-player test in the editor) counts as
+  // both, so the game still works without a server.
+  //   if (Network::RunsServerCode()) { /* spawn enemies, award loot */ }
+  //   if (Network::RunsClientCode()) { /* UI, sound, effects */ }
+  static bool RunsServerCode() { return !IsClient(); }
+  static bool RunsClientCode() { return !IsServer() || !Application::IsHeadless(); }
+
+private:
+  static NetworkStats StatsFrom(const float *values) {
+    NetworkStats stats;
     stats.PingMs = (int)values[0];
     stats.InBytesPerSecond = values[1];
     stats.OutBytesPerSecond = values[2];

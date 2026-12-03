@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CatEngine.h"
+#include "CatEngine/Network/Network.h"
 
 #include <filesystem>
 
@@ -10,7 +11,9 @@ namespace CatEngine {
 // The game, without the editor: opens a project, starts the script engine, plays its start
 // scene (Settings > Scenes) full-window, and changes scene when scripts ask (SceneManager).
 //
-//   CatRuntime [Project.catproj] [--scene Name] [--server [--port N] [--max-clients N] | --connect host[:port]]
+//   CatRuntime [Project.catproj] [--scene Name]
+//              [--server [--port N] [--max-clients N] [--tick-rate N] | --server-config FILE | --connect host[:port]]
+//              [--headless] [--net-stats]
 //
 // With no project given, it plays the .catproj in the working directory or beside itself.
 // ---------------------------------------------------------------------------------------------
@@ -41,7 +44,7 @@ private:
 
   std::filesystem::path m_ProjectPath;
   std::string m_SceneArgument;
-  ApplicationCommandLineArgs m_Args;
+  Network::LaunchRequest m_Launch;
   std::string m_Error; // why there's no game to show (no project, no scene...)
 
   Ref<Scene> m_Scene;

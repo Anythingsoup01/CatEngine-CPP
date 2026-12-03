@@ -30,6 +30,10 @@ void Window::Init(const WindowProps &props) {
 
   // Initializing GLFW
   if (!s_GLFWInitialized) {
+    // No renderer (headless): GLFW's null platform, a window that's never shown and needs no
+    // display (input reads as nothing pressed; time works as anywhere).
+    if (RenderAPI::Get() == RenderAPI::API::None)
+      glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
     int success = glfwInit();
     glfwSetErrorCallback(GLFWErrorCallback);
     CE_API_ASSERT(success, "Could not load GLFW!");
@@ -37,7 +41,7 @@ void Window::Init(const WindowProps &props) {
 
   // Vulkan draws through its own swapchain: no OpenGL context on the window.
   glfwDefaultWindowHints();
-  if (RenderAPI::Get() == RenderAPI::API::Vulkan)
+  if (RenderAPI::Get() != RenderAPI::API::OpenGL)
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
   GLFWmonitor *monitor = nullptr;
   int width = (int)props.Width, height = (int)props.Height;

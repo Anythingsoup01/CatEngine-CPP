@@ -30,6 +30,10 @@ struct ApplicationSpecification {
   bool Fullscreen = false;
   bool VSync = false;
   bool IsEditor = false; // the editor (Play) rather than a game of its own
+  // No window, no GPU, no UI (a dedicated server): the game runs on the null renderer, as fast
+  // as HeadlessFrameRate allows, until it's closed (Ctrl+C, SIGTERM, a script's Quit).
+  bool Headless = false;
+  int HeadlessFrameRate = 60;
   std::string WorkingDirectory;
   ApplicationCommandLineArgs CommandlineArgs;
 };
@@ -80,6 +84,8 @@ public:
   }
   void SetQuitHandler(std::function<void()> handler) { m_QuitHandler = std::move(handler); }
   bool IsEditor() const { return m_Specification.IsEditor; }
+  bool IsHeadless() const { return m_Specification.Headless; }
+  bool HasWindow() const { return !m_Specification.Headless; }
   // Frames a second at most (0: as fast as it can, or the display's with VSync).
   void SetTargetFrameRate(int framesPerSecond) { m_TargetFrameRate = std::max(0, framesPerSecond); }
   int GetTargetFrameRate() const { return m_TargetFrameRate; }
@@ -112,7 +118,7 @@ private:
   Window m_Window;
   float m_LastFrameTime = 0.0f;
 
-  ImGuiLayer *m_ImGuiLayer;
+  ImGuiLayer *m_ImGuiLayer = nullptr; // (none when headless)
   LayerStack m_LayerStack;
 
   ScriptEngine m_ScriptEngine;

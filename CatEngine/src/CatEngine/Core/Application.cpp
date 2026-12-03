@@ -23,6 +23,9 @@
 #include <thread>
 #include <cstring>
 
+#include <atomic>
+#include <csignal>
+
 #if defined(_WIN32)
 #include <process.h>
 #else
@@ -33,13 +36,26 @@ extern bool g_ApplicationRunning;
 
 namespace CatEngine {
 
+namespace {
+// A headless player has no window to close: Ctrl+C and SIGTERM (a service manager stopping a
+// server) end it the same way, at the end of a frame.
+std::atomic<bool> s_StopRequested = false;
+extern "C" void OnStopSignal(int) { s_StopRequested = true; }
+} // namespace
+
 Application::Application(const ApplicationSpecification &spec)
     : m_Specification(spec) {
   CE_PROFILE_FUNCTION();
   s_Instance = this;
 
-  RenderAPI::Set(RenderAPI::Resolve());
-  CE_API_INFO("Renderer: {}", RenderAPI::GetName(RenderAPI::Get()));
+  RenderAPI::Set(spec.Headless ? RenderAPI::API::None : RenderAPI::Resolve());
+  CE_API_INFO("Renderer: {}", spec.Headless ? "none (headless)" : RenderAPI::GetName(RenderAPI::Get()));
+  if (spec.Headless) {
+    s_StopRequested = false;
+    std::signal(SIGINT, OnStopSignal);
+    std::signal(SIGTERM, OnStopSignal);
+    m_TargetFrameRate = std::max(1, spec.HeadlessFrameRate);
+  }
 
   m_CatEngineFilesPath = std::filesystem::current_path();
 
@@ -52,8 +68,10 @@ Application::Application(const ApplicationSpecification &spec)
   Renderer::Init();
   AudioEngine::Init(); // (no device: sound is just off)
 
-  m_ImGuiLayer = new ImGuiLayer();
-  PushOverlay(m_ImGuiLayer);
+  if (!spec.Headless) {
+    m_ImGuiLayer = new ImGuiLayer();
+    PushOverlay(m_ImGuiLayer);
+  }
 }
 
 Application::~Application() {
@@ -94,15 +112,21 @@ void Application::Run() {
       ExternalRendering::ExecuteQueued(); // (what scripts asked to render this frame)
     }
 
-    m_ImGuiLayer->Begin();
-    for (Layer *layer : m_LayerStack)
-      layer->OnImGuiDraw();
-    m_ImGuiLayer->End();
+    if (m_ImGuiLayer) {
+      m_ImGuiLayer->Begin();
+      for (Layer *layer : m_LayerStack)
+        layer->OnImGuiDraw();
+      m_ImGuiLayer->End();
+    }
 
     m_Window.OnUpdate();
 
     ExecuteMainThreadQueue();
     ++m_FrameCount;
+    if (s_StopRequested) {
+      CE_API_INFO("Stopping (signal)");
+      m_Running = false;
+    }
     // A frame rate the game asked for: the rest of the frame's time slept away.
     if (m_TargetFrameRate > 0) {
       const float frameEnd = time + 1.0f / (float)m_TargetFrameRate;

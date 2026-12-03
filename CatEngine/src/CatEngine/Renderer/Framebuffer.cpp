@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "Framebuffer.h"
 
 #include "RenderAPI.h"
@@ -17,8 +18,8 @@ Ref<Framebuffer> Framebuffer::Create(const FramebufferSpecification &spec) {
     return CreateRef<OpenGLFramebuffer>(spec);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanFramebuffer>(spec);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!") return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullFramebuffer>(spec);
   }
 
   CE_API_ASSERT(false, "Unknown RendererAPI!");

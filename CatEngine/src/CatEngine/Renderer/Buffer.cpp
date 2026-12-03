@@ -1,5 +1,6 @@
 #include "cepch.h" // IWYU pragma: keep
 
+#include "CatEngine/Platform/Null/NullRenderer.h"
 #include "Buffer.h"
 
 #include "RenderAPI.h"
@@ -15,9 +16,8 @@ Ref<VertexBuffer> VertexBuffer::Create(uint32_t size) {
     return CreateRef<OpenGLVertexBuffer>(size);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanVertexBuffer>(size);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullVertexBuffer>();
   }
 }
 
@@ -28,9 +28,8 @@ Ref<VertexBuffer> VertexBuffer::Create(float *vertices, uint32_t size) {
     return CreateRef<OpenGLVertexBuffer>(vertices, size);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanVertexBuffer>(vertices, size);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullVertexBuffer>();
   }
 }
 
@@ -41,9 +40,8 @@ Ref<IndexBuffer> IndexBuffer::Create(uint32_t *indices, uint32_t count) {
     return CreateRef<OpenGLIndexBuffer>(indices, count);
   case RenderAPI::API::Vulkan:
     return CreateRef<VulkanIndexBuffer>(indices, count);
-  default:
-    CE_API_ASSERT(false, "CatEngine Headless not supported!");
-    return nullptr;
+  default: // (no screen: RenderAPI::API::None)
+    return CreateRef<NullIndexBuffer>(count);
   }
 }
 } // namespace CatEngine
