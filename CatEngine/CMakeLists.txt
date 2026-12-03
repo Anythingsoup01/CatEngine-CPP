@@ -129,6 +129,7 @@ src/CatEngine/Audio/AudioEngine.cpp
 src/CatEngine/Audio/MiniAudio.cpp
 src/CatEngine/Animation/AnimationClip.cpp
 src/CatEngine/Animation/AnimatorController.cpp
+src/CatEngine/Animation/AvatarIK.cpp
 src/CatEngine/Editor/Panels/AudioMixerPanel.cpp
 src/CatEngine/Packages/PackageManager.cpp
 src/CatEngine/Renderer/ExternalRendering.cpp

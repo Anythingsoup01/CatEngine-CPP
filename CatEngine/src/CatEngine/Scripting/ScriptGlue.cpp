@@ -372,6 +372,65 @@ static Entity SceneEntityWith(UUID id, bool (*has)(Entity)) {
   return e && has(e) ? e : Entity{};
 }
 static bool HasListener(Entity e) { return e.HasComponent<AudioListenerComponent>(); }
+// ---- Avatar ----
+static bool HasAvatar(Entity e) { return e.HasComponent<AvatarComponent>(); }
+// World poses -> the avatar's own space, as its tracking.
+static void SetAvatarTracking(Entity avatar, const glm::vec3 *positions, const glm::quat *rotations, const bool *given) {
+  auto &a = avatar.GetComponent<AvatarComponent>();
+  const glm::mat4 toAvatar = glm::inverse(avatar.GetWorldTransform());
+  glm::vec3 p, r, s;
+  Math::DecomposeTransform(avatar.GetWorldTransform(), p, r, s);
+  const glm::quat inverseTurn = glm::conjugate(glm::quat(r));
+  glm::vec3 *outP[3] = {&a.Tracking.HeadPosition, &a.Tracking.LeftPosition, &a.Tracking.RightPosition};
+  glm::quat *outR[3] = {&a.Tracking.HeadRotation, &a.Tracking.LeftRotation, &a.Tracking.RightRotation};
+  for (int i = 0; i < 3; ++i) {
+    if (!given[i])
+      continue;
+    *outP[i] = glm::vec3(toAvatar * glm::vec4(positions[i], 1.0f));
+    *outR[i] = glm::normalize(inverseTurn * rotations[i]);
+  }
+  a.Tracked = true;
+}
+static void Avatar_SetTracking(UUID id, glm::vec3 *positions, glm::vec3 *rotations) {
+  Entity e = SceneEntityWith(id, HasAvatar);
+  if (!e || !positions || !rotations)
+    return;
+  const glm::quat q[3] = {glm::quat(rotations[0]), glm::quat(rotations[1]), glm::quat(rotations[2])};
+  const bool given[3] = {true, true, true};
+  SetAvatarTracking(e, positions, q, given);
+}
+static void Avatar_SetTrackingFromObjects(UUID id, uint64_t head, uint64_t left, uint64_t right) {
+  Entity e = SceneEntityWith(id, HasAvatar);
+  if (!e)
+    return;
+  glm::vec3 p[3]{};
+  glm::quat q[3]{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+  bool given[3] = {false, false, false};
+  const uint64_t ids[3] = {head, left, right};
+  for (int i = 0; i < 3; ++i) {
+    Entity o = ids[i] ? e.GetScene()->GetEntityByUUID(ids[i]) : Entity{};
+    if (!o)
+      continue;
+    glm::vec3 r, s;
+    Math::DecomposeTransform(o.GetWorldTransform(), p[i], r, s);
+    q[i] = glm::quat(r);
+    given[i] = true;
+  }
+  if (given[0] || given[1] || given[2])
+    SetAvatarTracking(e, p, q, given);
+}
+static void Avatar_SetGrip(UUID id, float left, float right) {
+  if (Entity e = SceneEntityWith(id, HasAvatar)) {
+    auto &t = e.GetComponent<AvatarComponent>().Tracking;
+    t.LeftGrip = std::clamp(left, 0.0f, 1.0f);
+    t.RightGrip = std::clamp(right, 0.0f, 1.0f);
+  }
+}
+static bool Avatar_IsTracked(UUID id) {
+  Entity e = SceneEntityWith(id, HasAvatar);
+  return e && e.GetComponent<AvatarComponent>().Tracked;
+}
+
 static bool HasAnimator(Entity e) { return e.HasComponent<AnimatorComponent>(); }
 static void AudioListener_GetActive(UUID id, bool *out) { if (Entity e = SceneEntityWith(id, HasListener)) *out = e.GetComponent<AudioListenerComponent>().Active; }
 static void AudioListener_SetActive(UUID id, bool *in) { if (Entity e = SceneEntityWith(id, HasListener)) e.GetComponent<AudioListenerComponent>().Active = *in; }
@@ -1691,6 +1750,10 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(AudioListener_SetActive);
   CE_ADD_INTERNAL_CALL(AnimationClip_GetDuration);
   CE_ADD_INTERNAL_CALL(AnimationClip_IsLooping);
+  CE_ADD_INTERNAL_CALL(Avatar_SetTracking);
+  CE_ADD_INTERNAL_CALL(Avatar_SetTrackingFromObjects);
+  CE_ADD_INTERNAL_CALL(Avatar_SetGrip);
+  CE_ADD_INTERNAL_CALL(Avatar_IsTracked);
   CE_ADD_INTERNAL_CALL(Animator_SetFloat);
   CE_ADD_INTERNAL_CALL(Animator_SetTrigger);
   CE_ADD_INTERNAL_CALL(Animator_GetFloat);

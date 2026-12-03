@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CatScriptCore/InternalCalls/InternalCalls.h"
+
+#include <cstdint>
+
+namespace CatEngine {
+
+// A full-body avatar (the Avatar component): its children posed as a body following three
+// tracked points while the game runs. Give it the head and hands each frame; with a Network Object
+// on it, whoever controls it sends them to everyone else, who see the same body. (API 17)
+//
+//   avatar.SetTracking(rig.Head, rig.LeftHand, rig.RightHand); // an XR rig's objects
+//   avatar.SetGrip(XR::GetGrip(XRHand::Left), XR::GetGrip(XRHand::Right));
+//
+// A tracked head faces -Z; a tracked hand faces -Z with its palm in (fingers forward, as if
+// holding a controller). Until it has tracking, it stands as it was made.
+struct Avatar {
+  explicit operator bool() const { return m_EntityID != 0; }
+  Avatar() = default;
+  Avatar(uint64_t entityID) : m_EntityID(entityID) {}
+
+  // Where the head and hands are now: world positions and rotations (radians, as Transform's).
+  void SetTracking(const Vector3 &headPosition, const Vector3 &headRotation, const Vector3 &leftPosition,
+                   const Vector3 &leftRotation, const Vector3 &rightPosition, const Vector3 &rightRotation) const {
+    Vector3 p[3] = {headPosition, leftPosition, rightPosition}, r[3] = {headRotation, leftRotation, rightRotation};
+    Avatar_SetTracking(m_EntityID, p, r);
+  }
+  // The same from objects that follow them (where they are in the world); one that's missing
+  // (an empty Object) leaves that point where it was.
+  template <typename O> void SetTracking(const O &head, const O &leftHand, const O &rightHand) const {
+    Avatar_SetTrackingFromObjects(m_EntityID, (uint64_t)head, (uint64_t)leftHand, (uint64_t)rightHand);
+  }
+  // How closed each hand is: 0 open .. 1 a fist (fingers stop at whatever they touch).
+  void SetGrip(float left, float right) const { Avatar_SetGrip(m_EntityID, left, right); }
+  bool IsTracked() const { return Avatar_IsTracked(m_EntityID); }
+
+  static constexpr const char *TypeName = "Avatar";
+  uint64_t GetEntityID() const { return m_EntityID; }
+  template <typename F> void ForEachField(F &&) const {}
+
+private:
+  uint64_t m_EntityID = 0;
+};
+
+} // namespace CatEngine

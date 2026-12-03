@@ -23,5 +23,7 @@
 //  15: Network stats overlay, GetClientStats, RunsServerCode / RunsClientCode;
 //      Application::IsHeadless (dedicated servers)
 //  16: Network prediction: Predicted authority, IsControlling, SendInput, ReceiveInput, PollCorrection;
-//      RequestOwnership / ReleaseOwnership (Transferable objects); RenderTexture::GetTexture
-#define CE_SCRIPT_API_VERSION 16
+//      RequestOwnership / ReleaseOwnership (Transferable objects)
+//  17: RenderTexture::GetTexture (what it renders, on a surface: mirrors); the Avatar component
+//      (full-body avatars posed from a head and two hands)
+#define CE_SCRIPT_API_VERSION 17

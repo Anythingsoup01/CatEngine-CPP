@@ -47,6 +47,7 @@ namespace CatEngine
     REGISTER_COMPONENT_TYPE(AudioListenerComponent);
     REGISTER_COMPONENT_TYPE(AnimatorComponent);
     REGISTER_COMPONENT_TYPE(NetworkObjectComponent);
+    REGISTER_COMPONENT_TYPE(AvatarComponent);
 
 
 }

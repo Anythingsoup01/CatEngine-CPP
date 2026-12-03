@@ -318,6 +318,26 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     if (s_ClearEditFlags) a.EditDirty = false;
     out << YAML::EndMap;
   }
+  if (entity.HasComponent<AvatarComponent>()) {
+    auto &a = entity.GetComponent<AvatarComponent>();
+    out << YAML::Key << "AvatarComponent" << YAML::BeginMap;
+    out << YAML::Key << "Bones" << YAML::BeginMap;
+    for (size_t i = 0; i < (size_t)AvatarBone::Count; ++i)
+      if (!a.Bones[i].empty())
+        out << YAML::Key << AvatarBoneName((AvatarBone)i) << YAML::Value << a.Bones[i];
+    out << YAML::EndMap;
+    out << YAML::Key << "FingerPrefix" << YAML::Value << a.FingerPrefix;
+    out << YAML::Key << "StepDistance" << YAML::Value << a.StepDistance;
+    out << YAML::Key << "StepDuration" << YAML::Value << a.StepDuration;
+    out << YAML::Key << "StepHeight" << YAML::Value << a.StepHeight;
+    out << YAML::Key << "BodyTurnAngle" << YAML::Value << a.BodyTurnAngle;
+    out << YAML::Key << "MaxFingerCurl" << YAML::Value << a.MaxFingerCurl;
+    out << YAML::Key << "PalmDirection" << YAML::Value << a.PalmDirection;
+    out << YAML::Key << "ElbowDirection" << YAML::Value << a.ElbowDirection;
+    out << YAML::Key << "PrefabDirty" << YAML::Value << a.PrefabDirty;
+    if (s_ClearEditFlags) a.EditDirty = false;
+    out << YAML::EndMap;
+  }
   if (entity.HasComponent<NetworkObjectComponent>()) {
     auto &n = entity.GetComponent<NetworkObjectComponent>();
     out << YAML::Key << "NetworkObjectComponent" << YAML::BeginMap;
@@ -1182,6 +1202,22 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     auto &a = deserializedEntity.GetOrAddComponent<AnimatorComponent>();
     a.Controller = node["Controller"].as<AssetHandle>(AssetHandle(0));
     a.Speed = node["Speed"].as<float>(1.0f);
+    a.PrefabDirty = node["PrefabDirty"].as<bool>(false);
+  }
+  if (auto node = entity["AvatarComponent"]) {
+    auto &a = deserializedEntity.GetOrAddComponent<AvatarComponent>();
+    const AvatarComponent defaults;
+    if (auto bones = node["Bones"]; bones && bones.IsMap())
+      for (size_t i = 0; i < (size_t)AvatarBone::Count; ++i)
+        a.Bones[i] = bones[AvatarBoneName((AvatarBone)i)].as<std::string>("");
+    a.FingerPrefix = node["FingerPrefix"].as<std::string>(defaults.FingerPrefix);
+    a.StepDistance = node["StepDistance"].as<float>(defaults.StepDistance);
+    a.StepDuration = node["StepDuration"].as<float>(defaults.StepDuration);
+    a.StepHeight = node["StepHeight"].as<float>(defaults.StepHeight);
+    a.BodyTurnAngle = node["BodyTurnAngle"].as<float>(defaults.BodyTurnAngle);
+    a.MaxFingerCurl = node["MaxFingerCurl"].as<float>(defaults.MaxFingerCurl);
+    a.PalmDirection = node["PalmDirection"].as<glm::vec3>(defaults.PalmDirection);
+    a.ElbowDirection = node["ElbowDirection"].as<glm::vec3>(defaults.ElbowDirection);
     a.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["NetworkObjectComponent"]) {

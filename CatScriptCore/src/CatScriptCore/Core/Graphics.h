@@ -48,7 +48,7 @@ struct RenderTexture {
   explicit operator bool() const { return m_ID != 0; }
   // What it renders as a texture, for anything that takes one: a material, a sprite, a UI panel
   // (a mirror's surface, a security camera's screen). It shows what was last rendered (a frame
-  // behind); while this RenderTexture is itself being rendered, it reads as white. (API 16)
+  // behind); while this RenderTexture is itself being rendered, it reads as white. (API 17)
   Texture GetTexture() const { return Texture(m_ID && RenderTexture_GetTexture ? RenderTexture_GetTexture(m_ID) : 0); }
   uint32_t GetWidth() const { return m_Width; }
   uint32_t GetHeight() const { return m_Height; }

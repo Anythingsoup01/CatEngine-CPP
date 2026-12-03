@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 16
+ScriptAPI: 17
 BuildPlatformAPI: 4
 
 BuildPlatforms:
@@ -32,6 +32,7 @@ Features:
     - {Id: Rendering.CustomShaders, Description: "Shaders written as code or built from nodes (.catshader): sprite, lit mesh and unlit mesh targets"}
     - {Id: Rendering.AntiAliasing, Description: "MSAA (1, 2, 4 or 8 samples)"}
     - {Id: Rendering.ExternalImages, Description: "Scripts draw into engine images and share GPU images (Graphics, RenderTexture, DynamicTexture)"}
+    - {Id: Rendering.RenderTextureSurfaces, Description: "What a RenderTexture renders shown on any surface (RenderTexture::GetTexture: mirrors, screens); sprites drawn from both sides; script API 17"}
 
   Scene:
     - {Id: Scene.Hierarchy, Description: "Entities with parents and children; active state reaching every child"}
@@ -74,6 +75,7 @@ Features:
   Animation:
     - {Id: Animation.Clips, Description: "Animation clips of any component's values"}
     - {Id: Animation.Animator, Description: "Animators: state machines of clips with transitions and parameters"}
+    - {Id: Animation.Avatar, Description: "Avatar component: full-body avatars posed from a head and two hands (arms, spine and head by IK, legs stepping to stay under the body, fingers closing until they touch what's held); Avatar.SetTracking, SetGrip; script API 17"}
 
   Network:
     - {Id: Network.ClientServer, Description: "Multiplayer over UDP (Valve's GameNetworkingSockets, encrypted): one server, many clients; started by scripts or the player's command line (--server [--port N] [--max-clients N] [--tick-rate N], --server-config FILE, --connect host[:port]); connection events; the editor stops it with Play"}
@@ -83,6 +85,7 @@ Features:
     - {Id: Network.Ownership, Description: "Transferable objects players pick up: clients take them from the server and give them back (Network::RequestOwnership, ReleaseOwnership); physics bodies run only where they're decided and carry their velocity across (a throw)"}
     - {Id: Network.Transport, Description: "A swappable transport under it (NetworkTransport; Network::SetTransportFactory): GameNetworkingSockets by default, self-hosted, no Steam account or relay"}
     - {Id: Network.DedicatedServer, Description: "Dedicated servers from a config file (CatRuntime --server-config server.yaml: Port, MaxClients, TickRate, Scene, Headless); headless players with no window or GPU (--headless: the null renderer), stopped by Ctrl+C or SIGTERM"}
+    - {Id: Network.Avatars, Description: "Avatars on Network Objects replicated compactly: head and hands relative to the avatar and grips (32 bytes), from whoever owns it to everyone else, smoothed like objects"}
     - {Id: Network.Stats, Description: "A network stats overlay: mode, ping, bandwidth, packet loss and each client's (--net-stats, Network::SetStatsOverlay; a headless server logs it); script API 15"}
 
   Input:

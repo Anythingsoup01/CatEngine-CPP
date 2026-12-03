@@ -160,7 +160,7 @@ void Scene::RecursiveCopyTo(Ref<Scene> &target, const UUID &entityID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
     SelectableComponent,
     EventSystemComponent
     >(destEntityWrapper, srcEntityWrapper, false);
@@ -351,6 +351,8 @@ void Scene::OnUpdateRuntime(Time time, const glm::vec2 &viewSize) {
   }
 
   Network::EndFrame(*this); // (remote objects placed; this tick's transforms sent)
+  if (!m_IsPaused)
+    UpdateAvatars(frameTime);
   UpdateTransforms();
   UpdateAudio();
 
@@ -531,6 +533,30 @@ void Scene::UpdateAnimators(float dt) {
     it->second.Apply(*controller, e);
   }
   std::erase_if(m_Animators, [&](const auto &entry) { return !GetEntityByUUID(entry.first); });
+}
+
+void Scene::UpdateAvatars(float dt) {
+  CE_PROFILE_FUNCTION();
+  for (auto id : m_Registry.view<AvatarComponent>()) {
+    Entity e{id, this};
+    if (!EntityActive(e))
+      continue;
+    const auto &avatar = e.GetComponent<AvatarComponent>();
+    if (!avatar.Tracked)
+      continue;
+    auto [it, fresh] = m_Avatars.try_emplace(e.GetUUID());
+    if (fresh || !it->second.StillValid(*this)) {
+      if (!it->second.Build(e, avatar)) {
+        if (m_AvatarsWarned.insert(e.GetUUID()).second)
+          CE_CLI_WARN("Avatar '{}': no {}, {} and {} among its children: it's left as it is", e.GetName(),
+                      avatar.BoneName(AvatarBone::Hips), avatar.BoneName(AvatarBone::Chest), avatar.BoneName(AvatarBone::Head));
+        m_Avatars.erase(it);
+        continue;
+      }
+    }
+    it->second.Solve(e, avatar, dt);
+  }
+  std::erase_if(m_Avatars, [&](const auto &entry) { return !GetEntityByUUID(entry.first); });
 }
 
 AnimatorPlayback *Scene::GetAnimatorPlayback(Entity e) {
@@ -2569,7 +2595,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
     DropdownComponent,
     InputTextComponent,
     CanvasComponent,
-    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
+    CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
     SelectableComponent
     >(newEntity, prefabRootEntity, false);
   // Its scripts' field values (the component holds only which scripts: the values are kept by
@@ -2616,7 +2642,7 @@ Entity Scene::InstantiatePrefab(const UUID &prefabID, const UUID &parentID) {
         DropdownComponent,
         InputTextComponent,
         CanvasComponent,
-        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
+        CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
         SelectableComponent
         >(cloned, srcEntity, false);
       if (srcEntity.HasComponent<ScriptComponentContainer>())
@@ -3000,7 +3026,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity);
   } else {
@@ -3032,7 +3058,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
       DropdownComponent,
       InputTextComponent,
       CanvasComponent,
-      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent,
+      CanvasGroupComponent, GridLayoutComponent, AudioSourceComponent, AudioListenerComponent, AnimatorComponent, NetworkObjectComponent, AvatarComponent,
       SelectableComponent
       >(dstEntity, srcPrefabEntity, forceUpdate);
   }
@@ -3096,6 +3122,7 @@ void Scene::SyncEntityComponentsFromPrefab(Entity dstEntity, Entity srcPrefabEnt
   removeIfMissingOnPrefab.template operator()<AudioListenerComponent>();
   removeIfMissingOnPrefab.template operator()<AnimatorComponent>();
   removeIfMissingOnPrefab.template operator()<NetworkObjectComponent>();
+  removeIfMissingOnPrefab.template operator()<AvatarComponent>();
   removeIfMissingOnPrefab.template operator()<SelectableComponent>();
 }
 
@@ -3393,6 +3420,8 @@ template <>
 void Scene::OnComponentAdded<AnimatorComponent>(Entity entity, AnimatorComponent &component) { CE_PROFILE_FUNCTION(); }
 template <>
 void Scene::OnComponentAdded<NetworkObjectComponent>(Entity entity, NetworkObjectComponent &component) { CE_PROFILE_FUNCTION(); }
+template <>
+void Scene::OnComponentAdded<AvatarComponent>(Entity entity, AvatarComponent &component) { CE_PROFILE_FUNCTION(); }
 
 template <>
 void Scene::OnComponentAdded<SelectableComponent>(Entity entity, SelectableComponent &component) { CE_PROFILE_FUNCTION(); }

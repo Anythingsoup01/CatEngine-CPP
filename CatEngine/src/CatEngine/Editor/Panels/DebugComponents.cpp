@@ -357,6 +357,7 @@ void DrawDebugComponents(Entity entity, const Ref<Scene> &context) {
       else if (k == "AudioListener") DebugGeneric<AudioListenerComponent>(entity);
       else if (k == "Animator") DebugGeneric<AnimatorComponent>(entity);
       else if (k == "NetworkObject") DebugGeneric<NetworkObjectComponent>(entity);
+      else if (k == "Avatar") DebugGeneric<AvatarComponent>(entity);
       else if (k == "Panel") DebugGeneric<PanelComponent>(entity);
       else if (k == "Slider") DebugGeneric<SliderComponent>(entity);
       else if (k == "Dropdown") DebugGeneric<DropdownComponent>(entity);

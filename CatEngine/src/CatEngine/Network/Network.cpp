@@ -41,6 +41,8 @@ enum class Msg : uint8_t {
   User = 7,           // both ways: a script's message
   Input = 8,          // C->S: a predicted object's inputs the server hasn't acknowledged (unreliable)
   RequestOwner = 9,   // C->S: take (1) or give back (0, with where it is and how it moves) a transferable object
+  Avatar = 10,        // both ways (unreliable): avatars' heads, hands and grips. C->S: the client's own;
+                      // S->C: the server's time, then everyone's but yours
 };
 
 // A snapshot entry's flags.
@@ -185,6 +187,7 @@ struct State {
   std::unordered_map<uint64_t, uint64_t> NetworkOf; // this client's entity -> server's ID
   std::unordered_map<uint64_t, std::vector<uint64_t>> SpawnedChildren; // spawned root (server ID) -> children (server IDs)
   std::unordered_map<uint64_t, std::deque<Sample>> Samples; // by server ID
+  std::unordered_map<uint64_t, std::deque<std::pair<double, AvatarTracking>>> AvatarSamples; // by server ID
   double ClockOffset = 0.0; // the server's clock minus ours
   bool HaveClock = false;
 
@@ -521,6 +524,177 @@ void ServerSendSnapshots(Scene &scene) {
   }
 }
 
+// ---- Avatars ----
+// An avatar's tracking in 32 bytes: head and hands relative to the avatar (millimetres, 16 bits an
+// axis), their rotations (the smallest three parts of the quaternion, 10 bits each), grips (a byte).
+uint32_t PackRotation(glm::quat q) {
+  q = glm::normalize(q);
+  float c[4] = {q.x, q.y, q.z, q.w};
+  int largest = 0;
+  for (int i = 1; i < 4; ++i)
+    if (std::abs(c[i]) > std::abs(c[largest]))
+      largest = i;
+  const float sign = c[largest] < 0.0f ? -1.0f : 1.0f; // (q and -q: the same rotation)
+  uint32_t bits = (uint32_t)largest << 30;
+  int shift = 20;
+  for (int i = 0; i < 4; ++i) {
+    if (i == largest)
+      continue;
+    const float v = glm::clamp(c[i] * sign * 0.70710678f * 2.0f, -1.0f, 1.0f); // (-1/sqrt2..1/sqrt2 -> -1..1)
+    bits |= (uint32_t)std::lround((v * 0.5f + 0.5f) * 1023.0f) << shift;
+    shift -= 10;
+  }
+  return bits;
+}
+
+glm::quat UnpackRotation(uint32_t bits) {
+  const int largest = (int)(bits >> 30);
+  float c[4];
+  float sum = 0.0f;
+  int shift = 20;
+  for (int i = 0; i < 4; ++i) {
+    if (i == largest)
+      continue;
+    const float v = ((float)((bits >> shift) & 1023u) / 1023.0f) * 2.0f - 1.0f;
+    c[i] = v / (0.70710678f * 2.0f);
+    sum += c[i] * c[i];
+    shift -= 10;
+  }
+  c[largest] = std::sqrt(std::max(0.0f, 1.0f - sum));
+  return glm::normalize(glm::quat(c[3], c[0], c[1], c[2]));
+}
+
+void WriteTracking(Writer &w, const AvatarTracking &t) {
+  auto position = [&](const glm::vec3 &p) {
+    for (float v : {p.x, p.y, p.z})
+      w.U16((uint16_t)(int16_t)std::lround(glm::clamp(v, -32.767f, 32.767f) * 1000.0f));
+  };
+  position(t.HeadPosition);
+  position(t.LeftPosition);
+  position(t.RightPosition);
+  w.U32(PackRotation(t.HeadRotation));
+  w.U32(PackRotation(t.LeftRotation));
+  w.U32(PackRotation(t.RightRotation));
+  w.U8((uint8_t)std::lround(glm::clamp(t.LeftGrip, 0.0f, 1.0f) * 255.0f));
+  w.U8((uint8_t)std::lround(glm::clamp(t.RightGrip, 0.0f, 1.0f) * 255.0f));
+}
+
+AvatarTracking ReadTracking(Reader &r) {
+  AvatarTracking t;
+  auto position = [&] {
+    glm::vec3 p;
+    p.x = (float)(int16_t)r.U16() / 1000.0f;
+    p.y = (float)(int16_t)r.U16() / 1000.0f;
+    p.z = (float)(int16_t)r.U16() / 1000.0f;
+    return p;
+  };
+  t.HeadPosition = position();
+  t.LeftPosition = position();
+  t.RightPosition = position();
+  t.HeadRotation = UnpackRotation(r.U32());
+  t.LeftRotation = UnpackRotation(r.U32());
+  t.RightRotation = UnpackRotation(r.U32());
+  t.LeftGrip = (float)r.U8() / 255.0f;
+  t.RightGrip = (float)r.U8() / 255.0f;
+  return t;
+}
+
+// Client: the tracking of avatars it owns, to the server.
+void ClientSendAvatars(Scene &scene) {
+  Writer w(Msg::Avatar);
+  bool any = false;
+  for (auto handle : scene.GetAllComponentsWith<AvatarComponent, NetworkObjectComponent>()) {
+    Entity e{handle, &scene};
+    const auto &a = e.GetComponent<AvatarComponent>();
+    if (!a.Tracked || e.GetComponent<NetworkObjectComponent>().Owner != s.LocalID)
+      continue;
+    w.U64(NetworkIDOf(e));
+    WriteTracking(w, a.Tracking);
+    any = true;
+    if (w.Size() >= kMaxUnreliableBytes) {
+      SendRaw(s.Server, w.Data(), false);
+      w = Writer(Msg::Avatar);
+      any = false;
+    }
+  }
+  if (any)
+    SendRaw(s.Server, w.Data(), false);
+}
+
+// Server: every tracked avatar's tracking, to everyone but whoever controls it.
+void ServerSendAvatars(Scene &scene) {
+  struct Tracked {
+    uint64_t ID;
+    uint32_t Owner;
+    const AvatarTracking *Tracking;
+  };
+  std::vector<Tracked> avatars;
+  for (auto handle : scene.GetAllComponentsWith<AvatarComponent, NetworkObjectComponent>()) {
+    Entity e{handle, &scene};
+    const auto &a = e.GetComponent<AvatarComponent>();
+    if (a.Tracked && s.Known.contains((uint64_t)e.GetUUID()))
+      avatars.push_back({(uint64_t)e.GetUUID(), e.GetComponent<NetworkObjectComponent>().Owner, &a.Tracking});
+  }
+  if (avatars.empty())
+    return;
+  const double now = Now();
+  for (auto &[client, conn] : s.Clients) {
+    Writer w(Msg::Avatar);
+    w.F64(now);
+    for (const Tracked &t : avatars) {
+      if (t.Owner == client)
+        continue;
+      w.U64(t.ID);
+      WriteTracking(w, *t.Tracking);
+      if (w.Size() >= kMaxUnreliableBytes) {
+        SendRaw(conn, w.Data(), false);
+        w = Writer(Msg::Avatar);
+        w.F64(now);
+      }
+    }
+    if (w.Size() > 9)
+      SendRaw(conn, w.Data(), false);
+  }
+}
+
+// Clients: other players' avatars tracked as they were a few ticks ago (as their objects are shown).
+void ClientPlaceAvatars() {
+  if (!s.HaveClock)
+    return;
+  const double renderTime = Now() + s.ClockOffset - kInterpolationTicks / std::max(1, s.TickRate);
+  for (auto &[id, samples] : s.AvatarSamples) {
+    if (samples.empty())
+      continue;
+    Entity e = FindLocal(id);
+    if (!e || !e.HasComponent<AvatarComponent>() || !e.HasComponent<NetworkObjectComponent>())
+      continue;
+    const auto &n = e.GetComponent<NetworkObjectComponent>();
+    if (n.Owner == s.LocalID)
+      continue; // (ours: our own scripts track it)
+    while (samples.size() > 2 && samples[1].first <= renderTime)
+      samples.pop_front();
+    AvatarTracking t = samples.front().second;
+    if (!n.Interpolate || renderTime >= samples.back().first) {
+      t = samples.back().second;
+    } else if (samples.size() >= 2 && renderTime > samples[0].first) {
+      const auto &[ta, a] = samples[0];
+      const auto &[tb, b] = samples[1];
+      const float f = (float)glm::clamp((renderTime - ta) / std::max(1e-6, tb - ta), 0.0, 1.0);
+      t.HeadPosition = glm::mix(a.HeadPosition, b.HeadPosition, f);
+      t.LeftPosition = glm::mix(a.LeftPosition, b.LeftPosition, f);
+      t.RightPosition = glm::mix(a.RightPosition, b.RightPosition, f);
+      t.HeadRotation = glm::slerp(a.HeadRotation, b.HeadRotation, f);
+      t.LeftRotation = glm::slerp(a.LeftRotation, b.LeftRotation, f);
+      t.RightRotation = glm::slerp(a.RightRotation, b.RightRotation, f);
+      t.LeftGrip = glm::mix(a.LeftGrip, b.LeftGrip, f);
+      t.RightGrip = glm::mix(a.RightGrip, b.RightGrip, f);
+    }
+    auto &avatar = e.GetComponent<AvatarComponent>();
+    avatar.Tracking = t;
+    avatar.Tracked = true;
+  }
+}
+
 void ClientSendOwned(Scene &scene) {
   Writer w(Msg::OwnerTransform);
   bool any = false;
@@ -588,6 +762,7 @@ void ClientForget(uint64_t networkID) {
     s.LocalOf.erase(it);
   }
   s.Samples.erase(networkID);
+  s.AvatarSamples.erase(networkID);
   ForgetPrediction(networkID);
 }
 
@@ -600,6 +775,7 @@ void ClearObjects() {
   s.NetworkOf.clear();
   s.SpawnedChildren.clear();
   s.Samples.clear();
+  s.AvatarSamples.clear();
   s.InputsOf.clear();
   s.Inputs.clear();
   s.PendingInputs.clear();
@@ -804,6 +980,22 @@ void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
     }
     break;
   }
+  case Msg::Avatar: {
+    const double serverTime = r.F64();
+    while (r.Ok() && r.Left() > 0) {
+      const uint64_t id = r.U64();
+      const AvatarTracking tracking = ReadTracking(r);
+      if (!r.Ok())
+        break;
+      auto &samples = s.AvatarSamples[id];
+      if (!samples.empty() && samples.back().first >= serverTime)
+        continue; // (late: a newer one is here)
+      samples.emplace_back(serverTime, tracking);
+      if (samples.size() > 32)
+        samples.pop_front();
+    }
+    break;
+  }
   case Msg::Owner: {
     const uint64_t id = r.U64();
     const uint32_t owner = r.U32();
@@ -812,6 +1004,7 @@ void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
       SetOwnerOf(e, owner);
       ForgetPrediction(id);
       s.Samples.erase(id); // (from before: it starts again from where it is now)
+      s.AvatarSamples.erase(id);
       if (e) {
         s.PendingTake.erase(e.GetUUID());
         s.PendingRelease.erase(e.GetUUID());
@@ -866,6 +1059,23 @@ void HandleServerMessage(Scene *scene, uint32_t client, const uint8_t *data, siz
       Place(e, pose, scale && n.SyncScale);
       if (flags & kEntryVelocity)
         s.Velocities[id] = motion;
+    }
+    break;
+  }
+  case Msg::Avatar: {
+    while (r.Ok() && r.Left() > 0) {
+      const uint64_t id = r.U64();
+      const AvatarTracking tracking = ReadTracking(r);
+      if (!r.Ok() || !scene)
+        break;
+      Entity e = scene->GetEntityByUUID(id);
+      // Only whoever owns an avatar tracks it.
+      if (!e || !e.HasComponent<AvatarComponent>() || !e.HasComponent<NetworkObjectComponent>() ||
+          e.GetComponent<NetworkObjectComponent>().Owner != client)
+        continue;
+      auto &avatar = e.GetComponent<AvatarComponent>();
+      avatar.Tracking = tracking;
+      avatar.Tracked = true;
     }
     break;
   }
@@ -1631,8 +1841,10 @@ void Network::EndFrame(Scene &scene) {
   if (s.Mode == Mode::Offline)
     return;
   LogStatsIfHeadless();
-  if (s.Mode == Mode::Client)
+  if (s.Mode == Mode::Client) {
     ClientPlaceRemote(scene);
+    ClientPlaceAvatars();
+  }
   const double now = Now();
   if (now < s.NextTick)
     return;
@@ -1641,8 +1853,10 @@ void Network::EndFrame(Scene &scene) {
   if (s.Mode == Mode::Server) {
     ServerTrackObjects(scene);
     ServerSendSnapshots(scene);
+    ServerSendAvatars(scene);
   } else if (s.Connected) {
     ClientSendOwned(scene);
+    ClientSendAvatars(scene);
   }
 }
 

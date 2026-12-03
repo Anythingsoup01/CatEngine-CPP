@@ -493,6 +493,7 @@ static const std::vector<ComponentDrawer> &ComponentDrawers() {
       {"AudioListener", DrawAudioListenerComponent, HasComponentOf<AudioListenerComponent>},
       {"Animator", DrawAnimatorComponent, HasComponentOf<AnimatorComponent>},
       {"NetworkObject", DrawNetworkObjectComponent, HasComponentOf<NetworkObjectComponent>},
+      {"Avatar", DrawAvatarComponent, HasComponentOf<AvatarComponent>},
       {"Panel", DrawPanelComponent, HasComponentOf<PanelComponent>},
       {"Text", DrawTextComponent, HasComponentOf<TextComponent>},
       {"Slider", DrawSliderComponent, HasComponentOf<SliderComponent>},
@@ -1072,6 +1073,43 @@ bool DrawNetworkObjectComponent(Entity selection) {
     ImGui::TreePop();
   }
   return FinishComponent(selection, component, edited, header, "Network Object");
+}
+
+bool DrawAvatarComponent(Entity selection) {
+  CE_PROFILE_FUNCTION();
+  if (!selection.HasComponent<AvatarComponent>())
+    return false;
+  auto &component = selection.GetComponent<AvatarComponent>();
+  bool edited = false;
+  auto header = BeginComponent(selection, "Avatar", component, edited);
+  if (header.Open) {
+    ImGui::Spacing();
+    ImGui::TextDisabled("Posed from its tracking (Avatar.SetTracking) while playing.");
+    if (ImGui::TreeNodeEx("Bones", ImGuiTreeNodeFlags_SpanAvailWidth)) {
+      ImGui::TextDisabled("Children by name (empty: the name shown). Hips, Chest and Head are needed.");
+      for (size_t i = 0; i < (size_t)AvatarBone::Count; ++i) {
+        std::string &name = component.Bones[i];
+        std::string shown = component.BoneName((AvatarBone)i);
+        if (ImGuiDraw::TextEdit(AvatarBoneName((AvatarBone)i), shown)) {
+          name = shown == AvatarBoneName((AvatarBone)i) ? std::string() : shown;
+          edited = true;
+        }
+      }
+      edited |= ImGuiDraw::TextEdit("Finger Prefix", component.FingerPrefix);
+      ImGui::TreePop();
+    }
+    edited |= ImGuiDraw::Vec1("Step Distance", component.StepDistance, 0.01f, 0.01f, 5.0f);
+    edited |= ImGuiDraw::Vec1("Step Duration", component.StepDuration, 0.01f, 0.02f, 5.0f);
+    edited |= ImGuiDraw::Vec1("Step Height", component.StepHeight, 0.01f, 0.0f, 2.0f);
+    edited |= ImGuiDraw::Vec1("Body Turn Angle", component.BodyTurnAngle, 1.0f, 0.0f, 180.0f);
+    edited |= ImGuiDraw::Vec1("Max Finger Curl", component.MaxFingerCurl, 1.0f, 0.0f, 180.0f);
+    edited |= ImGuiDraw::Vec3("Palm Direction", component.PalmDirection, 0.05f);
+    edited |= ImGuiDraw::Vec3("Elbow Direction", component.ElbowDirection, 0.05f);
+    ImGui::TextDisabled("Directions are the right hand's, as made (facing -Z); the left mirrors them.");
+    ImGui::Spacing();
+    ImGui::TreePop();
+  }
+  return FinishComponent(selection, component, edited, header, "Avatar");
 }
 
 bool DrawAnimatorComponent(Entity selection) {

@@ -3,6 +3,7 @@
 #include <unordered_set>
 
 #include "CatEngine/Animation/AnimatorController.h"
+#include "CatEngine/Animation/AvatarIK.h"
 
 #include "UI/EventSystem.h"
 
@@ -342,6 +343,8 @@ private:
   std::unordered_set<UUID> m_AudioStarted; // Play On Start done
   bool m_AudioPaused = false;
   std::unordered_map<UUID, AnimatorPlayback> m_Animators;
+  std::unordered_map<UUID, AvatarRig> m_Avatars; // (built when first posed)
+  std::unordered_set<UUID> m_AvatarsWarned;
   struct ScriptLine {
     glm::vec3 A, B;
     glm::vec4 Color;
@@ -349,6 +352,7 @@ private:
   std::vector<ScriptLine> m_ScriptLines;
   void DrawScriptLines();
   void UpdateAnimators(float dt);
+  void UpdateAvatars(float dt); // (full-body avatars posed from their tracking)
   void UpdateAudio();
   void StopAllAudio();
   AudioSourceState *EnsureAudioSound(Entity entity);

@@ -10,6 +10,7 @@
 #include "Camera.h"
 
 #include "Animator.h"
+#include "Avatar.h"
 #include "AudioListener.h"
 #include "AudioSource.h"
 #include "BoxCollider2D.h"
@@ -59,6 +60,10 @@ namespace CatEngine {
     X(InputText)                 \
     X(Button)                    \
     X(Selectable)                \
+    X(AudioSource)               \
+    X(AudioListener)             \
+    X(Animator)                  \
+    X(Avatar)                    \
     X(EventSystem)
 
 
