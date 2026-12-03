@@ -35,6 +35,7 @@ struct Request {
 };
 std::unordered_map<uint32_t, Ref<Framebuffer>> s_Targets;
 std::unordered_map<uint32_t, AssetHandle> s_TargetTextures; // (runtime assets)
+std::unordered_map<uint32_t, uint32_t> s_TargetLayers;       // render layers instead of the camera's
 uint32_t s_NextID = 1;
 std::vector<Request> s_Queue;
 bool s_ExternalWork = false; // copies into external images recorded since the last FinishGPUWork
@@ -59,10 +60,20 @@ uint32_t CreateTarget(uint32_t width, uint32_t height) {
 void ReleaseTarget(uint32_t id) {
   std::erase_if(s_Queue, [&](const Request &r) { return (r.IsCopy ? r.Copy.Target : r.Render.Target) == id; });
   s_Targets.erase(id);
+  s_TargetLayers.erase(id);
   if (auto it = s_TargetTextures.find(id); it != s_TargetTextures.end()) {
     AssetManager::RemoveRuntimeAsset(it->second);
     s_TargetTextures.erase(it);
   }
+}
+
+void SetTargetRenderLayers(uint32_t id, uint32_t layers) {
+  if (!GetTarget(id))
+    return;
+  if (layers == 0)
+    s_TargetLayers.erase(id);
+  else
+    s_TargetLayers[id] = layers;
 }
 
 AssetHandle GetTargetTexture(uint32_t id) {
@@ -84,6 +95,7 @@ Ref<Framebuffer> GetTarget(uint32_t id) {
 void ReleaseAll() {
   s_Queue.clear();
   s_Targets.clear();
+  s_TargetLayers.clear();
   for (auto &[id, handle] : s_TargetTextures)
     AssetManager::RemoveRuntimeAsset(handle);
   s_TargetTextures.clear();
@@ -181,7 +193,10 @@ void ExecuteQueued() {
       continue;
     }
     if (Ref<Framebuffer> fb = GetTarget(r.Render.Target))
-      r.Render.Context->RenderView(*fb, r.Render.Projection, r.Render.Transform);
+      if (auto layers = s_TargetLayers.find(r.Render.Target); layers != s_TargetLayers.end())
+        r.Render.Context->RenderView(*fb, r.Render.Projection, r.Render.Transform, layers->second);
+      else
+        r.Render.Context->RenderView(*fb, r.Render.Projection, r.Render.Transform);
   }
   if (previous)
     previous->Bind();

@@ -25,5 +25,6 @@
 //  16: Network prediction: Predicted authority, IsControlling, SendInput, ReceiveInput, PollCorrection;
 //      RequestOwnership / ReleaseOwnership (Transferable objects)
 //  17: RenderTexture::GetTexture (what it renders, on a surface: mirrors); the Avatar component
-//      (full-body avatars posed from a head and two hands)
+//      (full-body avatars posed from a head and two hands); render layers: Object::Get/SetRenderLayers,
+//      Camera::culling_mask, RenderTexture::SetRenderLayers; NetworkObject (HasComponent)
 #define CE_SCRIPT_API_VERSION 17

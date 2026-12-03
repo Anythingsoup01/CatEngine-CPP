@@ -50,13 +50,20 @@ struct RenderTexture {
   // (a mirror's surface, a security camera's screen). It shows what was last rendered (a frame
   // behind); while this RenderTexture is itself being rendered, it reads as white. (API 17)
   Texture GetTexture() const { return Texture(m_ID && RenderTexture_GetTexture ? RenderTexture_GetTexture(m_ID) : 0); }
+  // The render layers it draws (a bit each), instead of the primary camera's: a mirror showing
+  // what the player's own eyes leave out (their head). 0: the primary camera's again. (API 17)
+  void SetRenderLayers(uint32_t layers) const {
+    if (m_ID && RenderTexture_SetRenderLayers)
+      RenderTexture_SetRenderLayers(m_ID, layers);
+  }
   uint32_t GetWidth() const { return m_Width; }
   uint32_t GetHeight() const { return m_Height; }
   uint32_t GetID() const { return m_ID; }
 
   // The scene from `position` facing `rotation` (a quaternion x y z w; -Z forward, +Y up), the
   // field of view as four angles in radians: left, right, up, down (left and down negative).
-  // Drawn after this frame's updates, as the primary camera would (its background, its layers).
+  // Drawn after this frame's updates, as the primary camera would (its background, and its layers
+  // unless SetRenderLayers says otherwise).
   void RenderScene(Vector3 position, Vector4 rotation, Vector4 fovLeftRightUpDown, float nearClip = 0.05f,
                    float farClip = 1000.0f) const {
     RenderTexture_RenderScene(m_ID, &position, &rotation, &fovLeftRightUpDown, nearClip, farClip);

@@ -40,6 +40,14 @@ public:
 
   Layer layer() { return Layer{m_EntityID}; }
 
+  // Which render layers it's on: a bit each (bit 0 Default; names in Project Settings > Layers). A
+  // camera draws what's on a layer in its culling_mask. `children`: its descendants too. (API 17)
+  uint32_t GetRenderLayers() const { return m_EntityID ? Object_GetRenderLayers(m_EntityID) : 0u; }
+  void SetRenderLayers(uint32_t layers, bool children = false) const {
+    if (m_EntityID)
+      Object_SetRenderLayers(m_EntityID, layers, children);
+  }
+
   // For the engine's components (AllComponents.h defines them, one per component).
   template <typename T> bool HasComponent();
   template <typename T> T GetComponent();

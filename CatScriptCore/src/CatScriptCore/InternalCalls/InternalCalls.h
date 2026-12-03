@@ -104,6 +104,8 @@ CE_ADD_INTERNAL_CALL(Object_FindObjectsWithTag, uint32_t, const char *, uint64_t
 
 CE_ADD_INTERNAL_CALL(Object_GetLayer, const char *, uint64_t);
 CE_ADD_INTERNAL_CALL(Object_SetLayer, void, uint64_t, const char *);
+CE_ADD_INTERNAL_CALL(Object_GetRenderLayers, uint32_t, uint64_t);
+CE_ADD_INTERNAL_CALL(Object_SetRenderLayers, void, uint64_t, uint32_t, bool);
 
 CE_ADD_INTERNAL_CALL(Object_GetTag, const char *, uint64_t);
 CE_ADD_INTERNAL_CALL(Object_SetTag, void, uint64_t, const char *);
@@ -123,6 +125,8 @@ CE_ADD_INTERNAL_CALL(Camera_SetOrthographic, void, uint64_t);
 CE_ADD_INTERNAL_CALL(Camera_SetPerspective, void, uint64_t);
 CE_ADD_INTERNAL_CALL(Camera_GetBackgroundColor, void, uint64_t, CatEngine::Vector4 *);
 CE_ADD_INTERNAL_CALL(Camera_SetBackgroundColor, void, uint64_t, CatEngine::Vector4 *);
+CE_ADD_INTERNAL_CALL(Camera_GetCullingMask, void, uint64_t, uint32_t *);
+CE_ADD_INTERNAL_CALL(Camera_SetCullingMask, void, uint64_t, uint32_t *);
 
 CE_ADD_INTERNAL_CALL(Rigidbody2D_ApplyForce, void, uint64_t, CatEngine::Vector2 *,
                      CatEngine::Vector2 *, bool);
@@ -225,6 +229,7 @@ CE_ADD_INTERNAL_CALL(DynamicTexture_Release, void, uint64_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene, void, uint32_t, CatEngine::Vector3 *, CatEngine::Vector4 *, CatEngine::Vector4 *, float, float)
 CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage, bool, uint32_t, uint64_t, uint32_t, uint32_t, int32_t)
 CE_ADD_INTERNAL_CALL(RenderTexture_GetTexture, uint64_t, uint32_t)
+CE_ADD_INTERNAL_CALL(RenderTexture_SetRenderLayers, void, uint32_t, uint32_t)
 
 // Audio Internal Calls
 CE_ADD_INTERNAL_CALL(AudioSource_GetClip, uint64_t, uint64_t)

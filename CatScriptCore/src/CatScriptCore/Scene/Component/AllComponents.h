@@ -11,6 +11,7 @@
 
 #include "Animator.h"
 #include "Avatar.h"
+#include "NetworkObject.h"
 #include "AudioListener.h"
 #include "AudioSource.h"
 #include "BoxCollider2D.h"
@@ -64,6 +65,7 @@ namespace CatEngine {
     X(AudioListener)             \
     X(Animator)                  \
     X(Avatar)                    \
+    X(NetworkObject)             \
     X(EventSystem)
 
 

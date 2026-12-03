@@ -1472,7 +1472,7 @@ void Scene::DrawUICanvases() {
   Renderer2D::EndScene();
 }
 
-void Scene::RenderView(Framebuffer &target, const glm::mat4 &projection, const glm::mat4 &cameraTransform) {
+void Scene::RenderView(Framebuffer &target, const glm::mat4 &projection, const glm::mat4 &cameraTransform, uint32_t layers) {
   CE_PROFILE_FUNCTION();
   target.Bind();
   const auto &spec = target.GetSpecification();
@@ -1484,6 +1484,8 @@ void Scene::RenderView(Framebuffer &target, const glm::mat4 &projection, const g
     background = cam.GetComponent<CameraComponent>().BackgroundColor;
     mask = cam.GetComponent<CameraComponent>().CullingMask;
   }
+  if (layers != 0)
+    mask = layers;
   RenderCommand::Clear(background);
   m_RenderMask = mask;
   Render3D(projection * glm::inverse(cameraTransform), glm::vec3(cameraTransform[3]));

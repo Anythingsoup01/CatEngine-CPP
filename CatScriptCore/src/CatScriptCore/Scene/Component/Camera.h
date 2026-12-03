@@ -23,6 +23,8 @@ public:
   // What it clears to (r g b a, 0..1). An alpha of 0 leaves the background see-through where the
   // output is composited (a headset's passthrough).
   Property<Vector4> background_color() const { return {m_EntityID, Camera_GetBackgroundColor, Camera_SetBackgroundColor}; }
+  // The render layers it draws (a bit each; an object shows when it's on one of them). (API 17)
+  Property<uint32_t> culling_mask() const { return {m_EntityID, Camera_GetCullingMask, Camera_SetCullingMask}; }
 
   void SetOrthographic() {
     if (m_EntityID != 0)

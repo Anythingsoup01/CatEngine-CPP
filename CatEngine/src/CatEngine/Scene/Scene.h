@@ -257,7 +257,8 @@ private:
   void DrawUICanvases();
 public:
   // The scene into `target` through any camera (ExternalRendering: script render textures).
-  void RenderView(Framebuffer &target, const glm::mat4 &projection, const glm::mat4 &cameraTransform);
+  // `layers`: the render layers drawn (0: the primary camera's).
+  void RenderView(Framebuffer &target, const glm::mat4 &projection, const glm::mat4 &cameraTransform, uint32_t layers = 0);
 private:
 
 

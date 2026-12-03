@@ -37,8 +37,9 @@ extern bool g_ApplicationRunning;
 namespace CatEngine {
 
 namespace {
-// A headless player has no window to close: Ctrl+C and SIGTERM (a service manager stopping a
-// server) end it the same way, at the end of a frame.
+// Ctrl+C and SIGTERM (a service manager stopping a server, a launcher closing the game) end it as
+// closing its window does, at the end of a frame: it leaves a server it's on, a server tells its
+// players. (A headless player has no window to close: this is how it stops.)
 std::atomic<bool> s_StopRequested = false;
 extern "C" void OnStopSignal(int) { s_StopRequested = true; }
 } // namespace
@@ -50,12 +51,11 @@ Application::Application(const ApplicationSpecification &spec)
 
   RenderAPI::Set(spec.Headless ? RenderAPI::API::None : RenderAPI::Resolve());
   CE_API_INFO("Renderer: {}", spec.Headless ? "none (headless)" : RenderAPI::GetName(RenderAPI::Get()));
-  if (spec.Headless) {
-    s_StopRequested = false;
-    std::signal(SIGINT, OnStopSignal);
-    std::signal(SIGTERM, OnStopSignal);
+  s_StopRequested = false;
+  std::signal(SIGINT, OnStopSignal);
+  std::signal(SIGTERM, OnStopSignal);
+  if (spec.Headless)
     m_TargetFrameRate = std::max(1, spec.HeadlessFrameRate);
-  }
 
   m_CatEngineFilesPath = std::filesystem::current_path();
 

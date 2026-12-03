@@ -27,6 +27,8 @@ Ref<Framebuffer> GetTarget(uint32_t id);
 // The target's image as a texture (a runtime asset, the same one each time; 0 if there's no such
 // target): what's rendered into it shows wherever it's used, a frame later.
 AssetHandle GetTargetTexture(uint32_t id);
+// The render layers drawn into it (a bit each) instead of the primary camera's; 0: the camera's.
+void SetTargetRenderLayers(uint32_t id, uint32_t layers);
 void ReleaseAll(); // (scripts unloading, the project closing)
 
 // The scene from `position` facing `rotation` (-Z forward, +Y up), with a field of view given as

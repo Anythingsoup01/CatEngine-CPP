@@ -259,6 +259,7 @@ static void Graphics_Finish() { ExternalRendering::WaitForGPU(); }
 static uint32_t RenderTexture_Create(uint32_t w, uint32_t h) { return ExternalRendering::CreateTarget(w, h); }
 static void RenderTexture_Release(uint32_t id) { ExternalRendering::ReleaseTarget(id); }
 static uint64_t RenderTexture_GetTexture(uint32_t id) { return ExternalRendering::GetTargetTexture(id); }
+static void RenderTexture_SetRenderLayers(uint32_t id, uint32_t mask) { ExternalRendering::SetTargetRenderLayers(id, mask); }
 static void RenderTexture_RenderScene(uint32_t id, glm::vec3 *position, glm::vec4 *rotation, glm::vec4 *fov, float nearClip, float farClip) {
   if (!position || !rotation || !fov)
     return;
@@ -720,6 +721,23 @@ static uint32_t Object_FindObjectsWithTag(const char *tag, uint64_t *out, uint32
 
 #pragma endregion
 
+static uint32_t Object_GetRenderLayers(UUID entityID) {
+  const Entity &entity = GetEntity(entityID);
+  return entity && entity.HasComponent<LayerComponent>() ? entity.GetComponent<LayerComponent>().RenderLayers : 0u;
+}
+static void SetRenderLayersOf(Entity entity, uint32_t mask, bool children) {
+  entity.GetOrAddComponent<LayerComponent>().RenderLayers = mask;
+  if (!children)
+    return;
+  for (UUID child : entity.GetComponent<RelationshipComponent>().Children)
+    if (Entity c = entity.GetScene()->GetEntityByUUID(child))
+      SetRenderLayersOf(c, mask, true);
+}
+static void Object_SetRenderLayers(UUID entityID, uint32_t mask, bool children) {
+  if (const Entity &entity = GetEntity(entityID))
+    SetRenderLayersOf(entity, mask, children);
+}
+
 static const char *Object_GetLayer(UUID entityID) {
   CE_PROFILE_FUNCTION();
   const Entity &entity = GetEntity(entityID);
@@ -898,6 +916,17 @@ static void Camera_GetBackgroundColor(UUID entityID, glm::vec4 *outColor) {
   const Entity &entity = GetEntity(entityID);
   if (entity && entity.HasComponent<CameraComponent>())
     *outColor = entity.GetComponent<CameraComponent>().BackgroundColor;
+}
+
+static void Camera_GetCullingMask(UUID entityID, uint32_t *out) {
+  const Entity &entity = GetEntity(entityID);
+  if (entity && entity.HasComponent<CameraComponent>())
+    *out = entity.GetComponent<CameraComponent>().CullingMask;
+}
+static void Camera_SetCullingMask(UUID entityID, uint32_t *mask) {
+  const Entity &entity = GetEntity(entityID);
+  if (entity && entity.HasComponent<CameraComponent>())
+    entity.GetComponent<CameraComponent>().CullingMask = *mask;
 }
 
 static void Camera_SetBackgroundColor(UUID entityID, glm::vec4 *color) {
@@ -1774,6 +1803,7 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(RenderTexture_RenderScene);
   CE_ADD_INTERNAL_CALL(RenderTexture_CopyToVulkanImage);
   CE_ADD_INTERNAL_CALL(RenderTexture_GetTexture);
+  CE_ADD_INTERNAL_CALL(RenderTexture_SetRenderLayers);
   CE_ADD_INTERNAL_CALL(DynamicTexture_Create);
   CE_ADD_INTERNAL_CALL(DynamicTexture_SetPixels);
   CE_ADD_INTERNAL_CALL(DynamicTexture_Resize);
@@ -1851,6 +1881,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Object_FindObjectsWithTag);
   CE_ADD_INTERNAL_CALL(Object_GetLayer);
   CE_ADD_INTERNAL_CALL(Object_SetLayer);
+  CE_ADD_INTERNAL_CALL(Object_GetRenderLayers);
+  CE_ADD_INTERNAL_CALL(Object_SetRenderLayers);
   CE_ADD_INTERNAL_CALL(Object_GetTag);
   CE_ADD_INTERNAL_CALL(Object_SetTag);
 
@@ -1871,6 +1903,8 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Camera_SetPerspective);
   CE_ADD_INTERNAL_CALL(Camera_GetBackgroundColor);
   CE_ADD_INTERNAL_CALL(Camera_SetBackgroundColor);
+  CE_ADD_INTERNAL_CALL(Camera_GetCullingMask);
+  CE_ADD_INTERNAL_CALL(Camera_SetCullingMask);
 #pragma endregion
 
 #pragma region Rigidbody2D
