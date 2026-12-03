@@ -14,7 +14,7 @@
 # (CMake checks).
 
 Engine: CatEngine
-Version: 0.1.2
+Version: 0.1.2.1
 ScriptAPI: 12
 BuildPlatformAPI: 4
 
