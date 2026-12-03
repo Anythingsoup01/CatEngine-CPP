@@ -380,6 +380,8 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "Teleport" << YAML::Value << c.Teleport;
     out << YAML::Key << "TeleportReach" << YAML::Value << c.TeleportReach;
     out << YAML::Key << "MaxGroundSlope" << YAML::Value << c.MaxGroundSlope;
+    out << YAML::Key << "FollowGround" << YAML::Value << c.FollowGround;
+    out << YAML::Key << "StepHeight" << YAML::Value << c.StepHeight;
     out << YAML::Key << "PrefabDirty" << YAML::Value << c.PrefabDirty;
     if (s_ClearEditFlags) c.EditDirty = false;
     out << YAML::EndMap;
@@ -565,6 +567,7 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "UpdateOn" << YAML::Value << (it.UpdateOn == UIInputTextUpdate::OnReturn ? "OnReturn" : "OnEdit");
     out << YAML::Key << "CharacterLimit" << YAML::Value << it.CharacterLimit;
     out << YAML::Key << "SelectAllOnFocus" << YAML::Value << it.SelectAllOnFocus;
+    out << YAML::Key << "Password" << YAML::Value << it.Password;
     out << YAML::Key << "Font" << YAML::Value << it.Font;
     out << YAML::Key << "FontSize" << YAML::Value << it.FontSize;
     out << YAML::Key << "Alignment" << YAML::Value << (int)it.Alignment;
@@ -1343,6 +1346,8 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     c.Teleport = node["Teleport"].as<bool>(d.Teleport);
     c.TeleportReach = node["TeleportReach"].as<float>(d.TeleportReach);
     c.MaxGroundSlope = node["MaxGroundSlope"].as<float>(d.MaxGroundSlope);
+    c.FollowGround = node["FollowGround"].as<bool>(d.FollowGround);
+    c.StepHeight = node["StepHeight"].as<float>(d.StepHeight);
     c.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
   if (auto node = entity["XRUIPointerComponent"]) {
@@ -1493,6 +1498,7 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
                                                                            : UIInputTextUpdate::OnEdit;
     it.CharacterLimit = node["CharacterLimit"].as<int32_t>(0);
     it.SelectAllOnFocus = node["SelectAllOnFocus"].as<bool>(false);
+    it.Password = node["Password"].as<bool>(false);
     it.Font = node["Font"].as<AssetHandle>(AssetHandle(0));
     it.FontSize = node["FontSize"].as<float>(defaults.FontSize);
     it.Alignment = (TextAlignment)std::clamp(node["Alignment"].as<int>(0), 0, 2);

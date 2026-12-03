@@ -7,7 +7,10 @@
 #include "CatScriptCore/Types/Vector.h"
 
 #include <cstdint>
+#include <algorithm>
+#include <initializer_list>
 #include <string>
+#include <vector>
 
 namespace CatEngine {
 
@@ -27,6 +30,19 @@ namespace CatEngine {
 // Registered, it's also a choice in Project Settings > Physics. When scripts reload it goes,
 // and the game moves back to the project's engine first.
 // ---------------------------------------------------------------------------------------------
+// What a shape query found (Physics::ShapeHit), and what it looks at (Physics::QueryOptions).
+struct PhysicsShapeHit {
+  uint64_t Entity = 0;
+  Vector3 Point;         // on the collider, nearest the query (a cast: where it touched)
+  Vector3 Normal;        // from the collider out toward the query
+  float Distance = 0.0f; // an overlap: how far inside; a cast: how far along, 0..1
+};
+struct PhysicsQueryOptions {
+  uint64_t Ignore = 0;           // this object and everything under it (the caster's own body)
+  bool Triggers = false;         // include trigger colliders
+  uint32_t Layers = 0xFFFFFFFFu; // interaction layers to look at (LayerMask)
+};
+
 class Physics {
 public:
   enum class Dimension : int32_t { Two = 2, Three = 3 };
@@ -57,6 +73,43 @@ public:
   // The nearest body between two points (sensors ignored).
   static bool RayCast(Dimension dimension, Vector3 from, Vector3 to, RayHit &hit) {
     return Physics_RayCast((int32_t)dimension, &from, &to, &hit.Entity, &hit.Point, &hit.Normal);
+  }
+
+  // ---- Shape queries (3D, API 19) ----
+  // Worked out from the 3D colliders themselves (the same on every physics engine, and on a
+  // server); mesh colliders by their triangles. Inactive objects are left out, and objects on
+  // interaction layers outside the options' mask.
+  // (declared outside the class: a default argument can't use a nested struct's initializers)
+  using ShapeHit = PhysicsShapeHit;
+  using QueryOptions = PhysicsQueryOptions;
+  // The mask of interaction layers by name (Settings > Layers): LayerMask({"Creatures", "Default"}).
+  static uint32_t LayerMask(std::initializer_list<const char *> names) {
+    uint32_t mask = 0;
+    for (const char *name : names)
+      if (const int32_t i = Physics_LayerIndex ? Physics_LayerIndex(name) : -1; i >= 0 && i < 32)
+        mask |= 1u << i;
+    return mask;
+  }
+  // What's within `radius` of the segment a..b (a capsule), deepest first.
+  static std::vector<ShapeHit> OverlapCapsule(Vector3 a, Vector3 b, float radius, QueryOptions options = {}) {
+    std::vector<ShapeHit> hits;
+    if (!Physics_Overlap)
+      return hits;
+    hits.resize(16);
+    int32_t n = Physics_Overlap(&a, &b, radius, options.Ignore, options.Triggers, options.Layers, hits.data(), (int32_t)hits.size());
+    if (n > (int32_t)hits.size()) {
+      hits.resize(n);
+      n = Physics_Overlap(&a, &b, radius, options.Ignore, options.Triggers, options.Layers, hits.data(), (int32_t)hits.size());
+    }
+    hits.resize(std::max(0, std::min(n, (int32_t)hits.size())));
+    return hits;
+  }
+  static std::vector<ShapeHit> OverlapSphere(Vector3 center, float radius, QueryOptions options = {}) {
+    return OverlapCapsule(center, center, radius, options);
+  }
+  // The first thing a sphere moving from `from` to `to` touches.
+  static bool SphereCast(Vector3 from, Vector3 to, float radius, ShapeHit &hit, QueryOptions options = {}) {
+    return Physics_SphereCast && Physics_SphereCast(&from, &to, radius, options.Ignore, options.Triggers, options.Layers, &hit);
   }
 };
 

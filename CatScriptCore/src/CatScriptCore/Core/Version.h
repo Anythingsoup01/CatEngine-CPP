@@ -29,4 +29,8 @@
 //      Camera::culling_mask, RenderTexture::SetRenderLayers; NetworkObject (HasComponent)
 //  18: XR built in (XR/XR.h: XR, XRAnchors, XRSimulator; the XR Rig, Grabbable, Locomotion, UI Pointer,
 //      Hand Model and Avatar components): the OpenXR package's API, run by the engine
-#define CE_SCRIPT_API_VERSION 18
+//  19: Database and Crypto (Core/Database.h: SQLite for game servers, password hashes),
+//      Application::GetDataPath; Physics::OverlapCapsule / OverlapSphere / SphereCast (shape
+//      queries); the MeshRenderer component (active, mesh, materials); Avatar::GetTracking;
+//      InputText::password() (shown as *s); XRLocomotion::moveSpeed()
+#define CE_SCRIPT_API_VERSION 19

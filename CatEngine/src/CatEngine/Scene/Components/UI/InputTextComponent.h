@@ -36,6 +36,7 @@ struct InputTextComponent {
   UIInputTextUpdate UpdateOn = UIInputTextUpdate::OnEdit;
   int32_t CharacterLimit = 0; // 0: no limit
   bool SelectAllOnFocus = false;
+  bool Password = false; // shows a * for each character (and can't be copied from)
 
   AssetHandle Font = 0; // 0: the default font
   float FontSize = 24.0f;

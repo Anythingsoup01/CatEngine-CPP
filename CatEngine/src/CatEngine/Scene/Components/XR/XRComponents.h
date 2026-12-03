@@ -86,6 +86,10 @@ struct XRLocomotionComponent {
   bool Teleport = true;
   float TeleportReach = 8.0f;   // the arc's launch speed: how far it carries
   float MaxGroundSlope = 40.0f; // degrees: steeper isn't somewhere to stand
+  // Walking follows the ground (hills, steps up to StepHeight), falls off edges, and stops at
+  // walls (colliders steeper than MaxGroundSlope). Off: walking stays on the rig's own level.
+  bool FollowGround = true;
+  float StepHeight = 0.35f;     // metres: higher than this is a wall
 
   bool EditDirty = false;
   bool PrefabDirty = false;
@@ -93,6 +97,7 @@ struct XRLocomotionComponent {
   // While playing (not saved)
   bool SnapReady = true, Aiming = false, TargetValid = false;
   glm::vec3 Target{0.0f};
+  float FallSpeed = 0.0f; // (metres a second, while over nothing)
 };
 
 // Uses world-space UI with your hands. Put it on the XR Rig. The scene needs an Event System, and

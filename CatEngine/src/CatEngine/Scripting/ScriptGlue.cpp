@@ -29,8 +29,11 @@
 #include "ScriptEngine.h"
 #include "EditorScripting.h"
 
+#include "CatEngine/Core/DataPath.h"
+#include "CatEngine/Database/Database.h"
 #include "CatEngine/Network/Network.h"
 #include "CatEngine/Physics/Physics.h"
+#include "CatEngine/Physics/PhysicsQueries.h"
 #include "CatEngine/Project/Project.h"
 #include "CatEngine/Packages/PackageManager.h"
 
@@ -508,9 +511,53 @@ static int32_t XRGrabbable_GetHeldBy(UUID id) {
   const Entity e = GetEntity(id);
   return e && e.HasComponent<XRGrabbableComponent>() ? e.GetComponent<XRGrabbableComponent>().HeldBy : -1;
 }
+static void XRLocomotion_GetMoveSpeed(UUID id, float *out) {
+  const Entity e = GetEntity(id);
+  if (e && e.HasComponent<XRLocomotionComponent>())
+    *out = e.GetComponent<XRLocomotionComponent>().MoveSpeed;
+}
+static void XRLocomotion_SetMoveSpeed(UUID id, float *in) {
+  const Entity e = GetEntity(id);
+  if (e && e.HasComponent<XRLocomotionComponent>())
+    e.GetComponent<XRLocomotionComponent>().MoveSpeed = std::max(0.0f, *in);
+}
 static bool XRAvatar_IsDriving(UUID id) {
   const Entity e = GetEntity(id);
   return e && e.HasComponent<XRAvatarComponent>() && e.GetComponent<XRAvatarComponent>().Driving;
+}
+
+// ---- Databases, passwords, the data folder (API 19) ----
+static uint32_t Database_Open(const char *path) { return path ? Database::Open(path) : 0; }
+static void Database_Close(uint32_t db) { Database::Close(db); }
+static uint32_t Database_Prepare(uint32_t db, const char *sql) { return sql ? Database::Prepare(db, sql) : 0; }
+static bool Database_Bind(uint32_t stmt, int32_t index, int32_t type, int64_t integer, double real, const uint8_t *data, int32_t size) {
+  return Database::Bind(stmt, index, (Database::ValueType)type, integer, real, data, size);
+}
+static int32_t Database_Step(uint32_t stmt) { return Database::Step(stmt); }
+static bool Database_Reset(uint32_t stmt) { return Database::Reset(stmt); }
+static void Database_Finalize(uint32_t stmt) { Database::Finalize(stmt); }
+static int32_t Database_ColumnCount(uint32_t stmt) { return Database::ColumnCount(stmt); }
+static const char *Database_ColumnName(uint32_t stmt, int32_t column) { return Database::ColumnName(stmt, column); }
+static int32_t Database_ColumnType(uint32_t stmt, int32_t column) { return (int32_t)Database::ColumnType(stmt, column); }
+static int64_t Database_ColumnInteger(uint32_t stmt, int32_t column) { return Database::ColumnInteger(stmt, column); }
+static double Database_ColumnReal(uint32_t stmt, int32_t column) { return Database::ColumnReal(stmt, column); }
+static int32_t Database_ColumnBytes(uint32_t stmt, int32_t column, const uint8_t **data) { return Database::ColumnBytes(stmt, column, data); }
+// what: 0 the last inserted row's ID, 1 the rows the last statement changed
+static int64_t Database_GetInfo(uint32_t db, int32_t what) { return what == 0 ? Database::LastInsertID(db) : Database::Changes(db); }
+static const char *Database_LastError(uint32_t db) { return Database::LastError(db); }
+static std::string s_PasswordHash;
+static const char *Crypto_HashPassword(const char *password) {
+  s_PasswordHash = password ? Crypto::HashPassword(password) : std::string();
+  return s_PasswordHash.c_str();
+}
+static bool Crypto_VerifyPassword(const char *password, const char *stored) {
+  return password && stored && Crypto::VerifyPassword(password, stored);
+}
+static bool Crypto_RandomBytes(uint8_t *out, int32_t count) { return out && count > 0 && Crypto::RandomBytes(out, (size_t)count); }
+static std::string s_DataPath;
+static const char *Application_GetDataPath() {
+  s_DataPath = GetDataPath().string();
+  return s_DataPath.c_str();
 }
 
 static void Avatar_SetTracking(UUID id, glm::vec3 *positions, glm::vec3 *rotations) {
@@ -551,6 +598,26 @@ static void Avatar_SetGrip(UUID id, float left, float right) {
 static bool Avatar_IsTracked(UUID id) {
   Entity e = SceneEntityWith(id, HasAvatar);
   return e && e.GetComponent<AvatarComponent>().Tracked;
+}
+// Where a tracked point is now, in the world (point: 0 head, 1 left hand, 2 right hand; rotation
+// as Euler radians) and its grip (hands): what its controller sent, on every peer (API 19).
+static bool Avatar_GetTracking(UUID id, int32_t point, glm::vec3 *position, glm::vec3 *rotation, float *grip) {
+  Entity e = SceneEntityWith(id, HasAvatar);
+  if (!e || point < 0 || point > 2)
+    return false;
+  const auto &a = e.GetComponent<AvatarComponent>();
+  const glm::mat4 world = e.GetWorldTransform();
+  glm::vec3 p, r, s;
+  Math::DecomposeTransform(world, p, r, s);
+  const glm::vec3 local[3] = {a.Tracking.HeadPosition, a.Tracking.LeftPosition, a.Tracking.RightPosition};
+  const glm::quat turn[3] = {a.Tracking.HeadRotation, a.Tracking.LeftRotation, a.Tracking.RightRotation};
+  if (position)
+    *position = glm::vec3(world * glm::vec4(local[point], 1.0f));
+  if (rotation)
+    *rotation = glm::eulerAngles(glm::normalize(glm::quat(r) * turn[point]));
+  if (grip)
+    *grip = point == 1 ? a.Tracking.LeftGrip : point == 2 ? a.Tracking.RightGrip : 0.0f;
+  return a.Tracked;
 }
 
 static bool HasAnimator(Entity e) { return e.HasComponent<AnimatorComponent>(); }
@@ -1139,6 +1206,42 @@ static bool Physics_RayCast(int32_t dimension, glm::vec3 *from, glm::vec3 *to, u
   return hit;
 }
 
+// Shape queries (API 19). A hit as scripts lay it out (Physics.h's ShapeHit).
+struct ScriptShapeHit {
+  uint64_t Entity;
+  float Point[3], Normal[3];
+  float Distance;
+};
+static ScriptShapeHit ToScriptHit(const PhysicsQueries::Hit &h) {
+  return {(uint64_t)h.Entity, {h.Point.x, h.Point.y, h.Point.z}, {h.Normal.x, h.Normal.y, h.Normal.z}, h.Distance};
+}
+static int32_t Physics_LayerIndex(const char *name) {
+  return name && Project::GetActive() ? Project::GetConfig().Layers.InteractionIndex(name) : -1;
+}
+static int32_t Physics_Overlap(glm::vec3 *a, glm::vec3 *b, float radius, uint64_t ignore, bool triggers, uint32_t layers, void *out,
+                               int32_t capacity) {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  if (!scene || !a || !b)
+    return 0;
+  const auto hits = PhysicsQueries::Overlap(*scene, *a, *b, radius, {ignore, {}, triggers, layers});
+  auto *dst = static_cast<ScriptShapeHit *>(out);
+  for (int32_t i = 0; dst && i < capacity && i < (int32_t)hits.size(); ++i)
+    dst[i] = ToScriptHit(hits[i]);
+  return (int32_t)hits.size();
+}
+static bool Physics_SphereCast(glm::vec3 *from, glm::vec3 *to, float radius, uint64_t ignore, bool triggers, uint32_t layers,
+                               void *out) {
+  CE_PROFILE_FUNCTION();
+  Ref<Scene> scene = ScriptEngine::GetMutable().GetSceneContext();
+  PhysicsQueries::Hit hit;
+  if (!scene || !from || !to || !PhysicsQueries::SphereCast(*scene, *from, *to, radius, {ignore, {}, triggers, layers}, hit))
+    return false;
+  if (out)
+    *static_cast<ScriptShapeHit *>(out) = ToScriptHit(hit);
+  return true;
+}
+
 #pragma endregion
 
 #pragma region Rigidbody3D
@@ -1592,6 +1695,47 @@ static void Transform_SetLocalScale(UUID entityID, glm::vec3 *scale) {
 
 #pragma endregion
 
+#pragma region MeshRenderer
+
+static MeshRendererComponent *MeshRendererOf(UUID id) {
+  Entity e = GetEntity(id);
+  return e && e.HasComponent<MeshRendererComponent>() ? &e.GetComponent<MeshRendererComponent>() : nullptr;
+}
+static void MeshRenderer_GetActive(UUID id, bool *out) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  *out = m && m->Active;
+}
+static void MeshRenderer_SetActive(UUID id, bool *active) {
+  if (MeshRendererComponent *m = MeshRendererOf(id))
+    m->Active = *active;
+}
+static void MeshRenderer_GetMesh(UUID id, uint64_t *out) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  *out = m ? (uint64_t)m->Mesh : 0;
+}
+static void MeshRenderer_SetMesh(UUID id, uint64_t *mesh) {
+  if (MeshRendererComponent *m = MeshRendererOf(id))
+    m->Mesh = *mesh;
+}
+static uint64_t MeshRenderer_GetMaterial(UUID id, int32_t submesh) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  return m && submesh >= 0 && submesh < (int32_t)m->Materials.size() ? (uint64_t)m->Materials[submesh] : 0;
+}
+static void MeshRenderer_SetMaterial(UUID id, int32_t submesh, uint64_t material) {
+  MeshRendererComponent *m = MeshRendererOf(id);
+  if (!m || submesh < 0 || submesh > 255)
+    return;
+  if (submesh >= (int32_t)m->Materials.size())
+    m->Materials.resize(submesh + 1, 0);
+  m->Materials[submesh] = material;
+}
+static int32_t MeshRenderer_GetMaterialCount(UUID id) {
+  const MeshRendererComponent *m = MeshRendererOf(id);
+  return m ? (int32_t)m->Materials.size() : 0;
+}
+
+#pragma endregion
+
 #pragma region Sprite
 
 static void SpriteRenderer_GetColor(UUID entityID, glm::vec4 *outColor) {
@@ -1929,8 +2073,30 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(XRSimulator_SetHandTracking);
   CE_ADD_INTERNAL_CALL(XRSimulator_Release);
   CE_ADD_INTERNAL_CALL(XRGrabbable_GetHeldBy);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_GetMoveSpeed);
+  CE_ADD_INTERNAL_CALL(XRLocomotion_SetMoveSpeed);
   CE_ADD_INTERNAL_CALL(XRAvatar_IsDriving);
+  CE_ADD_INTERNAL_CALL(Database_Open);
+  CE_ADD_INTERNAL_CALL(Database_Close);
+  CE_ADD_INTERNAL_CALL(Database_Prepare);
+  CE_ADD_INTERNAL_CALL(Database_Bind);
+  CE_ADD_INTERNAL_CALL(Database_Step);
+  CE_ADD_INTERNAL_CALL(Database_Reset);
+  CE_ADD_INTERNAL_CALL(Database_Finalize);
+  CE_ADD_INTERNAL_CALL(Database_ColumnCount);
+  CE_ADD_INTERNAL_CALL(Database_ColumnName);
+  CE_ADD_INTERNAL_CALL(Database_ColumnType);
+  CE_ADD_INTERNAL_CALL(Database_ColumnInteger);
+  CE_ADD_INTERNAL_CALL(Database_ColumnReal);
+  CE_ADD_INTERNAL_CALL(Database_ColumnBytes);
+  CE_ADD_INTERNAL_CALL(Database_GetInfo);
+  CE_ADD_INTERNAL_CALL(Database_LastError);
+  CE_ADD_INTERNAL_CALL(Crypto_HashPassword);
+  CE_ADD_INTERNAL_CALL(Crypto_VerifyPassword);
+  CE_ADD_INTERNAL_CALL(Crypto_RandomBytes);
+  CE_ADD_INTERNAL_CALL(Application_GetDataPath);
   CE_ADD_INTERNAL_CALL(Avatar_SetGrip);
+  CE_ADD_INTERNAL_CALL(Avatar_GetTracking);
   CE_ADD_INTERNAL_CALL(Avatar_IsTracked);
   CE_ADD_INTERNAL_CALL(Animator_SetFloat);
   CE_ADD_INTERNAL_CALL(Animator_SetTrigger);
@@ -2069,6 +2235,9 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Physics_SetGravity);
   CE_ADD_INTERNAL_CALL(Physics_GetGravity);
   CE_ADD_INTERNAL_CALL(Physics_RayCast);
+  CE_ADD_INTERNAL_CALL(Physics_LayerIndex);
+  CE_ADD_INTERNAL_CALL(Physics_Overlap);
+  CE_ADD_INTERNAL_CALL(Physics_SphereCast);
   CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyForce);
   CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyImpulse);
   CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyTorque);
@@ -2179,6 +2348,13 @@ void ScriptGlue::RegisterFunctions() {
 
 #pragma region Sprite
 
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetActive);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_SetActive);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetMesh);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_SetMesh);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetMaterial);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_SetMaterial);
+  CE_ADD_INTERNAL_CALL(MeshRenderer_GetMaterialCount);
   CE_ADD_INTERNAL_CALL(SpriteRenderer_GetColor);
   CE_ADD_INTERNAL_CALL(SpriteRenderer_SetColor);
   CE_ADD_INTERNAL_CALL(SpriteRenderer_GetTextureID);

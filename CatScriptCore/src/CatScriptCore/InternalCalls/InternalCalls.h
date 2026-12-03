@@ -146,6 +146,10 @@ CE_ADD_INTERNAL_CALL(Physics_SetGravity, void, int32_t, CatEngine::Vector3 *);
 CE_ADD_INTERNAL_CALL(Physics_GetGravity, void, int32_t, CatEngine::Vector3 *);
 CE_ADD_INTERNAL_CALL(Physics_RayCast, bool, int32_t, CatEngine::Vector3 *, CatEngine::Vector3 *, uint64_t *, CatEngine::Vector3 *,
                      CatEngine::Vector3 *);
+// Shape queries (API 19): `out` is Physics::ShapeHit[]
+CE_ADD_INTERNAL_CALL(Physics_LayerIndex, int32_t, const char *)
+CE_ADD_INTERNAL_CALL(Physics_Overlap, int32_t, CatEngine::Vector3 *, CatEngine::Vector3 *, float, uint64_t, bool, uint32_t, void *, int32_t)
+CE_ADD_INTERNAL_CALL(Physics_SphereCast, bool, CatEngine::Vector3 *, CatEngine::Vector3 *, float, uint64_t, bool, uint32_t, void *)
 CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyForce, void, uint64_t, CatEngine::Vector3 *, CatEngine::Vector3 *, bool);
 CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyImpulse, void, uint64_t, CatEngine::Vector3 *, CatEngine::Vector3 *, bool);
 CE_ADD_INTERNAL_CALL(Rigidbody3D_ApplyTorque, void, uint64_t, CatEngine::Vector3 *, bool);
@@ -245,6 +249,7 @@ CE_ADD_INTERNAL_CALL(Avatar_SetTracking, void, uint64_t, CatEngine::Vector3 *, C
 CE_ADD_INTERNAL_CALL(Avatar_SetTrackingFromObjects, void, uint64_t, uint64_t, uint64_t, uint64_t)
 CE_ADD_INTERNAL_CALL(Avatar_SetGrip, void, uint64_t, float, float)
 CE_ADD_INTERNAL_CALL(Avatar_IsTracked, bool, uint64_t)
+CE_ADD_INTERNAL_CALL(Avatar_GetTracking, bool, uint64_t, int32_t, CatEngine::Vector3 *, CatEngine::Vector3 *, float *)
 // XR (API 18): poses are XRPose (CatScriptCore/XR/XR.h)
 CE_ADD_INTERNAL_CALL(XR_GetFlags, int32_t)
 CE_ADD_INTERNAL_CALL(XR_GetName, const char *, int32_t)
@@ -273,7 +278,29 @@ CE_ADD_INTERNAL_CALL(XRSimulator_SetButton, void, int32_t, int32_t, bool)
 CE_ADD_INTERNAL_CALL(XRSimulator_SetHandTracking, void, int32_t, bool, const float *, float, int32_t)
 CE_ADD_INTERNAL_CALL(XRSimulator_Release, void)
 CE_ADD_INTERNAL_CALL(XRGrabbable_GetHeldBy, int32_t, uint64_t)
+CE_ADD_INTERNAL_CALL(XRLocomotion_GetMoveSpeed, void, uint64_t, float *)
+CE_ADD_INTERNAL_CALL(XRLocomotion_SetMoveSpeed, void, uint64_t, float *)
 CE_ADD_INTERNAL_CALL(XRAvatar_IsDriving, bool, uint64_t)
+// Databases, passwords, the data folder (API 19): Core/Database.h
+CE_ADD_INTERNAL_CALL(Database_Open, uint32_t, const char *)
+CE_ADD_INTERNAL_CALL(Database_Close, void, uint32_t)
+CE_ADD_INTERNAL_CALL(Database_Prepare, uint32_t, uint32_t, const char *)
+CE_ADD_INTERNAL_CALL(Database_Bind, bool, uint32_t, int32_t, int32_t, int64_t, double, const uint8_t *, int32_t)
+CE_ADD_INTERNAL_CALL(Database_Step, int32_t, uint32_t)
+CE_ADD_INTERNAL_CALL(Database_Reset, bool, uint32_t)
+CE_ADD_INTERNAL_CALL(Database_Finalize, void, uint32_t)
+CE_ADD_INTERNAL_CALL(Database_ColumnCount, int32_t, uint32_t)
+CE_ADD_INTERNAL_CALL(Database_ColumnName, const char *, uint32_t, int32_t)
+CE_ADD_INTERNAL_CALL(Database_ColumnType, int32_t, uint32_t, int32_t)
+CE_ADD_INTERNAL_CALL(Database_ColumnInteger, int64_t, uint32_t, int32_t)
+CE_ADD_INTERNAL_CALL(Database_ColumnReal, double, uint32_t, int32_t)
+CE_ADD_INTERNAL_CALL(Database_ColumnBytes, int32_t, uint32_t, int32_t, const uint8_t **)
+CE_ADD_INTERNAL_CALL(Database_GetInfo, int64_t, uint32_t, int32_t)
+CE_ADD_INTERNAL_CALL(Database_LastError, const char *, uint32_t)
+CE_ADD_INTERNAL_CALL(Crypto_HashPassword, const char *, const char *)
+CE_ADD_INTERNAL_CALL(Crypto_VerifyPassword, bool, const char *, const char *)
+CE_ADD_INTERNAL_CALL(Crypto_RandomBytes, bool, uint8_t *, int32_t)
+CE_ADD_INTERNAL_CALL(Application_GetDataPath, const char *)
 CE_ADD_INTERNAL_CALL(Animator_SetFloat, void, uint64_t, const char *, float)
 CE_ADD_INTERNAL_CALL(Animator_SetTrigger, void, uint64_t, const char *, bool)
 CE_ADD_INTERNAL_CALL(Animator_GetFloat, float, uint64_t, const char *)
@@ -347,6 +374,14 @@ CE_ADD_INTERNAL_CALL(Transform_SetLocalScale, void, uint64_t, CatEngine::Vector3
 
 // Sprite Renderer Internal Calls
 CE_ADD_INTERNAL_CALL(SpriteRenderer_GetColor, void, uint64_t, CatEngine::Vector4 *);
+// Mesh Renderer (API 19)
+CE_ADD_INTERNAL_CALL(MeshRenderer_GetActive, void, uint64_t, bool *)
+CE_ADD_INTERNAL_CALL(MeshRenderer_SetActive, void, uint64_t, bool *)
+CE_ADD_INTERNAL_CALL(MeshRenderer_GetMesh, void, uint64_t, uint64_t *)
+CE_ADD_INTERNAL_CALL(MeshRenderer_SetMesh, void, uint64_t, uint64_t *)
+CE_ADD_INTERNAL_CALL(MeshRenderer_GetMaterial, uint64_t, uint64_t, int32_t)
+CE_ADD_INTERNAL_CALL(MeshRenderer_SetMaterial, void, uint64_t, int32_t, uint64_t)
+CE_ADD_INTERNAL_CALL(MeshRenderer_GetMaterialCount, int32_t, uint64_t)
 CE_ADD_INTERNAL_CALL(SpriteRenderer_SetColor, void, uint64_t, CatEngine::Vector4 *);
 CE_ADD_INTERNAL_CALL(SpriteRenderer_GetTextureID, void, uint64_t, uint64_t *);
 CE_ADD_INTERNAL_CALL(SpriteRenderer_SetTextureID, void, uint64_t, uint64_t *);

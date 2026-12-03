@@ -119,6 +119,7 @@ src/CatEngine/Layer/Layer.cpp
 src/CatEngine/Layer/LayerStack.cpp
 src/CatEngine/FileDialog/FileDialog.cpp
 src/CatEngine/Physics/Physics.cpp
+src/CatEngine/Physics/PhysicsQueries.cpp
 src/CatEngine/Physics/PhysicsBackends.cpp
 src/CatEngine/Math/Math.cpp
 src/CatEngine/Project/Project.cpp
@@ -167,6 +168,7 @@ src/CatEngine/Core/UUID.cpp
 src/CatEngine/Core/Log.cpp
 src/CatEngine/Core/LoadingScreen.cpp
 src/CatEngine/Core/Application.cpp
+src/CatEngine/Core/DataPath.cpp
 src/CatEngine/Module/ModuleManager.cpp
 src/CatEngine/Editor/EditorExtensions.cpp
 src/CatEngine/Debug/Instrumentor.cpp
@@ -487,9 +489,20 @@ if(NOT ANDROID)
     GIT_SHALLOW ON)
   FetchContent_MakeAvailable(GameNetworkingSockets)
   target_sources(CatEngine PRIVATE src/CatEngine/Network/Network.cpp src/CatEngine/Network/GameNetworkingSocketsTransport.cpp)
+  # Databases for game servers (Database/): the system's SQLite; passwords hashed with OpenSSL.
+  find_package(SQLite3 REQUIRED)
+  find_package(OpenSSL REQUIRED)
+  target_sources(CatEngine PRIVATE src/CatEngine/Database/Database.cpp)
+  if(TARGET SQLite3::SQLite3) # (CMake 4; older ones call it SQLite::SQLite3)
+    target_link_libraries(CatEngine PRIVATE SQLite3::SQLite3)
+  else()
+    target_link_libraries(CatEngine PRIVATE SQLite::SQLite3)
+  endif()
+  target_link_libraries(CatEngine PRIVATE OpenSSL::Crypto)
 else()
   # (Not built for Android yet: Offline, and starting a server or connecting says so.)
   target_sources(CatEngine PRIVATE src/CatEngine/Network/NetworkUnavailable.cpp)
+  target_sources(CatEngine PRIVATE src/CatEngine/Database/DatabaseUnavailable.cpp)
 endif()
 
 # OpenXR (XR/): Khronos's loader finds the headset's runtime (SteamVR, Monado, WiVRn, a Quest's

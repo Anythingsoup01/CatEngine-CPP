@@ -3,6 +3,7 @@
 #include "NetworkTransport.h"
 
 #include "CatEngine/Core/Application.h"
+#include "CatEngine/Core/DataPath.h"
 #include "CatEngine/Physics/Physics.h"
 #include "CatEngine/Scene/Components/Physics/Physics3D.h"
 #include "CatEngine/Scene/Components/Physics/Rigidbody2D.h"
@@ -1318,8 +1319,13 @@ bool Network::StartServer(uint16_t port, uint32_t maxClients) {
 }
 
 bool Network::StartServer(const ServerConfig &config) {
-  if (s.Mode == Mode::Offline)
+  if (s.Mode == Mode::Offline) {
     SetTickRate(config.TickRate);
+    if (!config.DataFolder.empty()) {
+      SetDataPathOverride(config.DataFolder);
+      CE_CLI_INFO("Network: the server's data folder: {}", config.DataFolder);
+    }
+  }
   return StartServer(config.Port, config.MaxClients);
 }
 
@@ -1868,6 +1874,9 @@ bool Network::LoadServerConfig(const std::filesystem::path &path, ServerConfig &
     out.TickRate = std::clamp(root["TickRate"].as<int>(out.TickRate), 1, 120);
     out.Scene = root["Scene"].as<std::string>(out.Scene);
     out.Headless = root["Headless"].as<bool>(out.Headless);
+    out.DataFolder = root["DataFolder"].as<std::string>(out.DataFolder);
+    if (!out.DataFolder.empty() && std::filesystem::path(out.DataFolder).is_relative())
+      out.DataFolder = (std::filesystem::absolute(path).parent_path() / out.DataFolder).lexically_normal().string();
     return true;
   } catch (const std::exception &e) {
     CE_CLI_ERROR("Network: couldn't read the server config {}: {}", path.string(), e.what());
@@ -1883,11 +1892,14 @@ bool Network::SaveServerConfig(const std::filesystem::path &path, const ServerCo
   out << YAML::Key << "TickRate" << YAML::Value << config.TickRate;
   out << YAML::Key << "Scene" << YAML::Value << config.Scene;
   out << YAML::Key << "Headless" << YAML::Value << config.Headless;
+  if (!config.DataFolder.empty())
+    out << YAML::Key << "DataFolder" << YAML::Value << config.DataFolder;
   out << YAML::EndMap;
   std::ofstream file(path);
   file << "# A CatEngine dedicated server: CatRuntime --server-config " << path.filename().string() << "\n"
        << "# Port: the UDP port clients connect to. Scene: the scene it plays (empty: the start scene).\n"
        << "# Headless: no window (a dedicated server).\n"
+       << "# DataFolder (optional): where the game keeps its data, e.g. its database (beside this file if relative).\n"
        << out.c_str() << "\n";
   return (bool)file;
 }

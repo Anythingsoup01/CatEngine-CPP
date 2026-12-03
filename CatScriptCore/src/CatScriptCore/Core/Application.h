@@ -35,6 +35,12 @@ public:
   }
   // The project's Assets folder, absolute ("" before API 7). A package's own files are under
   // Packages/<Name> there.
+  // Where the game keeps what it writes between runs (API 19): <data home>/CatEngine/<game>/, or a
+  // dedicated server's DataFolder. Made when asked for.
+  static std::string GetDataPath() {
+    const char *path = Application_GetDataPath ? Application_GetDataPath() : nullptr;
+    return path ? std::string(path) : std::string();
+  }
   static std::string GetAssetsPath() {
     const char *path = Application_GetAssetsPath ? Application_GetAssetsPath() : nullptr;
     return path ? std::string(path) : std::string();

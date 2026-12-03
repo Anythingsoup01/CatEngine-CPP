@@ -383,6 +383,7 @@ public:
   EnumProperty<InputTextUpdate> updateOn() const { return {m_EntityID, InputText_GetUpdateOn, InputText_SetUpdateOn}; }
   Property<int32_t> characterLimit() const { return {m_EntityID, InputText_GetCharacterLimit, InputText_SetCharacterLimit}; }
   Property<bool> selectAllOnFocus() const { return {m_EntityID, InputText_GetSelectAllOnFocus, InputText_SetSelectAllOnFocus}; }
+  Property<bool> password() const { return {m_EntityID, InputText_GetPassword, InputText_SetPassword}; } // shown as *s
   Property<uint64_t> font() const { return {m_EntityID, InputText_GetFont, InputText_SetFont}; }
   Property<float> fontSize() const { return {m_EntityID, InputText_GetFontSize, InputText_SetFontSize}; }
   EnumProperty<TextAlignment> alignment() const { return {m_EntityID, InputText_GetAlignment, InputText_SetAlignment}; }
@@ -414,6 +415,7 @@ public:
     field("updateOn", updateOn());
     field("characterLimit", characterLimit());
     field("selectAllOnFocus", selectAllOnFocus());
+    field("password", password());
     field("font", font());
     field("fontSize", fontSize());
     field("alignment", alignment());

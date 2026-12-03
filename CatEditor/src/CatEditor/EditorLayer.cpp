@@ -1,6 +1,7 @@
 #include "EditorLayer.h"
 
 #include "CatEngine/XR/XR.h"
+#include "CatEngine/Database/Database.h"
 #include "CatEngine/Editor/Panels/XRBindsPanel.h"
 #include "CatEngine/Scripting/ScriptRequirements.h"
 #include "CatEngine/Scene/SceneManager.h"
@@ -3562,6 +3563,7 @@ void EditorLayer::OnSceneStop() {
   m_SceneState = SceneState::Edit;
   m_RuntimeScene->OnRuntimeStop();
   m_RuntimeScene = nullptr;
+  Database::CloseAll(); // (what the game's scripts opened: they've stopped)
 
   m_PanelManager->SetSceneContext(m_EditorScene);
 

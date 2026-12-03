@@ -206,6 +206,8 @@ CE_ADD_INTERNAL_CALL(InputText_GetCharacterLimit, void, uint64_t, int32_t *);
 CE_ADD_INTERNAL_CALL(InputText_SetCharacterLimit, void, uint64_t, int32_t *);
 CE_ADD_INTERNAL_CALL(InputText_GetSelectAllOnFocus, void, uint64_t, bool *);
 CE_ADD_INTERNAL_CALL(InputText_SetSelectAllOnFocus, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(InputText_GetPassword, void, uint64_t, bool *);
+CE_ADD_INTERNAL_CALL(InputText_SetPassword, void, uint64_t, bool *);
 CE_ADD_INTERNAL_CALL(InputText_GetFont, void, uint64_t, uint64_t *);
 CE_ADD_INTERNAL_CALL(InputText_SetFont, void, uint64_t, uint64_t *);
 CE_ADD_INTERNAL_CALL(InputText_GetFontSize, void, uint64_t, float *);

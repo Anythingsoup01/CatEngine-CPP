@@ -1379,6 +1379,23 @@ static void InputText_SetSelectAllOnFocus(UUID id, bool *in) {
   Touch(c);
 }
 
+static void InputText_GetPassword(UUID id, bool *out) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  *out = c->Password;
+}
+
+static void InputText_SetPassword(UUID id, bool *in) {
+  CE_PROFILE_FUNCTION();
+  auto *c = UIGet<InputTextComponent>(id);
+  if (!c)
+    return;
+  c->Password = *in;
+  Touch(c);
+}
+
 static void InputText_GetFont(UUID id, uint64_t *out) {
   CE_PROFILE_FUNCTION();
   auto *c = UIGet<InputTextComponent>(id);
@@ -1812,6 +1829,8 @@ void ScriptGlue::RegisterUIFunctions() {
   CE_ADD_UI_INTERNAL_CALL(InputText_SetCharacterLimit);
   CE_ADD_UI_INTERNAL_CALL(InputText_GetSelectAllOnFocus);
   CE_ADD_UI_INTERNAL_CALL(InputText_SetSelectAllOnFocus);
+  CE_ADD_UI_INTERNAL_CALL(InputText_GetPassword);
+  CE_ADD_UI_INTERNAL_CALL(InputText_SetPassword);
   CE_ADD_UI_INTERNAL_CALL(InputText_GetFont);
   CE_ADD_UI_INTERNAL_CALL(InputText_SetFont);
   CE_ADD_UI_INTERNAL_CALL(InputText_GetFontSize);

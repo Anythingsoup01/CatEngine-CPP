@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 18
+ScriptAPI: 19
 BuildPlatformAPI: 4
 
 BuildPlatforms:
@@ -53,6 +53,7 @@ Features:
     - {Id: UI.Canvas, Description: "Screen-space and world-space canvases with rect transforms, canvas groups and grid layouts"}
     - {Id: UI.Elements, Description: "Panels, text, buttons, selectables, sliders and dropdowns"}
     - {Id: UI.InputText, Description: "Text input: selection, clipboard, a caret; submit on Return or every edit; on-screen keyboards (InputText::SetOnScreenKeyboard)"}
+    - {Id: UI.InputTextPassword, Description: "An Input Text can be a password: shown as *s and never copied out; script API 19"}
     - {Id: UI.Events, Description: "UI events calling scripts' methods, passed the event's value"}
     - {Id: UI.Navigation, Description: "Keyboard navigation between selectables"}
     - {Id: UI.WorldPointers, Description: "Rays and fingertips pressing world-space UI (UIPointer)"}
@@ -63,11 +64,14 @@ Features:
     - {Id: Scripting.EditorScripts, Description: "Scripts that run in the editor: OnEditorUpdate, editor windows, context menus"}
     - {Id: Scripting.Packages, Description: "Packages from the package index, Git or a folder, installed into the project's assets"}
     - {Id: Scripting.PackageSettings, Description: "A package's settings per project (Settings > <package>)"}
+    - {Id: Scripting.MeshRenderer, Description: "Scripts change a Mesh Renderer: shown or not, its mesh and its materials; script API 19"}
+    - {Id: Scripting.DataFolder, Description: "A game's data folder for what it keeps between runs (Application::GetDataPath; a dedicated server's DataFolder); script API 19"}
 
   Physics:
     - {Id: Physics.2D, Description: "2D physics: Box2D"}
     - {Id: Physics.3D, Description: "3D physics: Jolt or Bullet; switched while the game runs"}
     - {Id: Physics.ScriptedEngines, Description: "A physics engine of the game's own, written as a script"}
+    - {Id: Physics.ShapeQueries, Description: "Capsule and sphere overlaps and sphere casts against 3D colliders, the same on every physics engine and on servers (Physics::OverlapCapsule, OverlapSphere, SphereCast); script API 19"}
 
   Audio:
     - {Id: Audio.Sources, Description: "Audio sources and a listener; 3D sound"}
@@ -88,6 +92,7 @@ Features:
     - {Id: Network.DedicatedServer, Description: "Dedicated servers from a config file (CatRuntime --server-config server.yaml: Port, MaxClients, TickRate, Scene, Headless); headless players with no window or GPU (--headless: the null renderer), stopped by Ctrl+C or SIGTERM (a windowed player too: it leaves the server first)"}
     - {Id: Network.ObjectsFromScripts, Description: "Scripts tell networked objects apart (HasComponent<NetworkObject>); script API 17"}
     - {Id: Network.Avatars, Description: "Avatars on Network Objects replicated compactly: head and hands relative to the avatar and grips (32 bytes), from whoever owns it to everyone else, smoothed like objects"}
+    - {Id: Network.Database, Description: "SQLite databases for game servers (Database: prepared statements, transactions) and password hashes (Crypto: PBKDF2-SHA256); desktop and server builds; script API 19"}
     - {Id: Network.Stats, Description: "A network stats overlay: mode, ping, bandwidth, packet loss and each client's (--net-stats, Network::SetStatsOverlay; a headless server logs it); script API 15"}
 
   XR:
@@ -122,7 +127,7 @@ Features:
     - {Id: Build.PlatformSwitch, Description: "Switching platform, target or to a new version of the platform fits the project to it (its renderer) and restarts the editor with everything compiled and loaded again"}
     - {Id: Build.ScriptToolchains, Description: "A target can build scripts with its own compiler (build platform API 4): the editor compiles them with it, shows their errors in the Console, and reads their classes into a layouts file the player loads them with"}
     - {Id: Build.Platform.Android.Scripts, Description: "Android games run their scripts: built with the NDK's clang against the engine's Android script core (build-android.sh builds it)"}
-    - {Id: Build.Platform.Android.OpenXR, Description: "Meta Quest builds of projects with the OpenXR package: build-android.sh downloads Khronos's OpenXR loader for Android, scripts build and link against it, and the APK ships it; Application::GetAndroidContext (script API 13) gives the loader the Java VM and activity"}
+    - {Id: Build.Platform.Android.OpenXR, Description: "Meta Quest builds (the engine's XR): build-android.sh downloads Khronos's OpenXR loader for Android, the engine links it and the APK ships it; Application::GetAndroidContext (script API 13) gives the loader the Java VM and activity"}
     - {Id: Build.TargetRequirements, Description: "Build platforms say each target's renderers, whether scripts build for it, and what a device needs (build platform API 3)"}
 
   Hub:

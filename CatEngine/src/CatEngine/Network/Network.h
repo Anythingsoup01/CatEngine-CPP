@@ -57,6 +57,9 @@ public:
     int TickRate = 30;
     std::string Scene; // the scene it plays (a name in the project); empty: the start scene
     bool Headless = true; // no window (a player started with this config)
+    // Where the game keeps its data (databases, saves) while serving, relative to the config
+    // file; empty: the usual data folder (GetDataPath).
+    std::string DataFolder;
   };
   static bool LoadServerConfig(const std::filesystem::path &path, ServerConfig &out);
   static bool SaveServerConfig(const std::filesystem::path &path, const ServerConfig &config);

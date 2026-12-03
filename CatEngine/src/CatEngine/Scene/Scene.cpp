@@ -1812,6 +1812,29 @@ static float InputTextStart(const InputTextComponent &it, const UIScreenRect &in
   return inner.Min.x - it.Scroll;
 }
 
+// What an Input Text shows: its text, or a * for each character of a password.
+static std::string InputTextShown(const InputTextComponent &it) {
+  if (!it.Password)
+    return it.Text;
+  std::string shown;
+  for (unsigned char c : it.Text)
+    if ((c & 0xC0) != 0x80)
+      shown += '*';
+  return shown;
+}
+
+// A byte offset into the text, as an offset into what's shown.
+static size_t InputTextShownIndex(const InputTextComponent &it, size_t index) {
+  index = std::min(index, it.Text.size());
+  if (!it.Password)
+    return index;
+  size_t n = 0;
+  for (size_t i = 0; i < index; ++i)
+    if (((unsigned char)it.Text[i] & 0xC0) != 0x80)
+      ++n;
+  return n;
+}
+
 static int ClampToCharacter(const std::string &text, int index) {
   index = std::clamp(index, 0, (int)text.size());
   while (index > 0 && index < (int)text.size() && ((unsigned char)text[index] & 0xC0) == 0x80)
@@ -1832,14 +1855,15 @@ int Scene::GetInputTextIndexAt(UUID id, const glm::vec2 &p) const {
   TextLayoutSettings settings;
   if (!InputTextLayout(it, *rect, item->Scale, font, inner, settings))
     return -1;
-  const float x = p.x - InputTextStart(it, inner, TextAdvance(*font, it.Text, settings));
+  const std::string shown = InputTextShown(it);
+  const float x = p.x - InputTextStart(it, inner, TextAdvance(*font, shown, settings));
   // The boundary nearest x: walk the characters, halfway across each one.
   float before = 0.0f;
   for (size_t i = 0; i < it.Text.size();) {
     size_t next = i + 1;
     while (next < it.Text.size() && ((unsigned char)it.Text[next] & 0xC0) == 0x80)
       ++next;
-    const float after = TextAdvance(*font, std::string_view(it.Text).substr(0, next), settings);
+    const float after = TextAdvance(*font, std::string_view(shown).substr(0, InputTextShownIndex(it, next)), settings);
     if (x < (before + after) * 0.5f)
       return (int)i;
     before = after;
@@ -1861,7 +1885,8 @@ float Scene::GetInputTextAdvance(UUID id, int index) const {
   TextLayoutSettings settings;
   if (!InputTextLayout(it, *rect, item->Scale, font, inner, settings))
     return 0.0f;
-  return TextAdvance(*font, std::string_view(it.Text).substr(0, ClampToCharacter(it.Text, index)), settings);
+  const std::string shown = InputTextShown(it);
+  return TextAdvance(*font, std::string_view(shown).substr(0, InputTextShownIndex(it, ClampToCharacter(it.Text, index))), settings);
 }
 
 void Scene::DrawInputText(Entity e, const UIScreenRect &rect, const UIDrawItem &item, const glm::vec4 &tint, int id,
@@ -1878,10 +1903,14 @@ void Scene::DrawInputText(Entity e, const UIScreenRect &rect, const UIDrawItem &
   it.Anchor = ClampToCharacter(it.Text, it.Anchor);
 
   // Scrolled so the caret stays in view while editing; from the start otherwise.
-  const float width = TextAdvance(*font, it.Text, settings);
+  const std::string shown = InputTextShown(it);
+  auto advance = [&](int index) {
+    return TextAdvance(*font, std::string_view(shown).substr(0, InputTextShownIndex(it, (size_t)index)), settings);
+  };
+  const float width = TextAdvance(*font, shown, settings);
   const float room = inner.Max.x - inner.Min.x;
   if (editing) {
-    const float caretX = TextAdvance(*font, std::string_view(it.Text).substr(0, it.Caret), settings);
+    const float caretX = advance(it.Caret);
     if (caretX - it.Scroll > room)
       it.Scroll = caretX - room;
     if (caretX - it.Scroll < 0.0f)
@@ -1905,8 +1934,8 @@ void Scene::DrawInputText(Entity e, const UIScreenRect &rect, const UIDrawItem &
   const float midY = (inner.Min.y + inner.Max.y) * 0.5f;
   if (editing && it.Caret != it.Anchor) {
     const int lo = std::min(it.Caret, it.Anchor), hi = std::max(it.Caret, it.Anchor);
-    const float x0 = start + TextAdvance(*font, std::string_view(it.Text).substr(0, lo), settings);
-    const float x1 = start + TextAdvance(*font, std::string_view(it.Text).substr(0, hi), settings);
+    const float x0 = start + advance(lo);
+    const float x1 = start + advance(hi);
     DrawUIQuad({{x0, midY - lineH * 0.5f}, {x1, midY + lineH * 0.5f}}, it.SelectionColor * tint, SpriteFrame{}, id, toWorld);
   }
 
@@ -1915,12 +1944,12 @@ void Scene::DrawInputText(Entity e, const UIScreenRect &rect, const UIDrawItem &
   label.FontSize = it.FontSize;
   label.VerticalAlignment = TextVerticalAlignment::Middle;
   label.Wrap = false;
-  label.Text = it.Text.empty() ? it.Placeholder : it.Text;
+  label.Text = it.Text.empty() ? it.Placeholder : shown;
   label.Color = it.Text.empty() ? it.PlaceholderColor : it.TextColor;
   DrawUIText({{start, inner.Min.y}, {start + 1.0e6f, inner.Max.y}}, label, item.Scale, tint, id, toWorld);
 
   if (editing && EventSystem::Get().IsCaretShown()) {
-    const float x = start + TextAdvance(*font, std::string_view(it.Text).substr(0, it.Caret), settings);
+    const float x = start + advance(it.Caret);
     const float w = std::max(1.0f, settings.FontSize * 0.07f);
     DrawUIQuad({{x - w * 0.5f, midY - lineH * 0.5f}, {x + w * 0.5f, midY + lineH * 0.5f}}, it.CaretColor * tint, SpriteFrame{},
                id, toWorld);

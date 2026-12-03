@@ -1203,6 +1203,9 @@ bool DrawXRLocomotionComponent(Entity selection) {
     edited |= ImGuiDraw::CheckBox("Teleport", component.Teleport);
     edited |= ImGuiDraw::Vec1("Teleport Reach", component.TeleportReach, 0.1f, 1.0f, 50.0f);
     edited |= ImGuiDraw::Vec1("Max Ground Slope", component.MaxGroundSlope, 1.0f, 0.0f, 89.0f);
+    edited |= ImGuiDraw::CheckBox("Follow Ground", component.FollowGround);
+    if (component.FollowGround)
+      edited |= ImGuiDraw::Vec1("Step Height", component.StepHeight, 0.01f, 0.0f, 2.0f);
     ImGui::Spacing();
     ImGui::TreePop();
   }
@@ -1688,6 +1691,8 @@ bool DrawInputTextComponent(Entity selection) {
     if (ImGuiDraw::Int1("Character Limit", component.CharacterLimit, 1, 0, 100000))
       edited = true;
     if (ImGuiDraw::CheckBox("Select All On Focus", component.SelectAllOnFocus))
+      edited = true;
+    if (ImGuiDraw::CheckBox("Password", component.Password))
       edited = true;
 
     if (ImGui::TreeNodeEx("Style", ImGuiTreeNodeFlags_SpanAvailWidth)) {

@@ -639,7 +639,7 @@ void EventSystem::ProcessInputTyping() {
   }
   if (ctrl && (Input::WasKeyTyped(KeyCode::C) || Input::WasKeyTyped(KeyCode::X))) {
     const auto [lo, hi] = selection();
-    if (lo != hi) {
+    if (lo != hi && !it.Password) { // (a password isn't copied out)
       Input::SetClipboardText(t.substr(lo, hi - lo));
       if (Input::WasKeyTyped(KeyCode::X))
         eraseSelection();

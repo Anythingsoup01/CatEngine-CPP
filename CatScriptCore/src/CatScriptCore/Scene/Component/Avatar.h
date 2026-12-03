@@ -35,6 +35,14 @@ struct Avatar {
   void SetGrip(float left, float right) const { Avatar_SetGrip(m_EntityID, left, right); }
   bool IsTracked() const { return Avatar_IsTracked(m_EntityID); }
 
+  // Where its head (0) and hands (1 left, 2 right) are now, in the world: what its controller
+  // sent, on every peer (a server checking what a player could reach). Rotation in radians;
+  // grip 0..1 (hands). False until it has tracking. (API 19)
+  enum class Point : int32_t { Head = 0, LeftHand = 1, RightHand = 2 };
+  bool GetTracking(Point point, Vector3 &position, Vector3 &rotation, float *grip = nullptr) const {
+    return Avatar_GetTracking && Avatar_GetTracking(m_EntityID, (int32_t)point, &position, &rotation, grip);
+  }
+
   static constexpr const char *TypeName = "Avatar";
   uint64_t GetEntityID() const { return m_EntityID; }
   template <typename F> void ForEachField(F &&) const {}

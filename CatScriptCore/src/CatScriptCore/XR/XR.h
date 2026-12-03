@@ -364,6 +364,7 @@ struct XRLocomotion {
   explicit operator bool() const { return m_EntityID != 0; }
   XRLocomotion() = default;
   XRLocomotion(uint64_t entityID) : m_EntityID(entityID) {}
+  Property<float> moveSpeed() const { return {m_EntityID, XRLocomotion_GetMoveSpeed, XRLocomotion_SetMoveSpeed}; } // metres a second
   static constexpr const char *TypeName = "XRLocomotion";
   uint64_t GetEntityID() const { return m_EntityID; }
   template <typename F> void ForEachField(F &&) const {}

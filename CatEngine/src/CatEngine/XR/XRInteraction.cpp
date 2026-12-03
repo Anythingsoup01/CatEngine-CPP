@@ -8,6 +8,7 @@
 #include "CatEngine/Math/Math.h"
 #include "CatEngine/Network/Network.h"
 #include "CatEngine/Physics/Physics.h"
+#include "CatEngine/Physics/PhysicsQueries.h"
 #include "CatEngine/Renderer/Material.h"
 #include "CatEngine/Renderer/Mesh.h"
 #include "CatEngine/Scene/Components/Components.h"
@@ -142,7 +143,8 @@ void UpdateGrabbables(Scene &scene) {
           continue;
         g.HeldBy = h;
         hand.Holding = e.GetUUID();
-        if (Networked(e))
+        // (taken from the server for as long as it's held; one of our own stays ours)
+        if (Networked(e) && !(Network::IsClient() && Network::GetOwner(e.GetUUID()) == Network::GetLocalClientID()))
           g.Taken = Network::RequestOwnership(e.GetUUID());
         const glm::quat offset = g.KeepOffset ? glm::inverse(grip.Rotation) * myRotation : glm::quat(1, 0, 0, 0);
         g.OffsetRotation = {offset.x, offset.y, offset.z, offset.w};
@@ -194,13 +196,96 @@ void TurnAroundHead(Entity rig, float degrees) {
   SetWorldPose(rig, head + turn * (rigPos - head), turn * rigRot); // (the head stays where it is)
 }
 
+// What the rig's own ground and wall checks leave out: the rig, what its hands hold, and the
+// avatars it drives.
+PhysicsQueries::Options OwnBodyLeftOut(Scene &scene, Entity rig) {
+  PhysicsQueries::Options o;
+  o.Ignore = rig.GetUUID();
+  for (const HandState &hand : Get().Hands)
+    if (hand.Holding)
+      o.IgnoreAlso.push_back(hand.Holding);
+  for (auto id : scene.GetReg().view<XRAvatarComponent>()) {
+    Entity a{id, &scene};
+    if (a.GetComponent<XRAvatarComponent>().Driving)
+      o.IgnoreAlso.push_back(a.GetUUID());
+  }
+  return o;
+}
+
+// The move, less what would go into a wall (it slides along it): checked at knee and chest
+// height from under the head.
+glm::vec3 BlockedByWalls(Scene &scene, Entity rig, const XRLocomotionComponent &l, const glm::vec3 &rigPos, const glm::vec3 &headPos,
+                         glm::vec3 step, float minNormalY) {
+  const float length = glm::length(step);
+  if (length < 1e-6f)
+    return step;
+  const PhysicsQueries::Options options = OwnBodyLeftOut(scene, rig);
+  constexpr float kBodyRadius = 0.2f;
+  for (float height : {l.StepHeight + 0.15f, 1.1f}) {
+    const glm::vec3 from(headPos.x, rigPos.y + height, headPos.z);
+    const glm::vec3 dir = step / glm::length(step);
+    PhysicsQueries::Hit hit;
+    if (!PhysicsQueries::SphereCast(scene, from, from + dir * (glm::length(step) + 0.05f), kBodyRadius, options, hit))
+      continue;
+    if (hit.Normal.y >= minNormalY)
+      continue; // (ground: something to walk up)
+    glm::vec3 n(hit.Normal.x, 0.0f, hit.Normal.z);
+    if (glm::length(n) < 1e-4f)
+      continue;
+    n = glm::normalize(n);
+    const float into = glm::dot(step, n);
+    if (into < 0.0f)
+      step -= n * into; // (slide along it)
+  }
+  return step;
+}
+
+// Keeps the rig's floor on the ground under the head: up slopes and steps, down (falling) off
+// edges.
+void FollowGround(Scene &scene, Entity rig, XRLocomotionComponent &l, const glm::vec3 &headPos, float minNormalY, float dt) {
+  glm::vec3 p;
+  glm::quat q;
+  WorldPose(rig, p, q);
+  const PhysicsQueries::Options options = OwnBodyLeftOut(scene, rig);
+  const float top = p.y + std::max(l.StepHeight, 0.0f) + 0.3f;
+  PhysicsQueries::Hit hit;
+  const glm::vec3 from(headPos.x, top, headPos.z), to(headPos.x, p.y - 60.0f, headPos.z);
+  if (!PhysicsQueries::SphereCast(scene, from, to, 0.05f, options, hit)) {
+    // Nothing under the feet: perhaps they're under the ground (moved there by a script, or up a
+    // slope faster than a step at a time). The ground between the head and the feet lifts them.
+    const glm::vec3 eyes(headPos.x, std::max(headPos.y, top), headPos.z);
+    if (eyes.y > top && PhysicsQueries::SphereCast(scene, eyes, from, 0.05f, options, hit) &&
+        hit.Normal.y >= minNormalY * 0.9f)
+      SetWorldPose(rig, glm::vec3(p.x, hit.Point.y, p.z), q);
+    l.FallSpeed = 0.0f; // (nothing at all under: stays put rather than falling forever)
+    return;
+  }
+  const float ground = hit.Point.y;
+  if (ground >= p.y - 0.01f) {
+    l.FallSpeed = 0.0f;
+    if (ground > p.y + 1e-4f && hit.Normal.y >= minNormalY * 0.9f)
+      SetWorldPose(rig, glm::vec3(p.x, ground, p.z), q);
+    return;
+  }
+  // Over a drop: down a step at once, further by falling.
+  if (p.y - ground <= l.StepHeight && l.FallSpeed == 0.0f) {
+    SetWorldPose(rig, glm::vec3(p.x, ground, p.z), q);
+    return;
+  }
+  l.FallSpeed = std::min(l.FallSpeed + 9.81f * dt, 50.0f);
+  SetWorldPose(rig, glm::vec3(p.x, std::max(ground, p.y - l.FallSpeed * dt), p.z), q);
+  if (p.y - l.FallSpeed * dt <= ground)
+    l.FallSpeed = 0.0f;
+}
+
 void UpdateLocomotion(Scene &scene, Entity e, XRLocomotionComponent &l, float dt) {
   const XRHand moveHand = l.MoveHand == 1 ? XRHand::Right : XRHand::Left;
   const XRHand turnHand = moveHand == XRHand::Left ? XRHand::Right : XRHand::Left;
   const XRPose head = XR::ToWorld(XR::GetHeadPose());
 
-  // Walking: on the ground plane, the way the head faces.
+  // Walking: the way the head faces; with FollowGround, over the ground and not through walls.
   const glm::vec2 move = XR::GetThumbstick(moveHand);
+  const float minNormalY = std::cos(glm::radians(l.MaxGroundSlope));
   if (l.Walk && head.Valid && glm::length(move) > 0.15f) {
     glm::vec3 forward = head.Rotation * glm::vec3(0, 0, -1);
     forward.y = 0.0f;
@@ -210,9 +295,14 @@ void UpdateLocomotion(Scene &scene, Entity e, XRLocomotionComponent &l, float dt
       glm::vec3 p;
       glm::quat q;
       WorldPose(e, p, q);
-      SetWorldPose(e, p + (forward * move.y + right * move.x) * l.MoveSpeed * dt, q);
+      glm::vec3 step = (forward * move.y + right * move.x) * l.MoveSpeed * dt;
+      if (l.FollowGround)
+        step = BlockedByWalls(scene, e, l, p, head.Position, step, minNormalY);
+      SetWorldPose(e, p + step, q);
     }
   }
+  if (l.FollowGround && head.Valid && !l.Aiming)
+    FollowGround(scene, e, l, head.Position, minNormalY, dt);
 
   const glm::vec2 turn = XR::GetThumbstick(turnHand);
   HandState &aimingHand = Get().Hands[(size_t)turnHand];
@@ -228,7 +318,6 @@ void UpdateLocomotion(Scene &scene, Entity e, XRLocomotionComponent &l, float dt
       glm::vec3 p = aim.Position;
       glm::vec3 v = aim.Rotation * glm::vec3(0, 0, -1) * l.TeleportReach;
       std::vector<glm::vec3> arc{p};
-      const float minNormalY = std::cos(glm::radians(l.MaxGroundSlope));
       for (int i = 0; i < 90; ++i) {
         const float step = 0.03f;
         const glm::vec3 next = p + v * step;

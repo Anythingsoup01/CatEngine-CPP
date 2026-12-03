@@ -4,6 +4,7 @@
 
 #include "CircleRenderer.h"
 #include "SpriteRenderer.h"
+#include "MeshRenderer.h"
 
 #include "Transform.h"
 
@@ -43,6 +44,7 @@ namespace CatEngine {
     X(Camera)                    \
     X(SpriteRenderer)            \
     X(CircleRenderer)            \
+    X(MeshRenderer)              \
     X(BoxCollider2D)             \
     X(CircleCollider2D)          \
     X(Rigidbody2D)               \

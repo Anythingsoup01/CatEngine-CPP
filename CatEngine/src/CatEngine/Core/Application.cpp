@@ -1,6 +1,7 @@
 #include "cepch.h" // IWYU pragma: keep
 #include "Application.h"
 #include "CatEngine/XR/XR.h"
+#include "CatEngine/Database/Database.h"
 #include "CatEngine/Audio/AudioEngine.h"
 #include "CatEngine/Renderer/ExternalRendering.h"
 #include "CatEngine/Core/LoadingScreen.h"
@@ -82,6 +83,7 @@ Application::~Application() {
   m_LayerStack.Clear();
   Network::Shutdown();
   XR::Shutdown(); // (the headset let go of before the renderer it drew with)
+  Database::CloseAll();
 
   Renderer::Shutdown();
   AudioEngine::Shutdown();
