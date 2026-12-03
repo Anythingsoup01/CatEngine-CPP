@@ -1526,6 +1526,42 @@ static void Network_GetStats(float *out) { WriteNetworkStats(Network::GetStats()
 static void Network_GetClientStats(uint32_t client, float *out) { WriteNetworkStats(Network::GetClientStats(client), out); }
 static void Network_SetStatsOverlay(bool visible) { Network::SetStatsOverlay(visible); }
 static bool Network_IsStatsOverlayVisible() { return Network::IsStatsOverlayVisible(); }
+static bool Network_IsControlling(uint64_t object) { return Network::IsControlling(object); }
+static bool Network_SendInput(uint64_t object, const void *data, uint64_t size, float deltaTime) {
+  return Network::SendInput(object, data, (size_t)size, deltaTime);
+}
+static Network::Input s_NetworkInput;           // (what the last ReceiveInput's pointers point into)
+static Network::Correction s_NetworkCorrection; // (the last PollCorrection's)
+static bool Network_ReceiveInput(uint32_t *sender, uint64_t *object, uint32_t *sequence, float *deltaTime, const void **data,
+                                 uint64_t *size) {
+  if (!Network::ReceiveInput(s_NetworkInput))
+    return false;
+  *sender = s_NetworkInput.Sender;
+  *object = s_NetworkInput.Object;
+  *sequence = s_NetworkInput.Sequence;
+  *deltaTime = s_NetworkInput.DeltaTime;
+  *data = s_NetworkInput.Data.data();
+  *size = s_NetworkInput.Data.size();
+  return true;
+}
+static bool Network_PollCorrection(uint64_t *object, uint32_t *acknowledged, int32_t *pending) {
+  if (!Network::PollCorrection(s_NetworkCorrection))
+    return false;
+  *object = s_NetworkCorrection.Object;
+  *acknowledged = s_NetworkCorrection.Acknowledged;
+  *pending = (int32_t)s_NetworkCorrection.Pending.size();
+  return true;
+}
+static bool Network_GetCorrectionInput(int32_t index, uint32_t *sequence, float *deltaTime, const void **data, uint64_t *size) {
+  if (index < 0 || index >= (int32_t)s_NetworkCorrection.Pending.size())
+    return false;
+  const Network::Input &in = s_NetworkCorrection.Pending[index];
+  *sequence = in.Sequence;
+  *deltaTime = in.DeltaTime;
+  *data = in.Data.data();
+  *size = in.Data.size();
+  return true;
+}
 
 #pragma endregion
 
@@ -1721,6 +1757,11 @@ void ScriptGlue::RegisterFunctions() {
   CE_ADD_INTERNAL_CALL(Network_GetClientStats);
   CE_ADD_INTERNAL_CALL(Network_SetStatsOverlay);
   CE_ADD_INTERNAL_CALL(Network_IsStatsOverlayVisible);
+  CE_ADD_INTERNAL_CALL(Network_IsControlling);
+  CE_ADD_INTERNAL_CALL(Network_SendInput);
+  CE_ADD_INTERNAL_CALL(Network_ReceiveInput);
+  CE_ADD_INTERNAL_CALL(Network_PollCorrection);
+  CE_ADD_INTERNAL_CALL(Network_GetCorrectionInput);
   CE_ADD_INTERNAL_CALL(Application_GetTargetFrameRate);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByName);
   CE_ADD_INTERNAL_CALL(SceneManager_LoadSceneByIndex);

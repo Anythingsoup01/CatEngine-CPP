@@ -8,7 +8,10 @@ namespace CatEngine {
 //   Server: the server moves it; clients show it (smoothed between the server's updates).
 //   Owner:  the client that owns it moves it (a player's avatar: their head and hands); the server
 //           takes its word and passes it on to everyone else.
-enum class NetworkAuthority : uint8_t { Server = 0, Owner = 1 };
+//   Predicted: the server moves it, from what its owner sends (Network::SendInput); the owner
+//           moves it at once from the same input, then corrects to the server's (prediction: a
+//           player's own movement, with no lag and no trusting the client).
+enum class NetworkAuthority : uint8_t { Server = 0, Owner = 1, Predicted = 2 };
 
 // An object the network keeps the same on the server and every client (see Network/Network.h).
 // Objects saved in a scene are matched by their ID (every peer loads the same scene); objects

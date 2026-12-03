@@ -323,7 +323,10 @@ void SceneSerializer::SerializeEntity(YAML::Emitter &out, Entity entity, bool in
     out << YAML::Key << "NetworkObjectComponent" << YAML::BeginMap;
     out << YAML::Key << "SyncTransform" << YAML::Value << n.SyncTransform;
     out << YAML::Key << "SyncScale" << YAML::Value << n.SyncScale;
-    out << YAML::Key << "Authority" << YAML::Value << (n.Authority == NetworkAuthority::Owner ? "Owner" : "Server");
+    out << YAML::Key << "Authority" << YAML::Value
+        << (n.Authority == NetworkAuthority::Owner       ? "Owner"
+            : n.Authority == NetworkAuthority::Predicted ? "Predicted"
+                                                         : "Server");
     out << YAML::Key << "Interpolate" << YAML::Value << n.Interpolate;
     out << YAML::Key << "PrefabDirty" << YAML::Value << n.PrefabDirty;
     if (s_ClearEditFlags) n.EditDirty = false;
@@ -1184,7 +1187,10 @@ void SceneSerializer::DeserializeEntity(YAML::Node &entity, UUID parent, Ref<Sce
     auto &n = deserializedEntity.GetOrAddComponent<NetworkObjectComponent>();
     n.SyncTransform = node["SyncTransform"].as<bool>(true);
     n.SyncScale = node["SyncScale"].as<bool>(false);
-    n.Authority = node["Authority"].as<std::string>("Server") == "Owner" ? NetworkAuthority::Owner : NetworkAuthority::Server;
+    const std::string authority = node["Authority"].as<std::string>("Server");
+    n.Authority = authority == "Owner"       ? NetworkAuthority::Owner
+                  : authority == "Predicted" ? NetworkAuthority::Predicted
+                                             : NetworkAuthority::Server;
     n.Interpolate = node["Interpolate"].as<bool>(true);
     n.PrefabDirty = node["PrefabDirty"].as<bool>(false);
   }
@@ -1687,7 +1693,7 @@ bool SceneSerializer::Deserialize(const std::filesystem::path &filepath, Ref<Sce
   YAML::Node data;
   try {
     data = YAML::LoadFile(filepath);
-  } catch (YAML::ParserException ex) {
+  } catch (const YAML::Exception &ex) {
     CE_API_ERROR("Failed to load .catengine file '{0}'\n       {1}", filepath.generic_string(),
                  ex.what());
     return false;
@@ -1697,10 +1703,18 @@ bool SceneSerializer::Deserialize(const std::filesystem::path &filepath, Ref<Sce
   if (entities) {
     s_EntitiesLoaded = 0;
     s_EntitiesTotal = 0;
-    for (const auto &entity : entities)
-      s_EntitiesTotal += CountEntities(entity);
-    for (auto entity : entities) {
-      DeserializeEntity(entity, UUID(0), scene);
+    // A value that isn't what it should be (an ID too large for 64 bits, text for a number)
+    // fails this file, not the program.
+    try {
+      for (const auto &entity : entities)
+        s_EntitiesTotal += CountEntities(entity);
+      for (auto entity : entities) {
+        DeserializeEntity(entity, UUID(0), scene);
+      }
+    } catch (const YAML::Exception &ex) {
+      s_EntitiesTotal = 0;
+      CE_API_ERROR("Failed to load '{0}': {1}", filepath.generic_string(), ex.what());
+      return false;
     }
     s_EntitiesTotal = 0;
   }

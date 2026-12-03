@@ -1056,14 +1056,15 @@ bool DrawNetworkObjectComponent(Entity selection) {
     if (component.SyncTransform) {
       edited |= ImGuiDraw::CheckBox("Sync Scale", component.SyncScale);
       int authority = (int)component.Authority;
-      if (DrawEnumCombo("Authority", authority, {"Server", "Owner"})) {
+      if (DrawEnumCombo("Authority", authority, {"Server", "Owner", "Predicted"})) {
         component.Authority = (NetworkAuthority)authority;
         edited = true;
       }
       edited |= ImGuiDraw::CheckBox("Interpolate", component.Interpolate);
     }
-    ImGui::TextDisabled(component.Authority == NetworkAuthority::Owner
-                            ? "The client that owns it moves it; the server passes it on."
+    ImGui::TextDisabled(component.Authority == NetworkAuthority::Owner ? "The client that owns it moves it; the server passes it on."
+                        : component.Authority == NetworkAuthority::Predicted
+                            ? "The server moves it from its owner's input; the owner predicts."
                             : "The server moves it; clients show it.");
     ImGui::Spacing();
     ImGui::TreePop();

@@ -15,7 +15,7 @@
 
 Engine: CatEngine
 Version: 0.1.2.1
-ScriptAPI: 15
+ScriptAPI: 16
 BuildPlatformAPI: 4
 
 BuildPlatforms:
@@ -79,6 +79,7 @@ Features:
     - {Id: Network.ClientServer, Description: "Multiplayer over UDP (Valve's GameNetworkingSockets, encrypted): one server, many clients; started by scripts or the player's command line (--server [--port N] [--max-clients N] [--tick-rate N], --server-config FILE, --connect host[:port]); connection events; the editor stops it with Play"}
     - {Id: Network.Objects, Description: "Network Object component: transforms kept the same on every peer, moved by the server or by the client that owns the object, smoothed on clients; prefab instances the server makes appear on every client (networked children included) and go when destroyed; a client leaving takes its objects with it"}
     - {Id: Network.Messages, Description: "Scripts send each other named messages, reliable or not (Network::Send, SendToAll, Receive, NetworkWriter / NetworkReader; script API 14)"}
+    - {Id: Network.Prediction, Description: "Predicted objects: the owner's input sent to the server (numbered, sent again until acknowledged, held to real time), moved at once by the owner and corrected to the server's state with the rest replayed (Network::SendInput, ReceiveInput, PollCorrection; script API 16)"}
     - {Id: Network.Transport, Description: "A swappable transport under it (NetworkTransport; Network::SetTransportFactory): GameNetworkingSockets by default, self-hosted, no Steam account or relay"}
     - {Id: Network.DedicatedServer, Description: "Dedicated servers from a config file (CatRuntime --server-config server.yaml: Port, MaxClients, TickRate, Scene, Headless); headless players with no window or GPU (--headless: the null renderer), stopped by Ctrl+C or SIGTERM"}
     - {Id: Network.Stats, Description: "A network stats overlay: mode, ping, bandwidth, packet loss and each client's (--net-stats, Network::SetStatsOverlay; a headless server logs it); script API 15"}

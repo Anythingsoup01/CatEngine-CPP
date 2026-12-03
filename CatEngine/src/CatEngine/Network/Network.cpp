@@ -37,7 +37,17 @@ enum class Msg : uint8_t {
   OwnerTransform = 5, // C->S: the transforms of objects the client owns (unreliable)
   Owner = 6,          // S->C: an object's owner changed
   User = 7,           // both ways: a script's message
+  Input = 8,          // C->S: a predicted object's inputs the server hasn't acknowledged (unreliable)
 };
+
+// A snapshot entry's flags.
+constexpr uint8_t kEntryScale = 1; // its scale follows
+constexpr uint8_t kEntryAck = 2;   // (to the owner of a predicted object) the last input it reflects
+
+constexpr size_t kMaxPendingInputs = 256;  // the owner's inputs kept until acknowledged
+constexpr size_t kInputsPerPacket = 32;    // sent again in every packet until acknowledged
+constexpr double kInputBudgetMax = 1.0;    // input time the server lets build up (seconds)
+constexpr float kMaxInputDeltaTime = 0.25f;
 
 constexpr double kInterpolationTicks = 3.0;  // clients show objects this many ticks behind
 constexpr double kResendAfterChange = 0.5;   // seconds an object keeps being sent after it stops
@@ -176,6 +186,28 @@ struct State {
 
   std::deque<Network::Event> Events;
   std::deque<Network::Message> Messages;
+
+  // Prediction: the server's view of each predicted object's inputs.
+  struct InputState {
+    uint32_t Received = 0;  // the newest queued
+    uint32_t Processed = 0; // the newest given to scripts (or refused): what's acknowledged
+    uint32_t AckSent = 0;   // what the owner was last told
+    double Budget = 0.25;   // input time it may still use
+    double LastRefill = -1.0;
+    bool WarnedBudget = false;
+  };
+  std::unordered_map<uint64_t, InputState> InputsOf; // by object
+  std::deque<Network::Input> Inputs;
+  // The owner's: by network ID.
+  struct PendingInput {
+    uint32_t Sequence;
+    float DeltaTime;
+    std::vector<uint8_t> Data;
+  };
+  std::unordered_map<uint64_t, std::deque<PendingInput>> PendingInputs;
+  std::unordered_map<uint64_t, uint32_t> NextSequence;
+  std::unordered_map<uint64_t, double> LastCorrection; // the server time of the last one applied
+  std::map<uint64_t, Network::Correction> Corrections; // by this peer's ID
 
   bool StatsOverlay = false;
   double NextStatsLog = 0.0;
@@ -361,18 +393,21 @@ void ServerTrackObjects(Scene &scene) {
 struct Entry {
   uint64_t ID;
   uint32_t Owner; // owner-authority objects aren't sent back to their owner
-  bool OwnerAuthority;
+  NetworkAuthority Authority;
   bool Scale;
   Pose Value;
 };
 
-void WriteEntry(Writer &w, const Entry &e) {
+// `ack`: the owner of a predicted object is told which input it reflects.
+void WriteEntry(Writer &w, const Entry &e, const uint32_t *ack = nullptr) {
   w.U64(e.ID);
-  w.U8(e.Scale ? 1 : 0);
+  w.U8((e.Scale ? kEntryScale : 0) | (ack ? kEntryAck : 0));
   w.Vec3(e.Value.Position);
   w.Quat(e.Value.Rotation);
   if (e.Scale)
     w.Vec3(e.Value.Scale);
+  if (ack)
+    w.U32(*ack);
 }
 
 void ServerSendSnapshots(Scene &scene) {
@@ -396,8 +431,13 @@ void ServerSendSnapshots(Scene &scene) {
       sent.Value = pose;
       sent.Changed = now;
     }
-    if (full || now - sent.Changed < kResendAfterChange)
-      entries.push_back({id, n.Owner, n.Authority == NetworkAuthority::Owner, n.SyncScale, pose});
+    // (A predicted object's owner hears when the server has moved on, still or not.)
+    bool ackDue = false;
+    if (n.Authority == NetworkAuthority::Predicted && n.Owner != Network::kServer)
+      if (auto it = s.InputsOf.find(id); it != s.InputsOf.end())
+        ackDue = it->second.Processed != it->second.AckSent;
+    if (full || ackDue || now - sent.Changed < kResendAfterChange)
+      entries.push_back({id, n.Owner, n.Authority, n.SyncScale, pose});
   }
   if (entries.empty())
     return;
@@ -409,9 +449,15 @@ void ServerSendSnapshots(Scene &scene) {
     };
     start();
     for (const Entry &e : entries) {
-      if (e.OwnerAuthority && e.Owner == client)
+      if (e.Authority == NetworkAuthority::Owner && e.Owner == client)
         continue;
-      WriteEntry(w, e);
+      if (e.Authority == NetworkAuthority::Predicted && e.Owner == client) {
+        State::InputState &inputs = s.InputsOf[e.ID];
+        inputs.AckSent = inputs.Processed;
+        WriteEntry(w, e, &inputs.Processed);
+      } else {
+        WriteEntry(w, e);
+      }
       if (w.Size() >= kMaxUnreliableBytes) {
         SendRaw(conn, w.Data(), false);
         start();
@@ -431,7 +477,7 @@ void ClientSendOwned(Scene &scene) {
     const auto &n = e.GetComponent<NetworkObjectComponent>();
     if (!n.SyncTransform || n.Authority != NetworkAuthority::Owner || n.Owner != s.LocalID)
       continue;
-    WriteEntry(w, {NetworkIDOf(e), n.Owner, true, n.SyncScale, PoseOf(e)});
+    WriteEntry(w, {NetworkIDOf(e), n.Owner, NetworkAuthority::Owner, n.SyncScale, PoseOf(e)});
     any = true;
     if (w.Size() >= kMaxUnreliableBytes) {
       SendRaw(s.Server, w.Data(), false);
@@ -455,8 +501,8 @@ void ClientPlaceRemote(Scene &scene) {
     if (!e || !e.HasComponent<NetworkObjectComponent>())
       continue;
     const auto &n = e.GetComponent<NetworkObjectComponent>();
-    if (!n.SyncTransform || (n.Authority == NetworkAuthority::Owner && n.Owner == s.LocalID))
-      continue; // (ours: we move it)
+    if (!n.SyncTransform || (n.Authority != NetworkAuthority::Server && n.Owner == s.LocalID))
+      continue; // (ours: we move it, or predict it)
     while (samples.size() > 2 && samples[1].Time <= renderTime)
       samples.pop_front();
     const Sample &a = samples.front();
@@ -477,12 +523,15 @@ void ClientPlaceRemote(Scene &scene) {
   }
 }
 
+void ForgetPrediction(uint64_t networkID);
+
 void ClientForget(uint64_t networkID) {
   if (auto it = s.LocalOf.find(networkID); it != s.LocalOf.end()) {
     s.NetworkOf.erase(it->second);
     s.LocalOf.erase(it);
   }
   s.Samples.erase(networkID);
+  ForgetPrediction(networkID);
 }
 
 void ClearObjects() {
@@ -494,6 +543,19 @@ void ClearObjects() {
   s.NetworkOf.clear();
   s.SpawnedChildren.clear();
   s.Samples.clear();
+  s.InputsOf.clear();
+  s.Inputs.clear();
+  s.PendingInputs.clear();
+  s.NextSequence.clear();
+  s.LastCorrection.clear();
+  s.Corrections.clear();
+}
+
+// The owner's prediction of an object, forgotten (it's gone, or someone else's now).
+void ForgetPrediction(uint64_t networkID) {
+  s.PendingInputs.erase(networkID);
+  s.NextSequence.erase(networkID);
+  s.LastCorrection.erase(networkID);
 }
 
 void SetOwnerOf(Entity e, uint32_t owner) {
@@ -502,6 +564,38 @@ void SetOwnerOf(Entity e, uint32_t owner) {
 }
 
 // ---- What arrives ----
+
+// The owner of a predicted object: the server's state, as of input `ack`. The object goes there,
+// and the inputs after it wait for the game to replay (PollCorrection).
+void ClientCorrect(uint64_t networkID, double serverTime, const Sample &sample, uint32_t ack) {
+  auto last = s.LastCorrection.find(networkID);
+  if (last != s.LastCorrection.end() && last->second >= serverTime)
+    return; // (late: a newer one came first)
+  s.LastCorrection[networkID] = serverTime;
+  Entity e = FindLocal(networkID);
+  if (!e || !e.HasComponent<NetworkObjectComponent>())
+    return;
+  const auto &n = e.GetComponent<NetworkObjectComponent>();
+  if (n.Authority != NetworkAuthority::Predicted || n.Owner != s.LocalID)
+    return;
+  auto &pending = s.PendingInputs[networkID];
+  while (!pending.empty() && pending.front().Sequence <= ack)
+    pending.pop_front();
+  Place(e, sample.Value, sample.HasScale && n.SyncScale);
+  Network::Correction c;
+  c.Object = e.GetUUID();
+  c.Acknowledged = ack;
+  for (const State::PendingInput &p : pending) {
+    Network::Input in;
+    in.Sender = s.LocalID;
+    in.Object = c.Object;
+    in.Sequence = p.Sequence;
+    in.DeltaTime = p.DeltaTime;
+    in.Data = p.Data;
+    c.Pending.push_back(std::move(in));
+  }
+  s.Corrections[c.Object] = std::move(c); // (the newest replaces one not yet read)
+}
 
 void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
   Reader r(data, size);
@@ -583,13 +677,19 @@ void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
       const uint64_t id = r.U64();
       Sample sample;
       sample.Time = serverTime;
-      sample.HasScale = r.U8() & 1;
+      const uint8_t flags = r.U8();
+      sample.HasScale = flags & kEntryScale;
       sample.Value.Position = r.Vec3();
       sample.Value.Rotation = r.Quat();
       if (sample.HasScale)
         sample.Value.Scale = r.Vec3();
+      const uint32_t ack = (flags & kEntryAck) ? r.U32() : 0;
       if (!r.Ok())
         break;
+      if (flags & kEntryAck) {
+        ClientCorrect(id, serverTime, sample, ack);
+        continue;
+      }
       auto &samples = s.Samples[id];
       if (!samples.empty() && samples.back().Time >= serverTime)
         continue; // (late: a newer one is here)
@@ -602,8 +702,10 @@ void HandleClientMessage(Scene *scene, const uint8_t *data, size_t size) {
   case Msg::Owner: {
     const uint64_t id = r.U64();
     const uint32_t owner = r.U32();
-    if (r.Ok())
+    if (r.Ok()) {
       SetOwnerOf(FindLocal(id), owner);
+      ForgetPrediction(id);
+    }
     break;
   }
   case Msg::User: {
@@ -645,6 +747,47 @@ void HandleServerMessage(Scene *scene, uint32_t client, const uint8_t *data, siz
       if (n.Authority != NetworkAuthority::Owner || n.Owner != client)
         continue;
       Place(e, pose, scale && n.SyncScale);
+    }
+    break;
+  }
+  case Msg::Input: {
+    const uint64_t id = r.U64();
+    const uint8_t count = r.U8();
+    if (!r.Ok() || !scene)
+      break;
+    Entity e = scene->GetEntityByUUID(id);
+    if (!e || !e.HasComponent<NetworkObjectComponent>())
+      break;
+    const auto &n = e.GetComponent<NetworkObjectComponent>();
+    // Only the owner drives a predicted object.
+    if (n.Authority != NetworkAuthority::Predicted || n.Owner != client)
+      break;
+    State::InputState &inputs = s.InputsOf[id];
+    for (uint8_t i = 0; i < count; ++i) {
+      const uint32_t sequence = r.U32();
+      const float dt = r.F32();
+      const uint16_t bytes = r.U16();
+      if (!r.Ok() || bytes > Network::kMaxInputBytes || bytes > r.Left())
+        break;
+      const uint8_t *data = r.Here();
+      std::vector<uint8_t> payload(data, data + bytes);
+      r.Raw(payload.data(), bytes); // (moves past it)
+      if (sequence <= inputs.Received)
+        continue; // (had it: sent again in case it was lost)
+      inputs.Received = sequence;
+      if (s.Inputs.size() >= kMaxQueued) {
+        // (Nobody reads them: dropped, and acknowledged, so the owner doesn't wait for them.)
+        const Network::Input &dropped = s.Inputs.front();
+        s.InputsOf[dropped.Object].Processed = std::max(s.InputsOf[dropped.Object].Processed, dropped.Sequence);
+        s.Inputs.pop_front();
+      }
+      Network::Input in;
+      in.Sender = client;
+      in.Object = id;
+      in.Sequence = sequence;
+      in.DeltaTime = std::isfinite(dt) ? std::clamp(dt, 0.0f, kMaxInputDeltaTime) : 0.0f;
+      in.Data = std::move(payload);
+      s.Inputs.push_back(std::move(in));
     }
     break;
   }
@@ -986,7 +1129,13 @@ void Network::SetOwner(UUID object, uint32_t owner) {
     for (auto &[child, path] : it->second.Children)
       ids.push_back(child);
   for (uint64_t id : ids) {
-    SetOwnerOf(s.Context->GetEntityByUUID(id), owner);
+    Entity each = s.Context->GetEntityByUUID(id);
+    if (each && each.HasComponent<NetworkObjectComponent>() && each.GetComponent<NetworkObjectComponent>().Owner != owner) {
+      // A new owner's inputs are numbered from 1 again.
+      s.InputsOf.erase(id);
+      std::erase_if(s.Inputs, [id](const Input &in) { return (uint64_t)in.Object == id; });
+    }
+    SetOwnerOf(each, owner);
     if (s.Mode == Mode::Server && s.Known.contains(id)) {
       Writer w(Msg::Owner);
       w.U64(id);
@@ -1010,8 +1159,8 @@ bool Network::HasAuthority(UUID object) {
   if (!e || !e.HasComponent<NetworkObjectComponent>())
     return s.Mode == Mode::Server; // (not networked: the server's)
   const auto &n = e.GetComponent<NetworkObjectComponent>();
-  if (s.Mode == Mode::Server)
-    return n.Authority == NetworkAuthority::Server || n.Owner == kServer;
+  if (s.Mode == Mode::Server) // (predicted objects too: the server decides, from the owner's input)
+    return n.Authority != NetworkAuthority::Owner || n.Owner == kServer;
   return n.Authority == NetworkAuthority::Owner && n.Owner == s.LocalID && s.LocalID != 0;
 }
 
@@ -1026,6 +1175,100 @@ UUID Network::FindByNetworkID(UUID networkID) {
   Entity e = FindLocal(networkID);
   return e ? e.GetUUID() : UUID(0);
 }
+// ---- Prediction ----
+
+bool Network::IsControlling(UUID object) {
+  if (s.Mode == Mode::Offline || !s.Context)
+    return true;
+  Entity e = s.Context->GetEntityByUUID(object);
+  if (!e || !e.HasComponent<NetworkObjectComponent>())
+    return s.Mode == Mode::Server;
+  const auto &n = e.GetComponent<NetworkObjectComponent>();
+  if (s.Mode == Mode::Server)
+    return n.Owner == kServer;
+  return s.Connected && n.Owner == s.LocalID && n.Authority != NetworkAuthority::Server;
+}
+
+bool Network::SendInput(UUID object, const void *data, size_t size, float deltaTime) {
+  if (size > kMaxInputBytes) {
+    CE_CLI_ERROR("Network::SendInput: {} bytes is more than an input holds ({})", size, kMaxInputBytes);
+    return false;
+  }
+  if (s.Mode != Mode::Client)
+    return IsControlling(object); // (offline, or the server's own: nothing to send)
+  if (!s.Connected || !s.Context)
+    return false;
+  Entity e = s.Context->GetEntityByUUID(object);
+  if (!e || !e.HasComponent<NetworkObjectComponent>())
+    return false;
+  const auto &n = e.GetComponent<NetworkObjectComponent>();
+  if (n.Authority != NetworkAuthority::Predicted || n.Owner != s.LocalID)
+    return false;
+  const uint64_t id = NetworkIDOf(e);
+  auto &pending = s.PendingInputs[id];
+  if (pending.size() >= kMaxPendingInputs)
+    pending.pop_front(); // (the server is far behind: the oldest is given up on)
+  const auto *bytes = (const uint8_t *)data;
+  pending.push_back({++s.NextSequence[id], std::isfinite(deltaTime) ? std::clamp(deltaTime, 0.0f, kMaxInputDeltaTime) : 0.0f,
+                     std::vector<uint8_t>(bytes, bytes + size)});
+  // Every input the server hasn't acknowledged that fits, newest kept, oldest first.
+  size_t first = pending.size(), total = 1 + 8 + 1;
+  while (first > 0 && pending.size() - first < kInputsPerPacket) {
+    const size_t next = total + 10 + pending[first - 1].Data.size();
+    if (next > kMaxUnreliableBytes && first != pending.size())
+      break;
+    total = next;
+    --first;
+  }
+  Writer w(Msg::Input);
+  w.U64(id);
+  w.U8((uint8_t)(pending.size() - first));
+  for (size_t i = first; i < pending.size(); ++i) {
+    w.U32(pending[i].Sequence);
+    w.F32(pending[i].DeltaTime);
+    w.U16((uint16_t)pending[i].Data.size());
+    w.Raw(pending[i].Data.data(), pending[i].Data.size());
+  }
+  SendRaw(s.Server, w.Data(), false);
+  return true;
+}
+
+bool Network::ReceiveInput(Input &out) {
+  if (s.Mode != Mode::Server)
+    return false;
+  const double now = Now();
+  while (!s.Inputs.empty()) {
+    Input in = std::move(s.Inputs.front());
+    s.Inputs.pop_front();
+    State::InputState &inputs = s.InputsOf[in.Object];
+    inputs.Processed = std::max(inputs.Processed, in.Sequence);
+    // No more input time than real time (plus what built up while it was quiet).
+    if (inputs.LastRefill >= 0.0)
+      inputs.Budget = std::min(kInputBudgetMax, inputs.Budget + (now - inputs.LastRefill));
+    inputs.LastRefill = now;
+    if (in.DeltaTime > inputs.Budget + 1e-4) {
+      if (!inputs.WarnedBudget)
+        CE_CLI_WARN("Network: client {} sends input faster than time passes (object {}): refused", in.Sender,
+                    (uint64_t)in.Object);
+      inputs.WarnedBudget = true;
+      continue;
+    }
+    inputs.Budget -= in.DeltaTime;
+    out = std::move(in);
+    return true;
+  }
+  return false;
+}
+
+bool Network::PollCorrection(Correction &out) {
+  if (s.Corrections.empty())
+    return false;
+  auto it = s.Corrections.begin();
+  out = std::move(it->second);
+  s.Corrections.erase(it);
+  return true;
+}
+
 Network::Stats Network::GetStats() {
   Stats stats;
   if (s.Context)

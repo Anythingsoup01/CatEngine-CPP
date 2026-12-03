@@ -37,6 +37,9 @@ class Scene;
 //   (any of them) --net-stats: the stats overlay (DrawStatsOverlay)
 //   (any of them) --headless: no window (a server config's Headless, true unless it says not)
 //
+// Testing on one machine: $CATENGINE_NET_FAKE_LAG_MS and $CATENGINE_NET_FAKE_LOSS (percent) delay
+// or drop what this process sends.
+//
 // Servers are self-hosted: run one on your own machine or host and clients connect to its address.
 // What carries the bytes is a NetworkTransport (GameNetworkingSockets unless SetTransportFactory
 // says otherwise).
@@ -116,13 +119,49 @@ public:
   // Server: who owns an object (and its networked children) now.
   static void SetOwner(UUID object, uint32_t owner);
   static uint32_t GetOwner(UUID object);
-  // Whether this peer moves the object: the server for server-authority objects, its owner for
-  // owner-authority ones. True for everything when offline.
+  // Whether this peer decides where the object is: the server for server-authority and predicted
+  // objects, its owner for owner-authority ones. True for everything when offline. (A predicted
+  // object's owner moves it too, ahead of the server: IsControlling.)
   static bool HasAuthority(UUID object);
   // The object's ID on the server (a client's copy of a spawned object has an ID of its own).
   static UUID GetNetworkID(UUID object);
   // The object a network ID names on this peer (0 if there's none).
   static UUID FindByNetworkID(UUID networkID);
+
+  // ---- Prediction: objects with Predicted authority (a player's own body or character) ----
+  // The peer whose input drives the object (its owner; the server for one it owns; anyone
+  // offline) sends that input and moves the object from it at once; the server moves it from the
+  // same input, and the owner is corrected to the server's result, replaying what the server
+  // hadn't had yet. Movement is the game's: the same script code runs it everywhere.
+  //
+  //   Owner:   if (Network::IsControlling(obj)) { write the input; SendInput(obj, input, dt); Move(obj, input, dt); }
+  //   Server:  while (ReceiveInput(in)) Move(in.Object, in's input, in.DeltaTime);
+  //   Owner:   while (PollCorrection(c)) for (each of c.Pending) Move(c.Object, its input, its DeltaTime);
+  //
+  // Inputs are numbered and sent again until the server has them (a lost packet loses nothing).
+  // The server takes no more input time than real time passes (a client can't run faster), and
+  // only the owner's input for an object.
+  struct Input {
+    uint32_t Sender = 0;   // the client it came from
+    UUID Object = 0;       // the object it moves (this peer's ID for it)
+    uint32_t Sequence = 0; // its number (1, 2, 3...)
+    float DeltaTime = 0;   // the time it covers
+    std::vector<uint8_t> Data;
+  };
+  struct Correction {
+    UUID Object = 0;           // placed where the server has it
+    uint32_t Acknowledged = 0; // the last input the server moved it by
+    std::vector<Input> Pending; // the inputs since then, oldest first: replay them
+  };
+  static constexpr size_t kMaxInputBytes = 256;
+  static bool IsControlling(UUID object);
+  // The owner: one frame's input (sent at once). True offline or on the server's own objects
+  // (nothing to send: move it).
+  static bool SendInput(UUID object, const void *data, size_t size, float deltaTime);
+  // The server: the next input from a client, in order for each object.
+  static bool ReceiveInput(Input &out);
+  // The owner: an object the server's state just corrected (once a frame at most per object).
+  static bool PollCorrection(Correction &out);
 
   // ---- How it's going ----
   struct Stats {

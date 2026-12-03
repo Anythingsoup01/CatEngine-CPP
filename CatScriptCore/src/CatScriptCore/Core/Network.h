@@ -98,6 +98,24 @@ struct NetworkEvent {
   std::string Reason;  // why a connection closed
 };
 
+// One frame of a player's input for a predicted object (see Network::SendInput).
+struct NetworkInput {
+  uint32_t Sender = 0;   // the client it came from
+  uint64_t Object = 0;   // the object it moves (Object(input.Object))
+  uint32_t Sequence = 0; // its number
+  float DeltaTime = 0;   // the time it covers
+  std::vector<uint8_t> Data;
+  NetworkReader Read() const { return NetworkReader(Data.data(), Data.size()); }
+};
+
+// The server's state reached a predicted object this client drives: it's been put there; replay
+// Pending (oldest first) to bring it back up to now.
+struct NetworkCorrection {
+  uint64_t Object = 0;
+  uint32_t Acknowledged = 0; // the last input the server had moved it by
+  std::vector<NetworkInput> Pending;
+};
+
 struct NetworkStats {
   int PingMs = 0;
   float InBytesPerSecond = 0.0f, OutBytesPerSecond = 0.0f;
@@ -234,8 +252,8 @@ public:
       Network_SetOwner(object, owner);
   }
   static uint32_t GetOwner(const Object &object) { return Network_GetOwner ? Network_GetOwner(object) : 0; }
-  // Whether this peer moves the object: the server for server-authority objects, the owner for
-  // owner-authority ones (a player's avatar). Always true offline.
+  // Whether this peer decides where the object is: the server for server-authority and predicted
+  // objects, the owner for owner-authority ones (a player's avatar). Always true offline.
   static bool HasAuthority(const Object &object) { return !Network_HasAuthority || Network_HasAuthority(object); }
   // Whether this client owns it (the server: whether nobody else does).
   static bool IsOwner(const Object &object) { return GetOwner(object) == GetLocalClientID(); }
@@ -247,6 +265,62 @@ public:
   }
 
   // This peer's connection(s): a client's to the server; the server's to all its clients.
+  // ---- Prediction: objects with Predicted authority (a player's own character) ----
+  // The server moves the object from its owner's input; the owner moves it from the same input
+  // at once and is corrected to the server's state. One Move function, run everywhere:
+  //
+  //   void Move(Object player, const MoveInput &input, float dt) { ... }   // the game's own
+  //
+  //   void OnUpdate(float dt) override {
+  //     if (Network::IsControlling(player)) {        // (the owner; anyone offline)
+  //       MoveInput input = ReadControllers();
+  //       NetworkWriter w; w.Write(input);
+  //       Network::SendInput(player, w, dt);
+  //       Move(player, input, dt);
+  //     }
+  //     NetworkInput in;                               // (the server: the clients' input)
+  //     while (Network::ReceiveInput(in))
+  //       Move(Object(in.Object), in.Read().Read<MoveInput>(), in.DeltaTime);
+  //     NetworkCorrection c;                           // (the owner: the server's state arrived)
+  //     while (Network::PollCorrection(c))
+  //       for (const NetworkInput &p : c.Pending)
+  //         Move(Object(c.Object), p.Read().Read<MoveInput>(), p.DeltaTime);
+  //   }
+  //
+  // Lost packets lose nothing (inputs are sent again until the server has them); the server
+  // takes only the owner's input, and no more input time than real time. (API 16)
+  static constexpr size_t MaxInputBytes = 256;
+  static bool IsControlling(const Object &object) { return !Network_IsControlling || Network_IsControlling(object); }
+  static bool SendInput(const Object &object, const NetworkWriter &input, float deltaTime) {
+    return Network_SendInput ? Network_SendInput(object, input.Data(), (uint64_t)input.Size(), deltaTime) : true;
+  }
+  static bool ReceiveInput(NetworkInput &out) {
+    uint64_t size = 0;
+    const void *data = nullptr;
+    if (!Network_ReceiveInput || !Network_ReceiveInput(&out.Sender, &out.Object, &out.Sequence, &out.DeltaTime, &data, &size))
+      return false;
+    out.Data.assign((const uint8_t *)data, (const uint8_t *)data + size);
+    return true;
+  }
+  static bool PollCorrection(NetworkCorrection &out) {
+    int32_t pending = 0;
+    if (!Network_PollCorrection || !Network_PollCorrection(&out.Object, &out.Acknowledged, &pending))
+      return false;
+    out.Pending.clear();
+    for (int32_t i = 0; i < pending; ++i) {
+      NetworkInput in;
+      uint64_t size = 0;
+      const void *data = nullptr;
+      if (!Network_GetCorrectionInput(i, &in.Sequence, &in.DeltaTime, &data, &size))
+        break;
+      in.Sender = GetLocalClientID();
+      in.Object = out.Object;
+      in.Data.assign((const uint8_t *)data, (const uint8_t *)data + size);
+      out.Pending.push_back(std::move(in));
+    }
+    return true;
+  }
+
   static NetworkStats GetStats() {
     float values[6] = {0, 0, 0, 1, 0, 0};
     if (Network_GetStats)

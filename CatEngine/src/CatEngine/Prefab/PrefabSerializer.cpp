@@ -55,9 +55,16 @@ bool PrefabSerializer::Deserialize(const std::filesystem::path &path, const Ref<
     return false;
   }
 
-  if (auto entities = data["Entities"])
-    for (auto entity : entities)
-      SceneSerializer::DeserializeEntity(entity, UUID(0), scene);
+  // A value that isn't what it should be (an ID too large for 64 bits) fails this prefab, not
+  // the program: it loads empty, and says why.
+  try {
+    if (auto entities = data["Entities"])
+      for (auto entity : entities)
+        SceneSerializer::DeserializeEntity(entity, UUID(0), scene);
+  } catch (const YAML::Exception &e) {
+    CE_API_ERROR("Failed to load prefab '{0}'\n       {1}", path.string(), e.what());
+    return false;
+  }
 
   scene->RegisterParents();
   return true;

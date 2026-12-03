@@ -34,6 +34,10 @@ bool Network::HasAuthority(UUID) { return true; }
 UUID Network::GetNetworkID(UUID object) { return object; }
 UUID Network::FindByNetworkID(UUID networkID) { return networkID; }
 Network::Stats Network::GetStats() { return {}; }
+bool Network::IsControlling(UUID) { return true; } // (always offline: this peer drives everything)
+bool Network::SendInput(UUID, const void *, size_t size, float) { return size <= kMaxInputBytes; }
+bool Network::ReceiveInput(Input &) { return false; }
+bool Network::PollCorrection(Correction &) { return false; }
 Network::Stats Network::GetClientStats(uint32_t) { return {}; }
 void Network::SetStatsOverlay(bool) {}
 bool Network::IsStatsOverlayVisible() { return false; }

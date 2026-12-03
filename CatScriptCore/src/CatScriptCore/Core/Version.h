@@ -22,4 +22,5 @@
 //  14: Network (servers, clients, messages, spawning, owners: Core/Network.h)
 //  15: Network stats overlay, GetClientStats, RunsServerCode / RunsClientCode;
 //      Application::IsHeadless (dedicated servers)
-#define CE_SCRIPT_API_VERSION 15
+//  16: Network prediction: Predicted authority, IsControlling, SendInput, ReceiveInput, PollCorrection
+#define CE_SCRIPT_API_VERSION 16

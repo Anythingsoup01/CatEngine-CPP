@@ -6,6 +6,8 @@
 #include <steam/isteamnetworkingutils.h>
 #include <steam/steamnetworkingsockets.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <deque>
 #include <vector>
 
@@ -75,6 +77,22 @@ bool Resolve(const std::string &text, uint16_t defaultPort, SteamNetworkingIPAdd
 #endif
 }
 
+// A bad connection on one machine, for testing: $CATENGINE_NET_FAKE_LAG_MS delays and
+// $CATENGINE_NET_FAKE_LOSS (percent) drops what this process sends.
+void ApplyFakeConditions() {
+  ISteamNetworkingUtils *utils = SteamNetworkingUtils();
+  if (const char *lag = std::getenv("CATENGINE_NET_FAKE_LAG_MS"); lag && *lag) {
+    const int ms = std::clamp(std::atoi(lag), 0, 5000);
+    utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Send, ms);
+    CE_CLI_WARN("Network: sending {} ms late (CATENGINE_NET_FAKE_LAG_MS)", ms);
+  }
+  if (const char *loss = std::getenv("CATENGINE_NET_FAKE_LOSS"); loss && *loss) {
+    const float percent = std::clamp((float)std::atof(loss), 0.0f, 100.0f);
+    utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Send, percent);
+    CE_CLI_WARN("Network: dropping {}% of what's sent (CATENGINE_NET_FAKE_LOSS)", percent);
+  }
+}
+
 class GameNetworkingSocketsTransport final : public NetworkTransport {
 public:
   static Scope<NetworkTransport> Create() {
@@ -85,6 +103,7 @@ public:
         return nullptr;
       }
       SteamNetworkingUtils()->SetDebugOutputFunction(k_ESteamNetworkingSocketsDebugOutputType_Warning, DebugOutput);
+      ApplyFakeConditions();
     }
     ++s_Users;
     return Scope<NetworkTransport>(new GameNetworkingSocketsTransport());
