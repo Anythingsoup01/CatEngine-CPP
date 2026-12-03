@@ -10,8 +10,8 @@
 # It needs the Android NDK, found like CatBuild-Android finds it: $ANDROID_NDK_HOME,
 # $ANDROID_NDK_ROOT, else the newest in <SDK>/ndk ($ANDROID_HOME, $ANDROID_SDK_ROOT, ~/Android/Sdk).
 # What the NDK hasn't it downloads once into build-android/.sources: libffi (built into
-# build-android/<abi>/deps) and yaml-cpp (built with the engine; the desktop build uses the
-# system's).
+# build-android/<abi>/deps), yaml-cpp (built with the engine; the desktop build uses the
+# system's) and GLFW's headers (the engine's GLFW calls are answered by its Android shim).
 #
 # Options (or the environment variables after them):
 #   --debug         a debug build (default: release)
@@ -29,6 +29,7 @@ ABIS=()
 MIN_SDK=29 # Android 10 (CatBuild-Android's minimum)
 FFI_VERSION=3.4.6
 YAML_VERSION=0.8.0
+GLFW_VERSION=3.4
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -116,6 +117,22 @@ fetch_yaml() {
 }
 fetch_yaml
 
+# ---- GLFW's headers only: Platform/Android/AndroidGLFW.cpp implements what the engine calls ----
+fetch_glfw() {
+  local src="$ROOT/build-android/.sources/glfw-$GLFW_VERSION"
+  if [[ ! -f "$src/include/GLFW/glfw3.h" ]]; then
+    say "GLFW $GLFW_VERSION headers"
+    mkdir -p "$ROOT/build-android/.sources"
+    local tarball="$ROOT/build-android/.sources/glfw-$GLFW_VERSION.tar.gz"
+    curl -fsSL -o "$tarball" "https://github.com/glfw/glfw/archive/refs/tags/$GLFW_VERSION.tar.gz" ||
+      fail "Couldn't download GLFW"
+    rm -rf "$src"
+    tar -xzf "$tarball" -C "$ROOT/build-android/.sources" "glfw-$GLFW_VERSION/include" || fail "Couldn't unpack GLFW"
+  fi
+  GLFW_INCLUDE="$src/include"
+}
+fetch_glfw
+
 # ---- The engine ----
 for abi in "${ABIS[@]}"; do
   out="$ROOT/build-android/$abi"
@@ -127,6 +144,7 @@ for abi in "${ABIS[@]}"; do
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$MIN_SDK" -DANDROID_STL=c++_shared \
     -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCAPYBARA_FFI_DIR="$out/deps" -DCE_YAML_SOURCE_DIR="$YAML_SOURCE" \
+    -DCE_GLFW_INCLUDE_DIR="$GLFW_INCLUDE" \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCATPHYSICS_BUILD_TESTS=OFF >/dev/null
   cmake --build "$out" --target CatRuntime CatScriptCore -j"$JOBS"

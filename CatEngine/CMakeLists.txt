@@ -497,6 +497,10 @@ if(ANDROID)
 # Vulkan only (OpenGL compiles, but there's no desktop GL to run it on); no file dialogs, and no
 # shader compiler (a game's shaders are compiled when it's built). yaml-cpp and Capybara are built
 # here, Capybara with the libffi build-android.sh makes.
+# GLFW's headers: downloaded by build-android.sh (before vendor/glfw, which isn't in the repository).
+if(CE_GLFW_INCLUDE_DIR)
+  target_include_directories(CatEngine BEFORE PUBLIC "${CE_GLFW_INCLUDE_DIR}")
+endif()
 target_sources(CatEngine PRIVATE
 src/CatEngine/Platform/Android/AndroidGLFW.cpp
 src/CatEngine/Platform/Android/AndroidApp.cpp
